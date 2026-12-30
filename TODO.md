@@ -22,7 +22,7 @@ Status checked on 30 December 2026. `[x]` means verified in this workspace. `[ ]
 - [x] Save and search memory, including restart and expiry tests.
 - [x] View, edit and delete memories, including API CRUD coverage.
 - [x] Project register with status, next action and last update.
-- [x] Load a shortened system prompt.
+- [x] Load a shortened system prompt and keep the full charter out of normal chat requests.
 
 ## M2: Tools and safety
 - [x] Tool router with input validation.
@@ -30,12 +30,13 @@ Status checked on 30 December 2026. `[x]` means verified in this workspace. `[ ]
 - [ ] Configure a search provider and complete a live web-search test.
 - [x] `read_file` and `write_file` limited to approved folders, including traversal and symlink refusal tests.
 - [x] `set_reminder` with Lagos-time preview and confirmation.
+- [x] Verify the reminder loop fires due notifications in an accelerated automated test.
 - [ ] Verify a reminder fires within one minute in the running application.
 - [x] Approval screen for risky actions, including full content and Cancel-first behavior.
 - [x] Action log with real tool results.
 
 ## M3: Prove it
-- [ ] Run all tests in TESTING.md. The 34 automated tests pass, but model- and provider-dependent checks remain.
+- [ ] Run all tests in TESTING.md. The 37 automated tests pass, but model- and provider-dependent checks remain.
 - [x] Back up the database and restore it once. Verified against a temporary copy; all 18 tables matched.
 - [ ] Use daily for one week and log failures.
 - [ ] Fix the top five failures from that daily-use log.
