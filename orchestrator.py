@@ -135,13 +135,15 @@ def run_turn(message: str, session_id: str, include_full_charter: bool = False, 
                     return
 
                 wrapped = redact_sensitive(json.dumps(result, ensure_ascii=False, default=str))[:MAX_TOOL_CHARS]
-                messages.append(
-                    {
-                        "role": "tool",
-                        "name": name,
-                        "content": f'<tool_data source="{name}">\n{wrapped}\n</tool_data>',
-                    }
-                )
+                tool_message: dict[str, Any] = {
+                    "role": "tool",
+                    "name": name,
+                    "content": f'<tool_data source="{name}">\n{wrapped}\n</tool_data>',
+                }
+                # OpenAI-compatible gateways (e.g. FreeLLMAPI) require the
+                # tool result to name the call it answers; Ollama ignores it.
+                tool_message["tool_call_id"] = _assistant_tool_call(call)["id"]
+                messages.append(tool_message)
                 if name == "search_web" and result.get("ok"):
                     for source in (result.get("data") or {}).get("results", []):
                         if source.get("url") and source["url"] not in {item["url"] for item in sources}:

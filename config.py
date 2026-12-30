@@ -144,6 +144,11 @@ class Config:
 
     @property
     def active_model(self) -> str:
+        if self.llm_base_url:
+            # OpenAI-compatible gateways such as FreeLLMAPI route the virtual
+            # "auto" model across providers; an unset model must not send the
+            # local Ollama model name to a router that does not know it.
+            return self.llm_model or "auto"
         return self.llm_model or self.model
 
     @property

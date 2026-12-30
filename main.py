@@ -280,6 +280,30 @@ def create_app() -> FastAPI:
             except Exception:  # noqa: BLE001
                 pass
             checks["model_endpoint"] = {"ok": reachable, "detail": detail}
+        else:
+            reachable = False
+            detail = "Model gateway not reachable"
+            try:
+                import httpx
+
+                headers = {"Accept": "application/json"}
+                if CONFIG.llm_api_key:
+                    headers["Authorization"] = f"Bearer {CONFIG.llm_api_key}"
+                resp = httpx.get(f"{CONFIG.llm_base_url}/models", headers=headers, timeout=2.0)
+                if resp.status_code < 400:
+                    reachable = True
+                    try:
+                        count = len((resp.json() or {}).get("data") or [])
+                        detail = f"Gateway reachable; {count} model(s) listed"
+                    except ValueError:
+                        detail = "Gateway reachable"
+                elif resp.status_code == 401:
+                    detail = "Gateway reachable but rejects the API key (401)"
+                else:
+                    detail = f"Gateway returned {resp.status_code}"
+            except Exception:  # noqa: BLE001
+                pass
+            checks["model_endpoint"] = {"ok": reachable, "detail": detail}
         checks["search"] = {"ok": CONFIG.search_configured, "detail": "Configured" if CONFIG.search_configured else "Set JARVIS_SEARXNG_URL or BRAVE_SEARCH_API_KEY"}
         checks["calendar"] = {"ok": CONFIG.calendar_configured, "detail": CONFIG.calendar_source}
         checks["email_read"] = {"ok": CONFIG.email_read_configured, "detail": CONFIG.email_provider_active}
