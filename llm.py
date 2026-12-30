@@ -35,10 +35,48 @@ def _normalise_calls(raw: Any) -> list[dict[str, Any]]:
     return calls
 
 
+def _ollama_history(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Convert the provider-neutral history to Ollama's tool message shape."""
+    history: list[dict[str, Any]] = []
+    for message in messages:
+        role = message.get("role")
+        if role == "assistant" and message.get("tool_calls"):
+            calls = []
+            for index, call in enumerate(message["tool_calls"]):
+                function = call.get("function") or {}
+                calls.append(
+                    {
+                        "id": call.get("id") or f"call_{index}",
+                        "function": {
+                            "name": function.get("name", ""),
+                            "arguments": function.get("arguments", {}),
+                        },
+                    }
+                )
+            history.append(
+                {
+                    "role": "assistant",
+                    "content": message.get("content", ""),
+                    "tool_calls": calls,
+                }
+            )
+        elif role == "tool":
+            history.append(
+                {
+                    "role": "tool",
+                    "content": message.get("content", ""),
+                    "tool_name": message.get("tool_name") or message.get("name") or "unknown",
+                }
+            )
+        else:
+            history.append({"role": role, "content": message.get("content", "")})
+    return history
+
+
 def _ollama_stream(messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> Iterator[dict[str, Any]]:
     payload: dict[str, Any] = {
         "model": CONFIG.model,
-        "messages": messages,
+        "messages": _ollama_history(messages),
         "stream": True,
         "options": {"temperature": 0.3, "num_ctx": 16384},
     }

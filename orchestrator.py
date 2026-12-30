@@ -24,9 +24,9 @@ def _history(session_id: str) -> list[dict[str, str]]:
     ]
 
 
-def _assistant_tool_call(call: dict[str, Any]) -> dict[str, Any]:
+def _assistant_tool_call(call: dict[str, Any], index: int) -> dict[str, Any]:
     return {
-        "id": call.get("id") or "",
+        "id": call.get("id") or f"call_{index}",
         "type": "function",
         "function": {"name": call["name"], "arguments": call["arguments"]},
     }
@@ -100,12 +100,12 @@ def run_turn(message: str, session_id: str) -> Iterator[dict[str, Any]]:
                 {
                     "role": "assistant",
                     "content": text,
-                    "tool_calls": [_assistant_tool_call(call) for call in calls],
+                    "tool_calls": [_assistant_tool_call(call, index) for index, call in enumerate(calls)],
                 }
             )
             injection_warnings: list[str] = []
 
-            for call in calls:
+            for call_index, call in enumerate(calls):
                 name = call.get("name", "")
                 args = call.get("arguments") or {}
                 result = execute_tool(name, args)
@@ -139,6 +139,7 @@ def run_turn(message: str, session_id: str) -> Iterator[dict[str, Any]]:
                     {
                         "role": "tool",
                         "name": name,
+                        "tool_call_id": call.get("id") or f"call_{call_index}",
                         "content": f'<tool_data source="{name}">\n{wrapped}\n</tool_data>',
                     }
                 )
