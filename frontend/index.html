@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>JARVIS · Personal Intelligence</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div id="gate" class="gate hidden">
+    <div class="gate-card">
+      <div class="brand-mark">J</div>
+      <h1>JARVIS</h1>
+      <p class="muted">Session token required. Local installs can load their token from <code>data/session_token</code>.</p>
+      <form id="gate-form">
+        <input id="gate-token" type="password" placeholder="Enter session token" autocomplete="off" required>
+        <button class="btn primary" type="submit">Unlock</button>
+      </form>
+      <button id="gate-bootstrap" class="btn ghost hidden" type="button">Load local token</button>
+      <p id="gate-error" class="error"></p>
+    </div>
+  </div>
+
+  <div id="shell" class="shell hidden">
+    <aside class="sidebar">
+      <div class="sidebar-head">
+        <div class="brand"><span class="brand-mark">J</span><div><strong>JARVIS</strong><small>Personal intelligence</small></div></div>
+      </div>
+      <nav class="nav" id="nav">
+        <button class="nav-item active" data-view="chat"><span>Chat</span></button>
+        <button class="nav-item" data-view="memory"><span>Memory</span><em id="badge-memory"></em></button>
+        <button class="nav-item" data-view="projects"><span>Projects</span></button>
+        <button class="nav-item" data-view="reminders"><span>Reminders</span></button>
+        <button class="nav-item" data-view="approvals"><span>Approvals</span><em id="badge-approvals" class="hot"></em></button>
+        <button class="nav-item" data-view="log"><span>Action log</span></button>
+        <button class="nav-item" data-view="settings"><span>Settings</span></button>
+      </nav>
+      <div class="sidebar-foot">
+        <div id="status-pill" class="status-pill"><span class="dot"></span><span id="status-text">Checking…</span></div>
+        <div id="clock" class="clock"></div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <!-- CHAT -->
+      <section id="view-chat" class="view active">
+        <header class="topbar">
+          <div><h2>Good to see you, Sir.</h2><p class="muted" id="chat-sub">Everything is local unless you ask for a web search.</p></div>
+          <div class="topbar-actions">
+            <label class="toggle"><input type="checkbox" id="full-charter"><span>Full charter</span></label>
+            <button class="btn ghost" id="new-chat">New chat</button>
+          </div>
+        </header>
+        <div class="chat-wrap">
+          <div class="chat" id="chat-messages"></div>
+          <div class="composer">
+            <div id="approval-banner" class="approval-banner hidden"></div>
+            <form id="chat-form" class="composer-form">
+              <textarea id="chat-input" rows="1" placeholder="Ask JARVIS, Sir…" required></textarea>
+              <button class="btn primary" id="send-btn" type="submit">Send</button>
+            </form>
+            <div class="hint">Enter to send · Shift+Enter for a new line · Write and delete actions require your approval</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- MEMORY -->
+      <section id="view-memory" class="view">
+        <header class="topbar"><div><h2>Memory</h2><p class="muted">Confirmed facts only. Passwords, ID and bank numbers are rejected.</p></div></header>
+        <div class="panel-scroll">
+          <form id="memory-form" class="card form-row">
+            <select id="memory-category">
+              <option value="profile">Profile</option><option value="preference">Preference</option>
+              <option value="project">Project</option><option value="decision">Decision</option>
+              <option value="correction">Correction</option><option value="temporary">Temporary (24h)</option>
+            </select>
+            <input id="memory-content" placeholder="Fact to remember" required>
+            <button class="btn primary" type="submit">Save</button>
+          </form>
+          <input id="memory-search" class="search" placeholder="Search memories…">
+          <div id="memory-list" class="list"></div>
+        </div>
+      </section>
+
+      <!-- PROJECTS -->
+      <section id="view-projects" class="view">
+        <header class="topbar"><div><h2>Project register</h2><p class="muted">Status older than 14 days is flagged to check before relying on it.</p></div></header>
+        <div class="panel-scroll">
+          <form id="project-form" class="card form-row">
+            <input id="project-name" placeholder="Project name" required>
+            <input id="project-objective" placeholder="Objective">
+            <input id="project-next" placeholder="Next action">
+            <button class="btn primary" type="submit">Add</button>
+          </form>
+          <input id="project-search" class="search" placeholder="Search projects…">
+          <div id="project-list" class="list"></div>
+        </div>
+      </section>
+
+      <!-- REMINDERS -->
+      <section id="view-reminders" class="view">
+        <header class="topbar"><div><h2>Reminders</h2><p class="muted">Enter a Lagos (WAT) time. Confirm before saving.</p></div></header>
+        <div class="panel-scroll">
+          <form id="reminder-form" class="card form-row">
+            <input id="reminder-text" placeholder="What should JARVIS remind you about?" required>
+            <input id="reminder-time" placeholder="7 pm, tomorrow 09:30, in 30 minutes" required>
+            <button class="btn primary" type="submit">Preview</button>
+          </form>
+          <div id="reminder-preview" class="card preview hidden"></div>
+          <div id="reminder-list" class="list"></div>
+        </div>
+      </section>
+
+      <!-- APPROVALS -->
+      <section id="view-approvals" class="view">
+        <header class="topbar"><div><h2>Approval gate</h2><p class="muted">Nothing is written, changed or saved without your explicit yes. Default is Cancel.</p></div></header>
+        <div class="panel-scroll"><div id="approval-list" class="list"></div></div>
+      </section>
+
+      <!-- LOG -->
+      <section id="view-log" class="view">
+        <header class="topbar"><div><h2>Action log</h2><p class="muted">Every tool call with its real result.</p></div></header>
+        <div class="panel-scroll"><div id="log-list" class="list"></div></div>
+      </section>
+
+      <!-- SETTINGS -->
+      <section id="view-settings" class="view">
+        <header class="topbar"><div><h2>Settings</h2><p class="muted">Your data stays local and is easy to export or delete.</p></div></header>
+        <div class="panel-scroll">
+          <div class="card"><h3>System</h3><div id="settings-status" class="kv"></div></div>
+          <div class="card"><h3>Export</h3><p class="muted">Download everything JARVIS has stored as JSON.</p><button class="btn" id="export-btn">Export data</button></div>
+          <div class="card danger-zone"><h3>Delete all data</h3><p class="muted">Permanently removes messages, memories, projects, decisions, reminders, approvals, logs and notifications.</p>
+            <div class="form-row"><input id="wipe-phrase" placeholder="Type DELETE ALL DATA"><button class="btn danger" id="wipe-btn">Delete everything</button></div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="/app.js"></script>
+</body>
+</html>

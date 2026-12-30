@@ -1,0 +1,28 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "version": 2,
+  "builds": [
+    {
+      "src": "api/index.py",
+      "use": "@vercel/python",
+      "config": {
+        "includeFiles": "frontend/**"
+      }
+    },
+    { "src": "frontend/index.html", "use": "@vercel/static" },
+    { "src": "frontend/styles.css", "use": "@vercel/static" },
+    { "src": "frontend/app.js", "use": "@vercel/static" }
+  ],
+  "routes": [
+    { "src": "/", "dest": "/frontend/index.html" },
+    { "src": "/styles.css", "dest": "/frontend/styles.css" },
+    { "src": "/app.js", "dest": "/frontend/app.js" },
+    { "src": "/(.*)", "dest": "/api/index.py" }
+  ],
+  "env": {
+    "JARVIS_MODE": "cloud",
+    "JARVIS_DATA_DIR": "/tmp/jarvis-data",
+    "JARVIS_APPROVED_DIRS": "/tmp/jarvis-approved",
+    "JARVIS_DISABLE_REMINDER_LOOP": "1"
+  }
+}
