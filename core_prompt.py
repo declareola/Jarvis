@@ -69,7 +69,8 @@ def build_system_prompt(user_message: str) -> str:
     if projects:
         lines = []
         for p in projects:
-            age_days = (datetime.now(timezone.utc) - datetime.fromisoformat(p["updated_at"].replace("Z", "+00:00"))).days
+            status_checked = p.get("status_updated_at") or p["updated_at"]
+            age_days = (datetime.now(timezone.utc) - datetime.fromisoformat(status_checked.replace("Z", "+00:00"))).days
             flag = " [check before relying]" if age_days > 14 else ""
             lines.append(f"- {p['name']}: status={p['status']}{flag}; next={p['next_action'] or 'none'}")
         parts.append("PROJECT REGISTER (may be stale; verify before relying)\n" + "\n".join(lines))

@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 
 import httpx
+import pytest
 
 import llm
 from config import CONFIG
@@ -74,6 +75,18 @@ def test_ollama_request_uses_native_tool_history_and_streams_calls(monkeypatch, 
     assert events[0] == {"type": "delta", "text": "Working"}
     assert events[1]["type"] == "tool_calls"
     assert events[1]["calls"][0]["arguments"] == {"query": "PAIOS"}
+
+
+def test_provider_error_body_is_not_exposed(monkeypatch, jarvis_env):
+    monkeypatch.setattr(CONFIG, "ollama_url", "http://ollama.test")
+    _use_mock_transport(
+        monkeypatch,
+        lambda request: httpx.Response(401, content=b"password=do-not-expose"),
+    )
+    with pytest.raises(llm.LLMError) as error:
+        list(llm._ollama_stream([], []))
+    assert "HTTP 401" in str(error.value)
+    assert "do-not-expose" not in str(error.value)
 
 
 def test_openai_stream_accumulates_fragmented_tool_arguments(monkeypatch, jarvis_env):

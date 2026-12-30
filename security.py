@@ -168,18 +168,20 @@ def check_origin(request: Request) -> None:
     if parsed.scheme not in {"http", "https"} or not parsed.netloc:
         raise HTTPException(status_code=403, detail="Request origin is not allowed.")
 
-    host = request.headers.get("x-forwarded-host") or request.headers.get("host") or ""
-    if parsed.netloc.lower() == host.lower():
-        return
-
     origin_host, origin_port = _host_port(origin)
+    host = request.headers.get("host") or ""
     request_host, request_port = _host_port(host)
-    if (
-        CONFIG.mode != "cloud"
-        and origin_host in LOOPBACK_HOSTS
-        and request_host in LOOPBACK_HOSTS
-        and origin_port == request_port
-    ):
+
+    if CONFIG.mode == "local":
+        # Never trust Host or X-Forwarded-Host here: a DNS-rebinding page can
+        # otherwise make an arbitrary origin look like JARVIS itself.
+        if origin_host in LOOPBACK_HOSTS and origin_port == request_port:
+            return
+    elif origin_host and parsed.netloc.lower() == host.lower():
+        # Cloud deployments sit behind a reverse proxy, so the browser's own
+        # origin is the expected same-origin request.
+        return
+    elif origin in CONFIG.allowed_origins:
         return
     raise HTTPException(status_code=403, detail="Request origin is not allowed.")
 

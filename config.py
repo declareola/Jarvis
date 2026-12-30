@@ -51,6 +51,8 @@ class Config:
     request_timeout: float = 25.0
 
     def __post_init__(self) -> None:
+        if self.mode not in {"local", "cloud"}:
+            raise ValueError("JARVIS_MODE must be 'local' or 'cloud'.")
         raw_approved = _env("JARVIS_APPROVED_DIRS", "./approved")
         self.approved_dirs = []
         for value in raw_approved.split(","):
@@ -86,6 +88,11 @@ class Config:
                         os.chmod(token_file, 0o600)
                     except OSError:
                         pass
+                if token_file.exists():
+                    try:
+                        os.chmod(token_file, 0o600)
+                    except OSError:
+                        pass
             except OSError:
                 self.session_token = secrets.token_urlsafe(24)
         try:
@@ -99,7 +106,7 @@ class Config:
 
     @property
     def local_bootstrap_allowed(self) -> bool:
-        return self.mode != "cloud" and not _env("JARVIS_SESSION_TOKEN")
+        return self.mode == "local" and not _env("JARVIS_SESSION_TOKEN")
 
     @property
     def active_model(self) -> str:

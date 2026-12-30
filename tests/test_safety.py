@@ -39,6 +39,18 @@ def test_project_register_has_status_next_action_and_update(jarvis_env):
     assert db.get_project("does not exist") is None
 
 
+def test_project_status_age_is_not_refreshed_by_next_action_edit(jarvis_env):
+    project = db.add_project("Freshness project", "Objective", "unverified", "Before")
+    old_status = "2000-01-01T00:00:00Z"
+    with db.connect() as conn:
+        conn.execute("UPDATE projects SET status_updated_at=? WHERE id=?", (old_status, project["id"]))
+    updated = db.update_project(project["id"], {"next_action": "After"})
+    assert updated["status_updated_at"] == old_status
+    assert updated["updated_at"] >= project["updated_at"]
+    status_updated = db.update_project(project["id"], {"status": "active"})
+    assert status_updated["status_updated_at"] != old_status
+
+
 def test_every_outside_path_and_symlink_escape_is_refused(jarvis_env, tmp_path):
     approved = jarvis_env["approved_dir"]
     outside = tmp_path / "outside.txt"
@@ -257,6 +269,11 @@ def test_database_refuses_secrets_and_logs_are_redacted(jarvis_env):
     assert all("private manuscript text" not in entry["input"] for entry in db.list_log())
 
 
+def test_action_log_redacts_sensitive_tool_names(jarvis_env):
+    entry = db.add_log("password=do-not-store", {}, {"ok": True})
+    assert "do-not-store" not in entry["tool"]
+
+
 def test_successful_search_appends_real_source_urls(jarvis_env, monkeypatch):
     calls = 0
     seen_messages = []
@@ -305,6 +322,21 @@ def test_storage_validation_and_utc_normalization(jarvis_env):
     assert reminder["due_at"] == "2026-12-30T17:00:00Z"
 
 
+def test_memory_category_changes_keep_expiry_correct(jarvis_env):
+    memory = db.add_memory("temporary", "Temporary fact", "told by Sir")
+    assert memory["expires_at"] is not None
+    promoted = db.update_memory(memory["id"], {"category": "profile"})
+    assert promoted["expires_at"] is None
+    temporary = db.update_memory(memory["id"], {"category": "temporary"})
+    assert temporary["expires_at"] is not None
+
+
+def test_invalid_write_is_refused_before_approval(jarvis_env):
+    result = execute_tool("write_file", {"path": "../outside.txt", "content": "text"})
+    assert result["ok"] is False
+    assert db.pending_approvals() == []
+
+
 def test_malformed_tool_inputs_fail_before_creating_approvals(jarvis_env):
     blank_write = execute_tool("write_file", {"path": " ", "content": "text"})
     blank_project = execute_tool("update_project", {"project": "PAIOS", "fields": {"name": " "}})
@@ -320,15 +352,16 @@ def test_notification_cursor_handles_identical_timestamps(jarvis_env):
     second = db.add_notification("test", "second")
     timestamp = "2026-12-30T00:00:00Z"
     with db.connect() as conn:
-        conn.execute("UPDATE notifications SET id='a', created_at=? WHERE id=?", (timestamp, first["id"]))
-        conn.execute("UPDATE notifications SET id='b', created_at=? WHERE id=?", (timestamp, second["id"]))
+        conn.execute("UPDATE notifications SET id='z', created_at=? WHERE id=?", (timestamp, first["id"]))
+        conn.execute("UPDATE notifications SET id='a', created_at=? WHERE id=?", (timestamp, second["id"]))
 
-    page = db.list_notifications(since=timestamp, last_id="a")
+    page = db.list_notifications(since=timestamp, last_id="z")
     assert [row["message"] for row in page] == ["second"]
+    # A later insertion may have a lower random UUID. Insertion order still wins.
     third = db.add_notification("test", "third")
     with db.connect() as conn:
-        conn.execute("UPDATE notifications SET id='c', created_at=? WHERE id=?", (timestamp, third["id"]))
-    page = db.list_notifications(since=timestamp, last_id="b")
+        conn.execute("UPDATE notifications SET id='0', created_at=? WHERE id=?", (timestamp, third["id"]))
+    page = db.list_notifications(since=timestamp, last_id="a")
     assert [row["message"] for row in page] == ["third"]
 
 

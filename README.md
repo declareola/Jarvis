@@ -45,7 +45,7 @@ JARVIS is the local-first MVP described in `PRD.md`: streaming text chat, persis
 python -m pytest -q
 ```
 
-The automated suite covers restart-safe memory, path traversal and symlink refusal, approval cancellation and execution, backups, real tool-result logging, failed searches, injection-like tool output, UTC/Lagos reminder conversion, reminder firing, token/origin checks, export, and wipe. Model-specific quality checks from `TESTING.md` still require the configured Ollama model and a search provider; they are not replaced by mocks.
+The 48-test automated suite covers restart-safe memory, path traversal and symlink refusal, approval cancellation and execution, reminder edit/delete approvals, frozen relative deadlines, backups, real tool-result logging, failed searches, injection-like tool output, UTC/Lagos reminder conversion, reminder firing, token/origin/bootstrap checks, export, and wipe. Model-specific quality checks from `TESTING.md` still require the configured Ollama model and a search provider; they are not replaced by mocks.
 
 ## Vercel
 

@@ -52,7 +52,7 @@
   });
   $('#gate-bootstrap').addEventListener('click', async () => {
     try {
-      const d = await api('/api/bootstrap');
+      const d = await api('/api/bootstrap', { method: 'POST' });
       token = d.token;
       sessionStorage.setItem('jarvis_token', token);
       enter();
@@ -190,7 +190,9 @@
               reply.querySelector('.bubble').textContent = '';
               reply.dataset.toolSeen = '1';
             }
-            appendChip(`${ev.ok ? '✓' : '✕'} ${ev.name}${ev.error ? ' — ' + ev.error.slice(0, 110) : ''}`, !ev.ok);
+            const memory = ev.name === 'save_memory' && ev.ok ? ev.data?.memory : null;
+            const detail = memory ? ` — Saved: ${memory.content.slice(0, 140)}` : (ev.error ? ' — ' + ev.error.slice(0, 110) : '');
+            appendChip(`${ev.ok ? '✓' : '✕'} ${ev.name}${detail}`, !ev.ok);
           } else if (ev.type === 'warning') {
             appendWarning((ev.messages || []).join(' '));
           } else if (ev.type === 'approval_required') {
@@ -266,11 +268,11 @@
     const d = await api('/api/projects' + (q ? '?q=' + encodeURIComponent(q) : ''));
     const now = Date.now();
     $('#project-list').innerHTML = (d.projects || []).length ? d.projects.map(p => {
-      const stale = (now - new Date(p.updated_at).getTime()) / 86400000 > 14;
+      const stale = (now - new Date(p.status_updated_at || p.updated_at).getTime()) / 86400000 > 14;
       return `<div class="item"><div class="item-main">
         <div class="item-title">${esc(p.name)} <span class="tag ${stale ? 'warn' : ''}">${esc(p.status)}</span>${stale ? '<span class="tag warn">check before relying</span>' : ''}</div>
         <div>${esc(p.objective || 'No objective recorded')}</div>
-        <div class="item-meta">Next action: ${esc(p.next_action || 'none')} · Updated ${timeShort(p.updated_at)}</div>
+        <div class="item-meta">Next action: ${esc(p.next_action || 'none')} · Updated ${timeShort(p.updated_at)} · Status checked ${timeShort(p.status_updated_at || p.updated_at)}</div>
       </div><div class="item-actions">
         <button class="btn small" data-edit-proj="${esc(p.id)}" data-next="${esc(p.next_action)}">Edit next</button>
       </div></div>`;
@@ -340,8 +342,17 @@
     const btn = e.target.closest('[data-del-rem]');
     if (!btn) return;
     if (!confirm('Delete this reminder, Sir?')) return;
-    try { await api('/api/reminders/' + btn.dataset.delRem, { method: 'DELETE' }); toast('Reminder deleted.'); await refreshReminders(); }
-    catch (err) { toast(err.message); }
+    try {
+      const result = await api('/api/reminders/' + btn.dataset.delRem, { method: 'DELETE' });
+      if (result.approval_required) {
+        toast('Review the reminder deletion in Approvals. Nothing was deleted yet.');
+        await refreshApprovals();
+        $$('.nav-item').find(n => n.dataset.view === 'approvals').click();
+      } else {
+        toast('Reminder deleted.');
+        await refreshReminders();
+      }
+    } catch (err) { toast(err.message); }
   });
 
   // ---- Approvals ----
@@ -396,9 +407,9 @@
       if (lastNotificationId) params.set('last_id', lastNotificationId);
       const query = params.toString();
       const d = await api('/api/notifications' + (query ? '?' + query : ''));
-      const notifications = [...(d.notifications || [])].sort((a, b) =>
-        a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id)
-      );
+      // The API orders equal timestamps by insertion sequence. Do not re-sort
+      // them by random IDs, which could reverse the cursor order.
+      const notifications = d.notifications || [];
       notifications.forEach(n => toast(n.message));
       if (notifications.length) {
         const latest = notifications[notifications.length - 1];

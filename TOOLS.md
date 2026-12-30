@@ -6,6 +6,8 @@
 | read_file | 1 | path | No, approved folders only |
 | write_file | 1 | path, content | Yes |
 | set_reminder | 1 | text, time | Confirm time |
+| update_reminder (internal API only) | 1 | reminder id, fields | Yes |
+| delete_reminder (internal API only) | 1 | reminder id | Yes |
 | save_memory | 1 | category, content | No, but shown to Sir |
 | update_project | 1 | project, fields | Yes |
 | get_calendar | 2 | date range | No |

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 import run
 
 
@@ -34,3 +36,22 @@ def test_local_mode_cannot_be_exposed_by_host_override(monkeypatch):
     run.main()
 
     assert captured["host"] == "127.0.0.1"
+
+
+def test_cloud_run_never_defaults_to_public_bind(monkeypatch):
+    monkeypatch.setenv("JARVIS_MODE", "cloud")
+    monkeypatch.delenv("JARVIS_HOST", raising=False)
+    captured = {}
+    monkeypatch.setattr(
+        run.uvicorn,
+        "run",
+        lambda app, host, port, reload: captured.update({"host": host}),
+    )
+    run.main()
+    assert captured["host"] == "127.0.0.1"
+
+
+def test_unknown_mode_fails_closed(monkeypatch):
+    monkeypatch.setenv("JARVIS_MODE", "public")
+    with pytest.raises(ValueError):
+        run.main()

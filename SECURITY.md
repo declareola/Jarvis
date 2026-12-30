@@ -11,4 +11,6 @@
 | Private data sent online | Search queries leave the PC, so keep client and manuscript text out of them |
 
 ## Approval screen must show
-The action, the target, the full content to be written or sent, and Approve or Cancel. The default is Cancel.
+The action, the target, the full content to be written or sent, and Approve or Cancel. The default is Cancel. Reminder edits and deletion also use this gate; relative reminder deadlines are frozen when the preview is created.
+
+Local token bootstrap uses a same-origin POST and explicit loopback origin/Host checks. It is not an unauthenticated GET endpoint.

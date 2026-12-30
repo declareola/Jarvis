@@ -86,8 +86,9 @@ def _ollama_stream(messages: list[dict[str, Any]], tools: list[dict[str, Any]]) 
         with httpx.Client(timeout=httpx.Timeout(CONFIG.request_timeout, connect=5.0)) as client:
             with client.stream("POST", f"{CONFIG.ollama_url}/api/chat", json=payload) as resp:
                 if resp.status_code >= 400:
-                    body = resp.read().decode("utf-8", errors="replace")[:500]
-                    raise LLMError(f"Ollama returned {resp.status_code}: {body}")
+                    # Provider response bodies can contain request data or keys.
+                    # Report the status without copying that body into chat/logs.
+                    raise LLMError(f"Ollama returned HTTP {resp.status_code}. Check the server and model configuration.")
                 for line in resp.iter_lines():
                     if not line.strip():
                         continue
@@ -144,8 +145,7 @@ def _openai_stream(messages: list[dict[str, Any]], tools: list[dict[str, Any]]) 
                 "POST", f"{CONFIG.llm_base_url}/chat/completions", json=payload, headers=headers
             ) as resp:
                 if resp.status_code >= 400:
-                    body = resp.read().decode("utf-8", errors="replace")
-                    raise LLMError(f"Model API returned {resp.status_code}: {body[:500]}")
+                    raise LLMError(f"Model API returned HTTP {resp.status_code}. Check the hosted model configuration.")
                 for line in resp.iter_lines():
                     if not line.startswith("data:"):
                         continue

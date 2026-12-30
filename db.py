@@ -6,6 +6,7 @@ import json
 import sqlite3
 import uuid
 from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone
 from typing import Any, Iterator
 
 from config import CONFIG
@@ -99,7 +100,8 @@ CREATE TABLE IF NOT EXISTS projects (
     objective TEXT NOT NULL DEFAULT '',
     status TEXT NOT NULL DEFAULT 'unverified',
     next_action TEXT NOT NULL DEFAULT '',
-    updated_at TEXT NOT NULL
+    updated_at TEXT NOT NULL,
+    status_updated_at TEXT
 );
 
 CREATE TABLE IF NOT EXISTS decisions (
@@ -173,6 +175,10 @@ END;
 def init_db(seed_if_empty: bool = True) -> None:
     with connect() as conn:
         conn.executescript(SCHEMA)
+        project_columns = {row["name"] for row in conn.execute("PRAGMA table_info(projects)")}
+        if "status_updated_at" not in project_columns:
+            conn.execute("ALTER TABLE projects ADD COLUMN status_updated_at TEXT")
+        conn.execute("UPDATE projects SET status_updated_at=updated_at WHERE status_updated_at IS NULL")
         if seed_if_empty:
             count = conn.execute("SELECT COUNT(*) FROM projects").fetchone()[0]
             if count == 0:
@@ -211,13 +217,14 @@ def seed(conn: sqlite3.Connection) -> None:
     ]
     for name, objective in projects:
         conn.execute(
-            "INSERT INTO projects(id, name, objective, status, next_action, updated_at) VALUES (?,?,?,?,?,?)",
+            "INSERT INTO projects(id, name, objective, status, next_action, updated_at, status_updated_at) VALUES (?,?,?,?,?,?,?)",
             (
                 new_id(),
                 name,
                 objective,
                 "unverified",
                 "Confirm current status and next deliverable with Sir",
+                now,
                 now,
             ),
         )
@@ -319,6 +326,8 @@ def add_memory(category: str, content: str, source: str, status: str = "confirme
     if status != "confirmed":
         raise ValueError("Only confirmed memories may be saved.")
     _refuse_sensitive(content)
+    if category == "temporary" and expires_at is None:
+        expires_at = utc_iso(datetime.now(timezone.utc) + timedelta(hours=24))
     expires_at = _utc_text(expires_at, "Memory expiry") if expires_at is not None else None
     now = utc_iso()
     with connect() as conn:
@@ -352,6 +361,8 @@ def add_memory(category: str, content: str, source: str, status: str = "confirme
 
 
 def update_memory(memory_id: str, fields: dict[str, Any]) -> dict[str, Any] | None:
+    if not isinstance(fields, dict):
+        raise ValueError("Memory fields must be an object.")
     _refuse_sensitive(fields)
     allowed = {"category", "content", "source", "status", "expires_at"}
     unknown = set(fields) - allowed
@@ -374,6 +385,11 @@ def update_memory(memory_id: str, fields: dict[str, Any]) -> dict[str, Any] | No
             raise ValueError("Only confirmed memories may be saved.")
     if "expires_at" in fields:
         fields["expires_at"] = _utc_text(fields["expires_at"], "Memory expiry") if fields["expires_at"] is not None else None
+    if "category" in fields and "expires_at" not in fields:
+        if fields["category"] == "temporary":
+            fields["expires_at"] = utc_iso(datetime.now(timezone.utc) + timedelta(hours=24))
+        else:
+            fields["expires_at"] = None
     if not fields:
         return get_memory(memory_id)
     fields["updated_at"] = utc_iso()
@@ -421,10 +437,11 @@ def add_project(name: str, objective: str = "", status: str = "unverified", next
     status = _text(status, "Project status", allow_empty=False)
     next_action = _text(next_action, "Project next action")
     _refuse_sensitive({"name": name, "objective": objective, "status": status, "next_action": next_action})
-    row = {"id": new_id(), "name": name, "objective": objective, "status": status, "next_action": next_action, "updated_at": utc_iso()}
+    now = utc_iso()
+    row = {"id": new_id(), "name": name, "objective": objective, "status": status, "next_action": next_action, "updated_at": now, "status_updated_at": now}
     with connect() as conn:
         conn.execute(
-            "INSERT INTO projects(id,name,objective,status,next_action,updated_at) VALUES (:id,:name,:objective,:status,:next_action,:updated_at)",
+            "INSERT INTO projects(id,name,objective,status,next_action,updated_at,status_updated_at) VALUES (:id,:name,:objective,:status,:next_action,:updated_at,:status_updated_at)",
             row,
         )
     return row
@@ -442,7 +459,11 @@ def update_project(project: str, fields: dict[str, Any]) -> dict[str, Any] | Non
             fields[key] = _text(fields[key], f"Project {key}", allow_empty=key in {"objective", "next_action"})
     if not fields:
         return get_project(project)
-    fields["updated_at"] = utc_iso()
+    status_changed = "status" in fields
+    now = utc_iso()
+    fields["updated_at"] = now
+    if status_changed:
+        fields["status_updated_at"] = now
     sets = ", ".join(f"{k}=:{k}" for k in fields)
     with connect() as conn:
         row = conn.execute("SELECT * FROM projects WHERE lower(name)=lower(?) OR id=?", (project, project)).fetchone()
@@ -500,7 +521,16 @@ def list_reminders(state: str = "") -> list[dict[str, Any]]:
     return rows_to_dicts(rows)
 
 
+def get_reminder(reminder_id: str) -> dict[str, Any] | None:
+    with connect() as conn:
+        row = conn.execute("SELECT * FROM reminders WHERE id=?", (reminder_id,)).fetchone()
+    return dict(row) if row else None
+
+
 def update_reminder(reminder_id: str, fields: dict[str, Any]) -> dict[str, Any] | None:
+    if not isinstance(fields, dict):
+        raise ValueError("Reminder fields must be an object.")
+    _refuse_sensitive(fields)
     allowed = {"text", "due_at", "state"}
     unknown = set(fields) - allowed
     if unknown:
@@ -655,7 +685,7 @@ def finish_approval(approval_id: str, ok: bool) -> dict[str, Any] | None:
 
 
 def add_log(tool: str, tool_input: Any, result: Any, approved: bool = False) -> dict[str, Any]:
-    tool = str(tool) if tool is not None else "unknown"
+    tool = redact_sensitive(str(tool) if tool is not None else "unknown")[:200]
     if tool == "search_web" and isinstance(tool_input, dict) and "query" in tool_input:
         query = str(tool_input["query"])
         markers = ("manuscript", "client name", "confidential", "private note", "bank statement")
@@ -694,25 +724,27 @@ def add_notification(kind: str, message: str) -> dict[str, Any]:
 def list_notifications(since: str = "", last_id: str = "", limit: int = 50) -> list[dict[str, Any]]:
     """Return a deterministic notification page after an optional cursor.
 
-    ``(created_at, id)`` is the cursor. The id tie-breaker prevents rows with
-    identical timestamps from being skipped or shown repeatedly.
+    ``(created_at, id)`` is the cursor. The id locates the row's insertion
+    sequence, so identical timestamps cannot skip rows or depend on random UUID order.
     """
     with connect() as conn:
         if since and last_id:
             rows = conn.execute(
                 """SELECT * FROM notifications
-                   WHERE created_at > ? OR (created_at = ? AND id > ?)
-                   ORDER BY created_at ASC, id ASC LIMIT ?""",
+                   WHERE created_at > ?
+                      OR (created_at = ? AND rowid > COALESCE(
+                          (SELECT rowid FROM notifications WHERE id=?), 0))
+                   ORDER BY created_at ASC, rowid ASC LIMIT ?""",
                 (since, since, last_id, limit),
             ).fetchall()
         elif since:
             rows = conn.execute(
-                "SELECT * FROM notifications WHERE created_at > ? ORDER BY created_at ASC, id ASC LIMIT ?",
+                "SELECT * FROM notifications WHERE created_at > ? ORDER BY created_at ASC, rowid ASC LIMIT ?",
                 (since, limit),
             ).fetchall()
         else:
             rows = conn.execute(
-                "SELECT * FROM notifications ORDER BY created_at DESC, id DESC LIMIT ?", (limit,)
+                "SELECT * FROM notifications ORDER BY created_at DESC, rowid DESC LIMIT ?", (limit,)
             ).fetchall()
     return rows_to_dicts(rows)
 

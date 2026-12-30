@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 from datetime import datetime, timedelta, timezone
 
 import httpx
@@ -64,6 +65,23 @@ def test_sensitive_file_is_not_returned_or_logged(jarvis_env):
     assert "sensitive data" in result["error"]
     entries = tools.list_log(10)
     assert all("do-not-store" not in entry["input"] + entry["result"] for entry in entries)
+
+
+def test_relative_reminder_deadline_is_frozen_in_approval(jarvis_env, monkeypatch):
+    original_parser = tools.parse_lagos_time
+    fixed_due = datetime(2026, 12, 30, 17, 0, tzinfo=timezone.utc)
+    monkeypatch.setattr(tools, "parse_lagos_time", lambda _raw: fixed_due)
+    result = execute_tool("set_reminder", {"text": "Call Sir", "time": "in 30 minutes"})
+    assert result["approval_required"] is True
+    approval_id = result["data"]["approval_id"]
+    stored_input = json.loads(db.get_approval(approval_id)["input"])
+    assert stored_input["time"] == "2026-12-30T17:00:00Z"
+
+    monkeypatch.setattr(tools, "parse_lagos_time", original_parser)
+    db.resolve_approval(approval_id, True)
+    completed = tools.execute_approved(approval_id)
+    assert completed["ok"] is True
+    assert db.list_reminders()[0]["due_at"] == "2026-12-30T17:00:00Z"
 
 
 def test_reminder_loop_fires_due_notification_with_accelerated_clock(monkeypatch, jarvis_env):

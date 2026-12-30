@@ -3,6 +3,7 @@ from __future__ import annotations
 from fastapi.testclient import TestClient
 
 import db
+from config import CONFIG
 from main import app
 from tools import execute_tool
 
@@ -16,6 +17,10 @@ def test_token_origin_and_json_body_contract(jarvis_env):
         assert client.get("/api/memories", headers=HEADERS).status_code == 200
         assert client.get(
             "/api/memories", headers={**HEADERS, "Origin": "https://evil.example"}
+        ).status_code == 403
+        assert client.get(
+            "/api/memories",
+            headers={**HEADERS, "Origin": "https://rebind.example", "Host": "rebind.example"},
         ).status_code == 403
         response = client.post(
             "/api/memories",
@@ -31,6 +36,32 @@ def test_token_origin_and_json_body_contract(jarvis_env):
         )
         assert secret.status_code == 400
         assert all("never-store-this" not in row["content"] for row in db.list_memories())
+
+
+def test_bootstrap_requires_explicit_loopback_same_origin(jarvis_env, monkeypatch):
+    monkeypatch.delenv("JARVIS_SESSION_TOKEN", raising=False)
+    monkeypatch.setattr(CONFIG, "mode", "local")
+    with TestClient(app) as client:
+        assert client.post("/api/bootstrap").status_code == 403
+        assert client.post(
+            "/api/bootstrap", headers={"Origin": "https://evil.example", "Host": "evil.example"}
+        ).status_code == 403
+        response = client.post(
+            "/api/bootstrap", headers={"Origin": "http://127.0.0.1", "Host": "127.0.0.1"}
+        )
+        assert response.status_code == 200, response.text
+        assert response.json()["token"] == "test-token"
+
+
+def test_chat_rejects_unsafe_session_ids(jarvis_env):
+    with TestClient(app) as client:
+        response = client.post(
+            "/api/chat",
+            headers=HEADERS,
+            json={"message": "hello", "session_id": "password=do-not-store"},
+        )
+        assert response.status_code == 400
+        assert db.get_messages("default") == []
 
 
 def test_reminder_requires_screen_approval_and_cancel_is_safe(jarvis_env):
@@ -124,6 +155,47 @@ def test_project_edit_uses_approval_gate(jarvis_env):
         approval_id = response.json()["approval_id"]
         client.post(f"/api/approvals/{approval_id}/decision", headers=HEADERS, json={"approve": False})
         assert db.get_project(project["id"])["next_action"] == "Before"
+
+
+def test_reminder_edit_and_delete_require_approval(jarvis_env):
+    reminder = db.add_reminder("Before", "2026-12-31T08:00:00Z")
+    with TestClient(app) as client:
+        edited = client.patch(
+            f"/api/reminders/{reminder['id']}", headers=HEADERS, json={"text": "After"}
+        )
+        assert edited.status_code == 200, edited.text
+        assert edited.json()["approval_required"] is True
+        assert db.get_reminder(reminder["id"])["text"] == "Before"
+        approval_id = edited.json()["approval_id"]
+        cancelled = client.post(
+            f"/api/approvals/{approval_id}/decision", headers=HEADERS, json={"approve": False}
+        )
+        assert cancelled.status_code == 200
+        assert db.get_reminder(reminder["id"])["text"] == "Before"
+
+        edited = client.patch(
+            f"/api/reminders/{reminder['id']}", headers=HEADERS, json={"text": "After"}
+        )
+        approval_id = edited.json()["approval_id"]
+        approved = client.post(
+            f"/api/approvals/{approval_id}/decision", headers=HEADERS, json={"approve": True}
+        )
+        assert approved.status_code == 200
+        assert approved.json()["result"]["ok"] is True
+        assert db.get_reminder(reminder["id"])["text"] == "After"
+
+        deleted = client.delete(f"/api/reminders/{reminder['id']}", headers=HEADERS)
+        assert deleted.status_code == 200
+        assert deleted.json()["approval_required"] is True
+        assert db.get_reminder(reminder["id"]) is not None
+        approval_id = deleted.json()["approval_id"]
+        client.post(f"/api/approvals/{approval_id}/decision", headers=HEADERS, json={"approve": True})
+        assert db.get_reminder(reminder["id"]) is None
+
+        direct_state = client.patch(
+            f"/api/reminders/{reminder['id']}", headers=HEADERS, json={"state": "fired"}
+        )
+        assert direct_state.status_code == 400
 
 
 def test_export_and_wipe_require_explicit_phrase(jarvis_env):
