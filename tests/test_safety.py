@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -169,6 +170,20 @@ def test_reminder_fires_once_at_utc_deadline(jarvis_env):
     assert db.list_reminders()[0]["state"] == "fired"
     assert fire_due_reminders() == []
     assert reminder["text"] == "Take a break"
+
+
+def test_concurrent_reminder_workers_fire_only_once(jarvis_env):
+    due = datetime.now(timezone.utc) - timedelta(seconds=1)
+    reminder = db.add_reminder("Concurrent reminder", utc_iso(due))
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(lambda _: db.fire_due_reminder(reminder["id"]), range(2)))
+
+    assert sum(result is not None for result in results) == 1
+    assert db.list_reminders()[0]["state"] == "fired"
+    reminder_notifications = [n for n in db.list_notifications() if n["kind"] == "reminder"]
+    assert len(reminder_notifications) == 1
+    assert len([entry for entry in db.list_log() if entry["tool"] == "reminder_fired"]) == 1
 
 
 def test_lagos_times_are_stored_as_utc():

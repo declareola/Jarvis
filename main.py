@@ -28,6 +28,7 @@ from db import (
     delete_reminder,
     due_reminders,
     export_all,
+    fire_due_reminder,
     get_approval,
     get_project,
     get_messages,
@@ -58,18 +59,9 @@ def fire_due_reminders() -> list[dict[str, Any]]:
     """Fire each due reminder once and return the notifications created."""
     fired: list[dict[str, Any]] = []
     for reminder in due_reminders():
-        updated = update_reminder(reminder["id"], {"state": "fired"})
-        if not updated:
-            continue
-        message = f"Reminder: {reminder['text']} (due {format_lagos(reminder['due_at'])})"
-        notification = add_notification("reminder", message)
-        add_log(
-            "reminder_fired",
-            {"id": reminder["id"], "text": reminder["text"]},
-            {"fired_at": utc_iso(), "notification_id": notification["id"]},
-            approved=True,
-        )
-        fired.append(notification)
+        notification = fire_due_reminder(reminder["id"])
+        if notification is not None:
+            fired.append(notification)
     return fired
 
 

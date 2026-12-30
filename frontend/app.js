@@ -391,8 +391,10 @@
   async function pollNotifications() {
     try {
       const d = await api('/api/notifications' + (since ? '?since=' + encodeURIComponent(since) : ''));
-      (d.notifications || []).forEach(n => { toast(n.message); since = n.created_at; });
-      if (d.notifications && d.notifications.length) await refreshApprovals();
+      const notifications = [...(d.notifications || [])].sort((a, b) => a.created_at.localeCompare(b.created_at));
+      notifications.forEach(n => toast(n.message));
+      if (notifications.length) since = notifications[notifications.length - 1].created_at;
+      if (notifications.length) await refreshApprovals();
     } catch {}
   }
 

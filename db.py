@@ -9,7 +9,7 @@ from contextlib import contextmanager
 from typing import Any, Iterator
 
 from config import CONFIG
-from security import fts_query, redact_sensitive, sensitive_content, utc_iso
+from security import format_lagos, fts_query, redact_sensitive, sensitive_content, utc_iso
 
 MEMORY_CATEGORIES = (
     "profile",
@@ -462,6 +462,51 @@ def due_reminders() -> list[dict[str, Any]]:
     with connect() as conn:
         rows = conn.execute("SELECT * FROM reminders WHERE state='pending' AND due_at <= ?", (utc_iso(),)).fetchall()
     return rows_to_dicts(rows)
+
+
+def fire_due_reminder(reminder_id: str) -> dict[str, Any] | None:
+    """Atomically fire one due reminder and return its notification.
+
+    The state change, notification, and action-log row commit together. A second
+    worker therefore cannot fire the same reminder, and a failed insert rolls
+    back the state change so a later polling pass can retry it.
+    """
+    now = utc_iso()
+    with connect() as conn:
+        cur = conn.execute(
+            "UPDATE reminders SET state='fired' WHERE id=? AND state='pending' AND due_at<=?",
+            (reminder_id, now),
+        )
+        if not cur.rowcount:
+            return None
+        reminder = conn.execute("SELECT * FROM reminders WHERE id=?", (reminder_id,)).fetchone()
+        if reminder is None:
+            return None
+        message = f"Reminder: {reminder['text']} (due {format_lagos(reminder['due_at'])})"
+        _refuse_sensitive(message)
+        notification = {
+            "id": new_id(),
+            "kind": "reminder",
+            "message": message,
+            "created_at": now,
+        }
+        conn.execute(
+            "INSERT INTO notifications(id,kind,message,created_at) VALUES (:id,:kind,:message,:created_at)",
+            notification,
+        )
+        log = {
+            "id": new_id(),
+            "tool": "reminder_fired",
+            "input": redact_sensitive(json.dumps({"id": reminder["id"], "text": reminder["text"]}, ensure_ascii=False)),
+            "result": redact_sensitive(json.dumps({"fired_at": now, "notification_id": notification["id"]}, ensure_ascii=False)),
+            "approved": 1,
+            "created_at": now,
+        }
+        conn.execute(
+            "INSERT INTO tool_log(id,tool,input,result,approved,created_at) VALUES (:id,:tool,:input,:result,:approved,:created_at)",
+            log,
+        )
+        return notification
 
 
 # ---- Approvals, logs, notifications ----
