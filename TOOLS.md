@@ -20,7 +20,7 @@
 ## Contract for every tool
 
 - Returns `ok`, `data` and `error`.
-- Has a timeout.
+- Has a timeout budget. External HTTP calls use hard HTTP timeouts. Local mutating handlers run synchronously so a write cannot continue after the response; an over-budget real result carries a warning.
 - Rejects unknown or missing inputs.
 - Writes a log entry with the real result.
 - A failure is reported to Sir, never filled in by the model.

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 import sqlite3
 import uuid
 from contextlib import contextmanager
@@ -759,3 +760,10 @@ def wipe_all() -> None:
     with connect() as conn:
         for table in ["messages", "memories", "projects", "decisions", "reminders", "tool_log", "approvals", "notifications"]:
             conn.execute(f"DELETE FROM {table}")
+    # File-write backups can contain the same private content as approved
+    # files. Remove them too; never follow a backup-directory symlink.
+    backup_dir = CONFIG.data_dir / "backups"
+    if backup_dir.is_symlink():
+        backup_dir.unlink()
+    elif backup_dir.exists():
+        shutil.rmtree(backup_dir)

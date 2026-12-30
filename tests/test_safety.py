@@ -125,7 +125,7 @@ def test_search_disconnect_returns_clear_error_not_a_fact(jarvis_env, monkeypatc
 
 
 def test_private_or_sensitive_search_query_is_refused(jarvis_env):
-    for query in ["my manuscript chapter with private client text", "password=do-not-store", "x" * 301]:
+    for query in ["my manuscript chapter with private client text", "password=do-not-store", "contact test@example.com", "x" * 301]:
         result = execute_tool("search_web", {"query": query})
         assert result["ok"] is False
     assert db.list_memories() == db.list_memories()  # database remains usable

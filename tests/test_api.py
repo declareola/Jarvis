@@ -200,6 +200,9 @@ def test_reminder_edit_and_delete_require_approval(jarvis_env):
 
 def test_export_and_wipe_require_explicit_phrase(jarvis_env):
     db.add_memory("profile", "export me", "told by Sir")
+    backup = jarvis_env["data_dir"] / "backups" / "old-note.txt"
+    backup.parent.mkdir(parents=True)
+    backup.write_text("old private content", encoding="utf-8")
     with TestClient(app) as client:
         exported = client.get("/api/export", headers=HEADERS)
         assert exported.status_code == 200
@@ -211,3 +214,5 @@ def test_export_and_wipe_require_explicit_phrase(jarvis_env):
         assert wiped.status_code == 200
         assert db.list_memories() == []
         assert db.list_projects() == []
+        assert not backup.exists()
+        assert not backup.parent.exists()

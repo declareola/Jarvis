@@ -109,7 +109,7 @@ def _ollama_stream(messages: list[dict[str, Any]], tools: list[dict[str, Any]]) 
         raise
     except httpx.HTTPError as exc:
         raise LLMError(
-            f"Cannot reach Ollama at {CONFIG.ollama_url} ({exc.__class__.__name__}). "
+            f"Cannot reach Ollama ({exc.__class__.__name__}). "
             "Start Ollama and pull the model, or configure JARVIS_LLM_BASE_URL for a hosted model."
         ) from exc
     except (ValueError, TypeError, AttributeError) as exc:

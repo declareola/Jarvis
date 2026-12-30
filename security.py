@@ -138,7 +138,13 @@ def resolve_approved_path(raw_path: str, must_exist: bool = False) -> Path:
 
 def verify_token(request: Request) -> str:
     token = request.headers.get("X-Jarvis-Token") or request.cookies.get("jarvis_token")
-    if not token or not CONFIG.session_token or not hmac.compare_digest(token, CONFIG.session_token):
+    if not token or not CONFIG.session_token:
+        raise HTTPException(status_code=401, detail="Invalid or missing session token.")
+    try:
+        valid = hmac.compare_digest(token.encode("utf-8"), CONFIG.session_token.encode("utf-8"))
+    except (TypeError, ValueError):
+        valid = False
+    if not valid:
         raise HTTPException(status_code=401, detail="Invalid or missing session token.")
     return token
 

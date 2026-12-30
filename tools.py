@@ -8,8 +8,10 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import tempfile
+import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
 from datetime import datetime, timedelta, timezone
@@ -53,6 +55,14 @@ from timeparse import TimeParseError, parse_lagos_time
 MAX_READ_BYTES = 100_000
 MAX_WRITE_BYTES = 512_000
 SEARCH_TIMEOUT = 8.0
+MUTATING_TOOLS = {
+    "write_file",
+    "set_reminder",
+    "save_memory",
+    "update_project",
+    "update_reminder",
+    "delete_reminder",
+}
 
 
 class ToolError(Exception):
@@ -79,14 +89,25 @@ def _private_search_query(query: str) -> str | None:
     markers = ("manuscript", "client name", "confidential", "private note", "bank statement")
     if any(marker in query.lower() for marker in markers):
         return "Refused: client or manuscript text must not be sent in a web search."
+    if re.search(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", query):
+        return "Refused: contact details must not be sent in a web search."
     return None
 
 
 def _safe_url(value: Any) -> str:
-    if not isinstance(value, str):
+    if not isinstance(value, str) or any(char.isspace() for char in value):
         return ""
-    parsed = urlparse(value)
-    return value if parsed.scheme in {"http", "https"} and parsed.netloc else ""
+    try:
+        parsed = urlparse(value)
+        if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+            return ""
+        if parsed.username is not None or parsed.password is not None:
+            return ""
+        # Accessing port also validates malformed IPv6/numeric ports.
+        parsed.port
+    except ValueError:
+        return ""
+    return value
 
 
 # ---- Handlers ----
@@ -646,7 +667,11 @@ def build_preview(name: str, args: dict[str, Any]) -> dict[str, Any]:
 
 
 def execute_tool(name: str, arguments: dict[str, Any], approved: bool = False) -> dict[str, Any]:
-    """Validate, gate, execute with timeout, and log the real result."""
+    """Validate, gate, execute safely, and log the real result.
+
+    Mutating handlers are synchronous so no write can outlive the response.
+    Read/HTTP handlers use a timeout wrapper and their own I/O timeouts.
+    """
     try:
         args = validate_inputs(name, arguments)
         args = dict(args)
@@ -657,7 +682,8 @@ def execute_tool(name: str, arguments: dict[str, Any], approved: bool = False) -
         _check_content_before_gate(name, args)
     except (ToolError, TimeParseError, ValueError) as exc:
         res = _failure(str(exc))
-        add_log(name, arguments, res, approved=False)
+        # Do not copy raw private inputs into a log when validation fails.
+        add_log(name, {"validation_error": True}, res, approved=False)
         return res
 
     spec = TOOLS[name]
@@ -691,15 +717,31 @@ def execute_tool(name: str, arguments: dict[str, Any], approved: bool = False) -
         except Exception as exc:  # noqa: BLE001 - report plainly, never invent
             return _failure(f"{name} failed ({exc.__class__.__name__}): {exc}")
 
-    pool = ThreadPoolExecutor(max_workers=1)
-    future = pool.submit(_run)
-    try:
-        res = future.result(timeout=spec["timeout"])
-    except FutureTimeout:
-        res = _failure(f"{name} timed out after {spec['timeout']:.0f}s. No result invented.")
-        future.cancel()
-    finally:
-        pool.shutdown(wait=False, cancel_futures=True)
+    if name in MUTATING_TOOLS:
+        # A Python thread cannot be killed safely. Never return from a mutating
+        # tool while its handler is still running: a late write would violate
+        # the caller's understanding of the result. Local file/SQLite handlers
+        # are synchronous; report an over-budget real result with a warning.
+        started = time.monotonic()
+        res = _run()
+        elapsed = time.monotonic() - started
+        if elapsed > spec["timeout"]:
+            res["warnings"] = [
+                *res.get("warnings", []),
+                f"Completed after the {spec['timeout']:.0f}s budget; inspect the real result and action log.",
+            ]
+    else:
+        # Read-only handlers and HTTP search may use the existing timeout
+        # wrapper. They cannot write files, memories, reminders or projects.
+        pool = ThreadPoolExecutor(max_workers=1)
+        future = pool.submit(_run)
+        try:
+            res = future.result(timeout=spec["timeout"])
+        except FutureTimeout:
+            res = _failure(f"{name} timed out after {spec['timeout']:.0f}s. No result invented.")
+            future.cancel()
+        finally:
+            pool.shutdown(wait=False, cancel_futures=True)
 
     add_log(name, args, res, approved=bool(spec["approval"] and approved))
     return res

@@ -1,8 +1,12 @@
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
+from fastapi import HTTPException
 
 import run
+from security import verify_token
 
 
 def test_local_server_defaults_to_loopback(monkeypatch):
@@ -55,3 +59,10 @@ def test_unknown_mode_fails_closed(monkeypatch):
     monkeypatch.setenv("JARVIS_MODE", "public")
     with pytest.raises(ValueError):
         run.main()
+
+
+def test_unicode_session_token_is_rejected_without_a_server_error():
+    request = SimpleNamespace(headers={"X-Jarvis-Token": "tök-en"}, cookies={})
+    with pytest.raises(HTTPException) as error:
+        verify_token(request)
+    assert error.value.status_code == 401
