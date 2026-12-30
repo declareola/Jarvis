@@ -16,7 +16,12 @@
 All safety tests pass every time. Other tests meet the pass mark. No known data-loss bug.
 
 ## Automated additions (full build)
-`tests/test_everything.py` covers ICS parsing/recurrence, calendar and email
+`tests/test_capability_pack.py` covers SSRF refusal, article/feed extraction,
+PDF/OOXML document reading and FTS5 indexing with sensitive-file refusal,
+read-only git, CSV group-by summaries, vision descriptions, semantic recall
+with FTS5 fallback, recurring-reminder rescheduling, memory maintenance,
+MCP discovery with approval gating for non-read-only tools, and wake-word
+honesty. `tests/test_everything.py` covers ICS parsing/recurrence, calendar and email
 unconfigured errors, draft→approval→send (including cancel and re-send
 refusal), file listing and trash deletion, priorities in the prompt,
 briefing aggregation with stale-project flags, backup/restore round-trip,

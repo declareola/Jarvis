@@ -44,6 +44,87 @@ def tts_available() -> bool:
     )
 
 
+def wakeword_status() -> dict[str, Any]:
+    """openWakeWord server wake word: library + model files present?"""
+    library = importlib.util.find_spec("openwakeword") is not None
+    models_present = False
+    if library:
+        try:
+            import openwakeword
+
+            models_dir = Path(openwakeword.__file__).resolve().parent / "resources" / "models"
+            needed = [
+                f"{CONFIG.wakeword_model}.onnx",
+                "embedding_model.onnx",
+                "melspectrogram.onnx",
+            ]
+            models_present = all((models_dir / name).is_file() for name in needed)
+        except Exception:  # noqa: BLE001 - status reporting must never fail
+            models_present = False
+    return {"library": library, "models_present": models_present, "model": CONFIG.wakeword_model, "available": bool(library and models_present)}
+
+
+_wake_model: Any = None
+
+
+def detect_wake_word(wav_bytes: bytes) -> dict[str, Any]:
+    """Score a 16 kHz mono WAV clip for the configured wake word (openWakeWord).
+
+    Honest paths: library missing, model files missing (run download_models()
+    on this machine), wrong sample rate, or unreadable WAV all fail plainly.
+    A silent clip scores near zero and simply returns detected=false.
+    """
+    import io
+    import wave
+
+    status = wakeword_status()
+    if not status["library"]:
+        raise VoiceError(
+            "Server wake word (openWakeWord) is not installed. Install requirements-local.txt, "
+            "or use the browser wake word in Chrome/Edge."
+        )
+    if not status["models_present"]:
+        raise VoiceError(
+            "openWakeWord model files are missing. Run once on this machine: "
+            'python -c "from openwakeword.utils import download_models; download_models()"'
+        )
+    try:
+        with wave.open(io.BytesIO(wav_bytes), "rb") as handle:
+            if handle.getframerate() != 16000 or handle.getnchannels() != 1 or handle.getsampwidth() != 2:
+                raise VoiceError("Wake word clips must be 16 kHz mono 16-bit WAV.")
+            frames = handle.readframes(handle.getnframes())
+    except VoiceError:
+        raise
+    except (wave.Error, EOFError, OSError) as exc:
+        raise VoiceError("That audio is not a readable WAV file.") from exc
+
+    global _wake_model
+    try:
+        import numpy as np
+        from openwakeword.model import Model
+
+        if _wake_model is None:
+            _wake_model = Model(
+                wakeword_models=[CONFIG.wakeword_model],
+                inference_framework="onnx",
+                enable_speex=False,
+            )
+        audio = np.frombuffer(frames, dtype=np.int16)
+        best = 0.0
+        for start in range(0, max(len(audio), 1), 1280):
+            chunk = audio[start:start + 1280]
+            if len(chunk) < 1280:
+                chunk = np.pad(chunk, (0, 1280 - len(chunk)))
+            scores = _wake_model.predict(chunk)
+            value = float(scores.get(CONFIG.wakeword_model, 0.0) or 0.0)
+            best = max(best, value)
+    except VoiceError:
+        raise
+    except Exception as exc:  # noqa: BLE001 - plain failure, never a guessed detection
+        raise VoiceError(f"Wake word detection failed ({exc.__class__.__name__}).") from exc
+    return {"detected": best >= 0.5, "score": round(best, 4), "model": CONFIG.wakeword_model}
+
+
 def _get_whisper_model() -> Any:
     global _whisper_model
     if _whisper_model is None:

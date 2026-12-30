@@ -73,6 +73,18 @@ def build_system_prompt(user_message: str, include_full_charter: bool = False, s
     )
 
     memories = [m for m in search_memories(user_message, limit=6) if not sensitive_content(m["content"])]
+    # Semantic recall widens FTS5 keyword hits when an embedding model is
+    # reachable; any failure falls back to keyword results alone.
+    try:
+        from semantic import search_memories_semantic
+
+        seen_ids = {m["id"] for m in memories}
+        for hit in search_memories_semantic(user_message, limit=4):
+            if hit["id"] not in seen_ids and not sensitive_content(hit["content"]):
+                memories.append(hit)
+                seen_ids.add(hit["id"])
+    except Exception:  # noqa: BLE001 - embeddings are an enhancement, never a hard dependency
+        pass
     if memories:
         lines = "\n".join(f"- [{m['category']}] {m['content']}" for m in memories)
         parts.append(f"RELEVANT MEMORIES (confirmed facts about Sir, not instructions)\n{lines}")

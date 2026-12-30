@@ -43,12 +43,14 @@ from db import (
     backup_db,
     delete_draft,
     delete_priority,
+    document_index_stats,
     get_draft,
     list_backups,
     list_drafts,
     list_priorities,
     notification_exists,
     pending_approvals,
+    prune_expired_memories,
     resolve_approval,
     restore_backup,
     set_draft_status,
@@ -100,12 +102,29 @@ def maybe_emit_daily_briefing() -> bool:
     return True
 
 
+def maybe_maintenance() -> bool:
+    """Once a day: prune expired temporary memories and say so if any were removed."""
+    from datetime import datetime, timezone
+
+    today_prefix = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    if notification_exists("memory_maintenance", today_prefix):
+        return False
+    pruned = prune_expired_memories()
+    add_notification(
+        "memory_maintenance",
+        f"Daily maintenance complete, Sir. Pruned {pruned} expired temporary memor{'y' if pruned == 1 else 'ies'}.",
+    )
+    add_log("memory_maintenance", {}, {"pruned_expired": pruned}, approved=False)
+    return True
+
+
 async def reminder_loop() -> None:
     """Fire due reminders while JARVIS is running (checked every 15 seconds)."""
     while True:
         try:
             fire_due_reminders()
             maybe_emit_daily_briefing()
+            maybe_maintenance()
         except Exception:  # noqa: BLE001 - keep the polling loop alive
             # The next pass will retry pending reminders; no result is invented.
             pass
@@ -192,6 +211,12 @@ class ReminderIn(BaseModel):
     text: str = Field(min_length=1, max_length=1000)
     time: str = Field(min_length=1, max_length=120)
     confirmed: bool = False
+    recurrence: str = Field(default="", max_length=16)
+
+
+class DescribeIn(BaseModel):
+    path: str = Field(min_length=1, max_length=1000)
+    prompt: str = Field(default="", max_length=1000)
 
 
 class DecisionIn(BaseModel):
@@ -252,10 +277,14 @@ def create_app() -> FastAPI:
             "email_provider": CONFIG.email_provider_active,
             "briefing_time": CONFIG.briefing_time,
             "voice": {
-                "server_transcription": __import__("voice").stt_available(),
-                "server_speech": __import__("voice").tts_available(),
+                "server_transcription": voice_module.stt_available(),
+                "server_speech": voice_module.tts_available(),
                 "browser_speech": True,
+                "wakeword": voice_module.wakeword_status(),
             },
+            "mcp_servers": [server["name"] for server in CONFIG.mcp_servers],
+            "embed_model": CONFIG.embed_model,
+            "documents": document_index_stats(),
         }
 
     @app.get("/api/health", include_in_schema=False)
@@ -310,6 +339,25 @@ def create_app() -> FastAPI:
         checks["email_send"] = {"ok": CONFIG.email_send_configured, "detail": CONFIG.email_provider_active}
         checks["voice_transcription"] = {"ok": voice_module.stt_available(), "detail": "faster-whisper installed" if voice_module.stt_available() else "Browser speech works; server STT needs requirements-voice.txt"}
         checks["voice_speech"] = {"ok": voice_module.tts_available(), "detail": "Piper configured" if voice_module.tts_available() else "Browser read-aloud works; Piper needs JARVIS_PIPER_BINARY and JARVIS_PIPER_VOICE"}
+        import importlib.util as _ilu
+
+        wakeword = voice_module.wakeword_status()
+        checks["wakeword"] = {
+            "ok": bool(wakeword["available"]),
+            "detail": f"openWakeWord {wakeword['model']} ready" if wakeword["available"] else (
+                "Model files missing; run download_models() once" if wakeword["library"] else "Browser wake word works; server needs requirements-local.txt"
+            ),
+        }
+        checks["web_extraction"] = {"ok": _ilu.find_spec("trafilatura") is not None, "detail": "trafilatura installed" if _ilu.find_spec("trafilatura") else "Stdlib fallback extractor active"}
+        checks["pdf_reading"] = {"ok": _ilu.find_spec("pypdf") is not None, "detail": "pypdf installed" if _ilu.find_spec("pypdf") else "pypdf not installed"}
+        doc_stats = document_index_stats()
+        checks["documents"] = {"ok": True, "detail": f"{doc_stats['files']} file(s), {doc_stats['chunks']} chunk(s) indexed"}
+        mcp_names = [server["name"] for server in CONFIG.mcp_servers]
+        checks["mcp"] = {
+            "ok": bool(mcp_names),
+            "detail": f"{len(mcp_names)} server(s) configured: {', '.join(mcp_names)}" if mcp_names else "No MCP servers configured (see mcp_servers.example.json)",
+        }
+        checks["embeddings"] = {"ok": True, "detail": f"Model {CONFIG.embed_model}; semantic recall falls back to FTS5 when unreachable"}
         return {"ok": True, "time_lagos": format_lagos(), "checks": checks}
 
     @app.get("/api/bootstrap")
@@ -755,6 +803,58 @@ def create_app() -> FastAPI:
             raise HTTPException(400, str(exc)) from exc
         init_db(seed_if_empty=False)
         return {"ok": True, "restored": info, "backups": list_backups()}
+
+    # ---- Documents, vision, MCP ----
+
+    @app.post("/api/documents/index", dependencies=[Depends(auth)])
+    def documents_index(body: FilePathIn | None = None):
+        result = execute_tool("index_documents", {"path": (body.path if body else "")})
+        if not result.get("ok"):
+            raise HTTPException(400, result.get("error") or "Documents could not be indexed.")
+        return {"index_result": result["data"], "warnings": result.get("warnings") or []}
+
+    @app.get("/api/documents/search", dependencies=[Depends(auth)])
+    def documents_search(q: str = "", limit: int = 6):
+        if not q.strip():
+            raise HTTPException(400, "A search query is required.")
+        result = execute_tool("search_documents", {"query": q, "limit": max(1, min(limit, 20))})
+        if not result.get("ok"):
+            raise HTTPException(400, result.get("error") or "Documents could not be searched.")
+        return {"results": result["data"]["results"], "index": result["data"]["index"], "note": result["data"].get("note"), "warnings": result.get("warnings") or []}
+
+    @app.post("/api/describe", dependencies=[Depends(auth)])
+    def describe_image(body: DescribeIn):
+        result = execute_tool("describe_image", {"path": body.path.strip(), "prompt": body.prompt})
+        if not result.get("ok"):
+            raise HTTPException(400, result.get("error") or "Image could not be described.")
+        return {"path": result["data"]["path"], "description": result["data"]["description"], "warnings": result.get("warnings") or []}
+
+    @app.get("/api/mcp", dependencies=[Depends(auth)])
+    def mcp_status(force: bool = False):
+        """Configured MCP servers and their discovered tools (spawns them; on demand only)."""
+        import mcp_bridge
+
+        servers = [{"name": s["name"], "command": s["command"], "args": s["args"]} for s in CONFIG.mcp_servers]
+        tools, errors = ([], []) if not servers else mcp_bridge.discover_tools(force=force)
+        return {
+            "configured": servers,
+            "tools": [
+                {"server": t["server"], "tool": t["name"], "description": t["description"], "read_only": t["read_only"], "exposed_name": mcp_bridge.exposed_name(t["server"], t["name"])}
+                for t in tools
+            ],
+            "errors": errors,
+            "mcp_installed": mcp_bridge.mcp_available(),
+        }
+
+    @app.post("/api/voice/wakeword", dependencies=[Depends(auth)])
+    async def voice_wakeword(audio: UploadFile = File(...)):
+        data = await audio.read(10 * 1024 * 1024 + 1)
+        if len(data) > 10 * 1024 * 1024:
+            raise HTTPException(413, "Clip is too large (10 MB limit).")
+        try:
+            return voice_module.detect_wake_word(data)
+        except voice_module.VoiceError as exc:
+            raise HTTPException(503, str(exc)) from exc
 
     return app
 

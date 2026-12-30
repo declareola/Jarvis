@@ -86,7 +86,10 @@
       'Calendar': integ.calendar ? `Configured (${status.calendar_source || ''})` : 'Not configured',
       'Email read': integ.email_read ? 'Configured' : 'Not configured',
       'Email send': integ.email_send ? `Configured (${status.email_provider || ''})` : 'Not configured',
-      'Voice': `Browser speech on · Server transcription ${voice.server_transcription ? 'installed' : 'not installed'} · Piper ${voice.server_speech ? 'configured' : 'not configured'}`,
+      'Voice': `Browser speech on · Server transcription ${voice.server_transcription ? 'installed' : 'not installed'} · Piper ${voice.server_speech ? 'configured' : 'not configured'} · Wake word ${voice.wakeword && voice.wakeword.available ? 'ready' : 'browser only'}`,
+      'MCP servers': (status.mcp_servers || []).length ? status.mcp_servers.join(', ') : 'None configured',
+      'Document index': status.documents ? `${status.documents.files} file(s), ${status.documents.chunks} chunk(s)` : 'Unknown',
+      'Embedding model': status.embed_model || '—',
       'Daily briefing time': status.briefing_time || '07:00',
       'Approved folders': (status.approved_dirs || []).join(', ') || 'None',
       'Lagos time': status.time_lagos,
@@ -112,7 +115,7 @@
     if (btn.dataset.view === 'email') { refreshDrafts(); }
     if (btn.dataset.view === 'files') refreshFiles();
     if (btn.dataset.view === 'projects') refreshDecisions();
-    if (btn.dataset.view === 'settings') refreshBackups();
+    if (btn.dataset.view === 'settings') { refreshBackups(); refreshMcp(); }
   });
 
   // ---- Chat ----
@@ -799,10 +802,11 @@
         if (en.type === 'blocked-link') {
           return `<div class="item"><div class="item-main"><div class="item-title">${esc(en.name)}</div><div class="item-meta">Link outside approved folders — refused</div></div></div>`;
         }
+        const isImage = /\.(png|jpe?g|webp|gif)$/i.test(en.name);
         return `<div class="item"><div class="item-main file-row" data-read-file="${esc(childPath)}">
           <div class="item-title">${esc(en.name)}</div>
           <div class="item-meta">${en.size === null ? '' : en.size + ' bytes · '}Modified ${en.modified_at ? timeShort(en.modified_at) : 'unknown'}</div>
-        </div><div class="item-actions"><button class="btn small danger" data-del-file="${esc(childPath)}">Delete</button></div></div>`;
+        </div><div class="item-actions">${isImage ? `<button class="btn small" data-describe-file="${esc(childPath)}">Describe</button>` : ''}<button class="btn small danger" data-del-file="${esc(childPath)}">Delete</button></div></div>`;
       }).join('') : '<div class="empty">This folder is empty.</div>';
     } catch (err) {
       $('#files-list').innerHTML = `<div class="empty">${esc(err.message)}</div>`;
@@ -886,6 +890,25 @@
       await Promise.all([loadMessages(), refreshAll(), refreshBriefing()]);
     } catch (err) { toast(err.message); }
   });
+
+  // ---- MCP status ----
+  async function refreshMcp(force = false) {
+    const box = $('#mcp-list');
+    if (!box) return;
+    box.innerHTML = '<div class="muted">Discovering MCP tools (this starts the configured servers briefly)…</div>';
+    try {
+      const d = await api('/api/mcp' + (force ? '?force=1' : ''));
+      const servers = d.configured || [];
+      const tools = d.tools || [];
+      box.innerHTML = (servers.length ? servers.map(s => `<div class="item"><div class="item-main"><div class="item-title">${esc(s.name)}</div><div class="item-meta">${esc(s.command)} ${esc((s.args || []).join(' '))}</div></div></div>`).join('') : '<div class="muted">No MCP servers configured. Copy <code>mcp_servers.example.json</code> to <code>data/mcp_servers.json</code> and edit the paths.</div>')
+        + (tools.length ? tools.map(t => `<div class="item"><div class="item-main"><div class="item-title"><span class="tag ${t.read_only ? '' : 'warn'}">${t.read_only ? 'read-only' : 'needs approval'}</span>${esc(t.server)} / ${esc(t.tool)}</div><div class="item-meta">${esc(t.description || '')}</div></div></div>`).join('') : '')
+        + (d.errors || []).map(x => `<div class="briefing-note">${esc(x)}</div>`).join('')
+        + (!d.mcp_installed && servers.length ? '<div class="briefing-note">The Python mcp package is not installed on this machine (pip install -r requirements-local.txt).</div>' : '');
+    } catch (err) {
+      box.innerHTML = `<div class="empty">${esc(err.message)}</div>`;
+    }
+  }
+  $('#mcp-refresh').addEventListener('click', () => refreshMcp(true));
 
   // ---- Boot ----
   (async () => {

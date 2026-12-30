@@ -33,7 +33,7 @@ configure calendar/email credentials, and the one-week daily-use trial (M3).
 - [x] Action log view
 
 ## M3: Prove it
-- [x] Automated suite: 44 tests (`python -m pytest -q`), incl. restore round-trip
+- [x] Automated suite: 64 tests (`python -m pytest -q`), incl. restore round-trip and the capability pack
 - [x] Back up the database and restore it (Settings → Backup & restore)
 - [ ] Use daily for one week and log failures *(Sir)*
 - [ ] Fix the top five failures from that week *(after the trial)*
@@ -51,3 +51,14 @@ configure calendar/email credentials, and the one-week daily-use trial (M3).
 - [x] Daily briefing (view, `daily_briefing` tool, 07:00 Lagos notification)
 - [x] Specialist agents as prompt profiles under the one orchestrator
 - [ ] Phone access / PWA install *(future; the UI is responsive today)*
+
+## Capability pack (built)
+- [x] Web reading (`fetch_webpage`, trafilatura + stdlib fallback, SSRF guard) and feeds (`read_feed`, feedparser)
+- [x] Documents: PDF/OOXML/EPUB/HTML extraction (pypdf + stdlib), FTS5 chunk index, sensitive-file refusal; `read_document`, `index_documents`, `search_documents`
+- [x] Vision descriptions (`describe_image`), read-only git status/log, CSV summaries with group-by means
+- [x] Semantic memory recall via embeddings with FTS5 fallback (`JARVIS_EMBED_MODEL`)
+- [x] Recurring reminders (daily/weekly, self-rescheduling) and memory maintenance (`consolidate_memories`, daily prune)
+- [x] MCP bridge: stdio servers from `JARVIS_MCP_SERVERS`/`data/mcp_servers.json`, on-demand discovery, approval for non-read-only tools
+- [x] Server-side openWakeWord check that fails plainly until its ONNX model files are installed
+- [ ] Install openWakeWord ONNX models on the target PC *(Sir's machine; endpoint reports status honestly until then)*
+- [ ] Deferred heavyweight options, only if needed: Docling, Crawl4AI, browser automation (Playwright/browser-use), mem0, sqlite-vec

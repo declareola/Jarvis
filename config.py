@@ -84,6 +84,18 @@ class Config:
     # Daily briefing (V3): Lagos wall-clock time for the once-a-day prompt.
     briefing_time: str = field(default_factory=lambda: _env("JARVIS_BRIEFING_TIME", "07:00"))
 
+    # Embeddings for semantic memory recall. Ollama: /api/embed with this
+    # model (pull it once: ollama pull nomic-embed-text). OpenAI-compatible:
+    # /embeddings with this model on the configured gateway.
+    embed_model: str = field(default_factory=lambda: _env("JARVIS_EMBED_MODEL", "nomic-embed-text"))
+
+    # MCP client bridge: JSON file (default data/mcp_servers.json, gitignored)
+    # or inline JARVIS_MCP_SERVERS JSON. Each entry: {name, command, args, env}.
+    mcp_servers_file: Path = field(default_factory=lambda: _path("JARVIS_MCP_SERVERS_FILE", "./data/mcp_servers.json"))
+
+    # Server wake word (openWakeWord model name, default "hey_jarvis_v0.1").
+    wakeword_model: str = field(default_factory=lambda: _env("JARVIS_WAKEWORD_MODEL", "hey_jarvis_v0.1"))
+
     # Voice (V2/M4): server adapters are optional; the browser Speech APIs
     # work with zero configuration in Chromium browsers.
     voice_language: str = field(default_factory=lambda: _env("JARVIS_VOICE_LANGUAGE", "en"))
@@ -201,6 +213,48 @@ class Config:
             "email_read": self.email_read_configured,
             "email_send": self.email_send_configured,
         }
+
+    @property
+    def mcp_servers(self) -> list[dict]:
+        """Configured MCP servers: inline env JSON wins, then the JSON file."""
+        import json as _json
+
+        raw = _env("JARVIS_MCP_SERVERS")
+        data: object = None
+        if raw:
+            try:
+                data = _json.loads(raw)
+            except ValueError:
+                data = None
+        if data is None and self.mcp_servers_file.is_file():
+            try:
+                data = _json.loads(self.mcp_servers_file.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                data = None
+        servers = data.get("mcpServers") if isinstance(data, dict) else data
+        if not isinstance(servers, list):
+            return []
+        out: list[dict] = []
+        for entry in servers:
+            if not isinstance(entry, dict):
+                continue
+            name = str(entry.get("name") or "").strip()
+            command = str(entry.get("command") or "").strip()
+            if not name or not command:
+                continue
+            args = entry.get("args") if isinstance(entry.get("args"), list) else []
+            env = entry.get("env") if isinstance(entry.get("env"), dict) else {}
+            out.append({
+                "name": name,
+                "command": command,
+                "args": [str(arg) for arg in args],
+                "env": {str(k): str(v) for k, v in env.items()},
+            })
+        return out
+
+    @property
+    def mcp_configured(self) -> bool:
+        return bool(self.mcp_servers)
 
 
 CONFIG = Config()

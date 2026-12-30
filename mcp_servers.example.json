@@ -1,0 +1,30 @@
+{
+  "$comment": "Copy to data/mcp_servers.json (gitignored) and edit paths/commands for this machine. JARVIS spawns each server over stdio on demand, exposes its tools as mcp__<name>__<tool>, honours readOnlyHint, and approval-gates everything else. Commented examples below are NOT active until uncommented in your copy.",
+  "mcpServers": [
+    {
+      "name": "fetch",
+      "command": "python",
+      "args": ["-m", "mcp_server_fetch"],
+      "_comment": "Official MCP fetch server: pip install mcp-server-fetch. On Windows use pythonw/py as appropriate."
+    },
+    {
+      "name": "filesystem",
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-filesystem", "/absolute/path/to/approved-folder"],
+      "_comment": "Official filesystem server (npm). Restrict it to approved folders only. Remove this entry if you do not need it; JARVIS already has gated file tools."
+    },
+    {
+      "name": "playwright",
+      "command": "npx",
+      "args": ["-y", "@playwright/mcp@latest"],
+      "_comment": "OPTIONAL browser automation (Microsoft Playwright MCP). Powerful and able to act on websites: its write/action tools will require Sir's approval in JARVIS. Installs browser binaries on first run."
+    },
+    {
+      "name": "github",
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-github"],
+      "env": { "GITHUB_PERSONAL_ACCESS_TOKEN": "REPLACE_WITH_A_SCOPED_TOKEN" },
+      "_comment": "OPTIONAL official GitHub server. Use a fine-scoped token; write tools stay approval-gated by JARVIS."
+    }
+  ]
+}

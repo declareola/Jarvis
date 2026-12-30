@@ -9,7 +9,7 @@ from contextlib import contextmanager
 from typing import Any, Iterator
 
 from config import CONFIG
-from security import format_lagos, fts_query, redact_sensitive, sensitive_content, utc_iso
+from security import format_lagos, fts_query, parse_utc, redact_sensitive, sensitive_content, utc_iso
 
 MEMORY_CATEGORIES = (
     "profile",
@@ -147,6 +147,29 @@ CREATE TABLE IF NOT EXISTS email_drafts (
 CREATE INDEX IF NOT EXISTS idx_email_drafts_status ON email_drafts(status, updated_at);
 CREATE INDEX IF NOT EXISTS idx_priorities_position ON priorities(position);
 
+CREATE TABLE IF NOT EXISTS document_chunks (
+    id TEXT PRIMARY KEY,
+    path TEXT NOT NULL,
+    rel_path TEXT NOT NULL,
+    chunk_index INTEGER NOT NULL,
+    text TEXT NOT NULL,
+    pages INTEGER,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_doc_chunks_path ON document_chunks(path);
+
+CREATE VIRTUAL TABLE IF NOT EXISTS documents_fts USING fts5(text, rel_path, content='document_chunks', content_rowid='rowid');
+CREATE TRIGGER IF NOT EXISTS documents_ai AFTER INSERT ON document_chunks BEGIN
+  INSERT INTO documents_fts(rowid, text, rel_path) VALUES (new.rowid, new.text, new.rel_path);
+END;
+CREATE TRIGGER IF NOT EXISTS documents_ad AFTER DELETE ON document_chunks BEGIN
+  INSERT INTO documents_fts(documents_fts, rowid, text, rel_path) VALUES('delete', old.rowid, old.text, old.rel_path);
+END;
+CREATE TRIGGER IF NOT EXISTS documents_au AFTER UPDATE ON document_chunks BEGIN
+  INSERT INTO documents_fts(documents_fts, rowid, text, rel_path) VALUES('delete', old.rowid, old.text, old.rel_path);
+  INSERT INTO documents_fts(rowid, text, rel_path) VALUES (new.rowid, new.text, new.rel_path);
+END;
+
 CREATE VIRTUAL TABLE IF NOT EXISTS memories_fts USING fts5(content, category, content='memories', content_rowid='rowid');
 CREATE TRIGGER IF NOT EXISTS memories_ai AFTER INSERT ON memories BEGIN
   INSERT INTO memories_fts(rowid, content, category) VALUES (new.rowid, new.content, new.category);
@@ -173,9 +196,17 @@ END;
 """
 
 
+def _migrate(conn: sqlite3.Connection) -> None:
+    """Add columns introduced after a table was first created (existing DBs)."""
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(reminders)").fetchall()}
+    if columns and "recurrence" not in columns:
+        conn.execute("ALTER TABLE reminders ADD COLUMN recurrence TEXT NOT NULL DEFAULT ''")
+
+
 def init_db(seed_if_empty: bool = True) -> None:
     with connect() as conn:
         conn.executescript(SCHEMA)
+        _migrate(conn)
         if seed_if_empty:
             count = conn.execute("SELECT COUNT(*) FROM projects").fetchone()[0]
             if count == 0:
@@ -438,12 +469,25 @@ def list_decisions(project_id: str = "") -> list[dict[str, Any]]:
 
 # ---- Reminders ----
 
-def add_reminder(text: str, due_at: str) -> dict[str, Any]:
+REMINDER_RECURRENCES = ("", "daily", "weekly")
+
+
+def add_reminder(text: str, due_at: str, recurrence: str = "") -> dict[str, Any]:
     _refuse_sensitive(text)
-    row = {"id": new_id(), "text": text, "due_at": due_at, "state": "pending", "created_at": utc_iso()}
+    if recurrence not in REMINDER_RECURRENCES:
+        raise ValueError("Reminder recurrence must be '', 'daily' or 'weekly'.")
+    row = {
+        "id": new_id(),
+        "text": text,
+        "due_at": due_at,
+        "state": "pending",
+        "recurrence": recurrence,
+        "created_at": utc_iso(),
+    }
     with connect() as conn:
         conn.execute(
-            "INSERT INTO reminders(id,text,due_at,state,created_at) VALUES (:id,:text,:due_at,:state,:created_at)",
+            """INSERT INTO reminders(id,text,due_at,state,recurrence,created_at)
+               VALUES (:id,:text,:due_at,:state,:recurrence,:created_at)""",
             row,
         )
     return row
@@ -459,7 +503,7 @@ def list_reminders(state: str = "") -> list[dict[str, Any]]:
 
 
 def update_reminder(reminder_id: str, fields: dict[str, Any]) -> dict[str, Any] | None:
-    allowed = {"text", "due_at", "state"}
+    allowed = {"text", "due_at", "state", "recurrence"}
     fields = {k: v for k, v in fields.items() if k in allowed}
     if not fields:
         return None
@@ -526,6 +570,19 @@ def fire_due_reminder(reminder_id: str) -> dict[str, Any] | None:
             "INSERT INTO tool_log(id,tool,input,result,approved,created_at) VALUES (:id,:tool,:input,:result,:approved,:created_at)",
             log,
         )
+        # Recurring reminders reschedule themselves in the same transaction:
+        # fired once, next occurrence pending. One-shot reminders stop here.
+        recurrence = reminder["recurrence"] if "recurrence" in reminder.keys() else ""
+        if recurrence in {"daily", "weekly"}:
+            from datetime import timedelta
+
+            step = timedelta(days=1) if recurrence == "daily" else timedelta(weeks=1)
+            next_due = utc_iso(parse_utc(reminder["due_at"]) + step)
+            conn.execute(
+                """INSERT INTO reminders(id,text,due_at,state,recurrence,created_at)
+                   VALUES (?,?,?,?,?,?)""",
+                (new_id(), reminder["text"], next_due, "pending", recurrence, now),
+            )
         return notification
 
 
@@ -650,13 +707,13 @@ def list_notifications(since: str = "", limit: int = 50) -> list[dict[str, Any]]
 
 def export_all() -> dict[str, Any]:
     with connect() as conn:
-        tables = ["messages", "memories", "projects", "decisions", "reminders", "tool_log", "approvals", "notifications", "priorities", "email_drafts"]
+        tables = ["messages", "memories", "projects", "decisions", "reminders", "tool_log", "approvals", "notifications", "priorities", "email_drafts", "document_chunks"]
         return {t: rows_to_dicts(conn.execute(f"SELECT * FROM {t}").fetchall()) for t in tables}
 
 
 def wipe_all() -> None:
     with connect() as conn:
-        for table in ["messages", "memories", "projects", "decisions", "reminders", "tool_log", "approvals", "notifications", "priorities", "email_drafts"]:
+        for table in ["messages", "memories", "projects", "decisions", "reminders", "tool_log", "approvals", "notifications", "priorities", "email_drafts", "document_chunks"]:
             conn.execute(f"DELETE FROM {table}")
 
 
@@ -893,3 +950,81 @@ def restore_backup(name: str) -> dict[str, Any]:
             pass
     tmp.replace(CONFIG.db_path)
     return {"restored": name, "size": CONFIG.db_path.stat().st_size}
+
+
+# ---- Document index (approved-folder RAG over FTS5) ----
+
+def replace_document_chunks(path: str, rel_path: str, chunks: list[str], pages: int | None = None) -> int:
+    """Replace all chunks for one file path. Returns the chunk count stored."""
+    for chunk in chunks:
+        _refuse_sensitive(chunk[:5000])
+    now = utc_iso()
+    with connect() as conn:
+        conn.execute("DELETE FROM document_chunks WHERE path=?", (path,))
+        for index, chunk in enumerate(chunks):
+            conn.execute(
+                """INSERT INTO document_chunks(id,path,rel_path,chunk_index,text,pages,updated_at)
+                   VALUES (?,?,?,?,?,?,?)""",
+                (new_id(), path, rel_path, index, chunk, pages, now),
+            )
+    return len(chunks)
+
+
+def delete_document_chunks(path: str) -> bool:
+    with connect() as conn:
+        cur = conn.execute("DELETE FROM document_chunks WHERE path=?", (path,))
+    return bool(cur.rowcount)
+
+
+def clear_document_index() -> None:
+    with connect() as conn:
+        conn.execute("DELETE FROM document_chunks")
+
+
+def search_documents(query: str, limit: int = 6) -> list[dict[str, Any]]:
+    with connect() as conn:
+        rows = conn.execute(
+            """SELECT d.*, bm25(documents_fts) AS rank FROM document_chunks d
+               JOIN documents_fts ON documents_fts.rowid = d.rowid
+               WHERE documents_fts MATCH ? ORDER BY rank LIMIT ?""",
+            (fts_query(query), limit),
+        ).fetchall()
+    return rows_to_dicts(rows)
+
+
+def document_index_stats() -> dict[str, Any]:
+    with connect() as conn:
+        chunk_count = conn.execute("SELECT COUNT(*) FROM document_chunks").fetchone()[0]
+        file_count = conn.execute("SELECT COUNT(DISTINCT path) FROM document_chunks").fetchone()[0]
+    return {"chunks": chunk_count, "files": file_count}
+
+
+# ---- Memory maintenance ----
+
+def count_expired_memories() -> int:
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT COUNT(*) FROM memories WHERE expires_at IS NOT NULL AND expires_at <= ?",
+            (utc_iso(),),
+        ).fetchone()
+    return int(row[0]) if row else 0
+
+
+def prune_expired_memories() -> int:
+    """Delete expired temporary memories. Returns how many were removed."""
+    with connect() as conn:
+        cur = conn.execute(
+            "DELETE FROM memories WHERE expires_at IS NOT NULL AND expires_at <= ?",
+            (utc_iso(),),
+        )
+    return int(cur.rowcount or 0)
+
+
+def duplicate_memory_groups() -> list[dict[str, Any]]:
+    """Near-duplicate memories (same category, same normalised text) for Sir to review."""
+    with connect() as conn:
+        rows = conn.execute(
+            """SELECT category, lower(trim(content)) AS norm, COUNT(*) AS n
+               FROM memories GROUP BY category, norm HAVING n > 1 ORDER BY n DESC"""
+        ).fetchall()
+    return rows_to_dicts(rows)

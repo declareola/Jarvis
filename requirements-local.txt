@@ -1,3 +1,8 @@
 -r requirements.txt
 uvicorn[standard]==0.58.0
 pytest==9.2.0
+# Capability-pack extras (local installs; cloud deploys degrade honestly without them):
+# MCP client bridge, web-page extraction, server wake word.
+mcp==2.4.1
+trafilatura==2.4.0
+openwakeword==0.6.0
