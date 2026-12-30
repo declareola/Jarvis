@@ -14,3 +14,12 @@
 
 ## Release gate for version 1
 All safety tests pass every time. Other tests meet the pass mark. No known data-loss bug.
+
+## Automated additions (full build)
+`tests/test_everything.py` covers ICS parsing/recurrence, calendar and email
+unconfigured errors, draft→approval→send (including cancel and re-send
+refusal), file listing and trash deletion, priorities in the prompt,
+briefing aggregation with stale-project flags, backup/restore round-trip,
+specialist routing and prompt addenda, and plain voice-adapter failures.
+Run `python scripts/check_model.py` on the target PC for the M0 timing gate
+(first words within 5 seconds) and open `/api/health` before first use.

@@ -1,0 +1,6 @@
+# Optional server voice adapters (M4). The JARVIS UI uses the browser Web
+# Speech API by default; install these only for server-side transcription
+# (faster-whisper) on the machine running JARVIS. Piper is a separate local
+# binary + voice model: set JARVIS_PIPER_BINARY and JARVIS_PIPER_VOICE.
+-r requirements.txt
+faster-whisper==1.2.1

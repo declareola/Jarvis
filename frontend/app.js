@@ -78,9 +78,16 @@
     $('#chat-sub').textContent = status.search_configured
       ? `Model: ${status.model} · Web search configured · Times in Africa/Lagos`
       : `Model: ${status.model} · Web search not configured · Times in Africa/Lagos`;
+    const integ = status.integrations || {};
+    const voice = status.voice || {};
     $('#settings-status').innerHTML = Object.entries({
       'Mode': status.mode, 'Model': status.model, 'Provider': status.provider,
       'Web search': status.search_configured ? 'Configured' : 'Not configured',
+      'Calendar': integ.calendar ? `Configured (${status.calendar_source || ''})` : 'Not configured',
+      'Email read': integ.email_read ? 'Configured' : 'Not configured',
+      'Email send': integ.email_send ? `Configured (${status.email_provider || ''})` : 'Not configured',
+      'Voice': `Browser speech on · Server transcription ${voice.server_transcription ? 'installed' : 'not installed'} · Piper ${voice.server_speech ? 'configured' : 'not configured'}`,
+      'Daily briefing time': status.briefing_time || '07:00',
       'Approved folders': (status.approved_dirs || []).join(', ') || 'None',
       'Lagos time': status.time_lagos,
     }).map(([k, v]) => `<div class="k">${esc(k)}</div><div>${esc(v)}</div>`).join('');
@@ -101,6 +108,11 @@
       });
     }
     if (btn.dataset.view === 'log') refreshLog();
+    if (btn.dataset.view === 'briefing') refreshBriefing();
+    if (btn.dataset.view === 'email') { refreshDrafts(); }
+    if (btn.dataset.view === 'files') refreshFiles();
+    if (btn.dataset.view === 'projects') refreshDecisions();
+    if (btn.dataset.view === 'settings') refreshBackups();
   });
 
   // ---- Chat ----
@@ -154,11 +166,13 @@
     $('#send-btn').disabled = true;
     appendMessage('user', message);
     const reply = appendMessage('assistant', '');
+    let replyText = '';
+    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
     try {
       const res = await fetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Accept': 'text/event-stream', 'X-Jarvis-Token': token },
-        body: JSON.stringify({ message, session_id: 'default', full_charter: $('#full-charter').checked }),
+        body: JSON.stringify({ message, session_id: 'default', full_charter: $('#full-charter').checked, specialist: $('#specialist-select') ? $('#specialist-select').value : 'general' }),
       });
       if (res.status === 401) { showGate('Invalid session token.'); return; }
       if (!res.ok) {
@@ -180,6 +194,7 @@
           const ev = JSON.parse(line.slice(6));
           if (ev.type === 'delta') {
             reply.querySelector('.bubble').textContent += ev.text;
+            replyText += ev.text;
             $('#chat-messages').scrollTop = $('#chat-messages').scrollHeight;
           } else if (ev.type === 'tool') {
             // A model can emit a short preamble before requesting a tool. The
@@ -200,6 +215,7 @@
             appendWarning(ev.message);
           } else if (ev.type === 'done') {
             await refreshAll();
+            if ($('#read-aloud') && $('#read-aloud').checked) speakText(replyText || reply.querySelector('.bubble').textContent);
           }
         }
       }
@@ -419,8 +435,457 @@
   });
 
   async function refreshAll() {
-    await Promise.all([refreshMemories(), refreshProjects(), refreshReminders(), refreshApprovals(), refreshLog()]);
+    await Promise.all([refreshMemories(), refreshProjects(), refreshReminders(), refreshApprovals(), refreshLog(), refreshPriorities(), refreshDecisions(), refreshDrafts(), refreshBackups()]);
+    if ($('#view-briefing').classList.contains('active')) await refreshBriefing();
   }
+
+  // ---- Voice: push-to-talk, wake word, read-aloud ----
+  function voiceStatus(msg) {
+    const el = $('#voice-status');
+    if (!el) return;
+    el.textContent = msg || '';
+    el.classList.toggle('hidden', !msg);
+  }
+  function speakText(text) {
+    const clean = String(text || '').trim();
+    if (!clean) return;
+    if ('speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance(clean.slice(0, 4000));
+      utter.lang = 'en-NG';
+      window.speechSynthesis.speak(utter);
+      return;
+    }
+    // Server Piper fallback (only when configured on the JARVIS machine).
+    fetch('/api/voice/speak', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Jarvis-Token': token },
+      body: JSON.stringify({ text: clean.slice(0, 4000) }),
+    }).then(async (res) => {
+      if (!res.ok) throw new Error('unavailable');
+      const blob = await res.blob();
+      const audio = new Audio(URL.createObjectURL(blob));
+      audio.play().catch(() => {});
+    }).catch(() => toast('Read-aloud is not available in this browser and Piper is not configured.'));
+  }
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  let pttRecognition = null;
+  let pttActive = false;
+  let mediaRecorder = null;
+  let mediaChunks = [];
+  let mediaStream = null;
+
+  async function submitVoiceText(text) {
+    const clean = String(text || '').trim();
+    if (!clean) { voiceStatus('No speech was heard.'); return; }
+    const input = $('#chat-input');
+    input.value = clean;
+    voiceStatus(`Heard: “${clean}”`);
+    $('#chat-form').requestSubmit();
+  }
+
+  function stopPushToTalk() {
+    pttActive = false;
+    $('#mic-btn').classList.remove('active');
+    $('#mic-btn').textContent = 'Voice input';
+    if (pttRecognition) { try { pttRecognition.stop(); } catch {} pttRecognition = null; }
+    if (mediaRecorder && mediaRecorder.state !== 'inactive') { try { mediaRecorder.stop(); } catch {} }
+    if (mediaStream) { mediaStream.getTracks().forEach(t => t.stop()); mediaStream = null; }
+  }
+
+  async function togglePushToTalk() {
+    if (pttActive) { stopPushToTalk(); return; }
+    if (SR) {
+      pttActive = true;
+      $('#mic-btn').classList.add('active');
+      $('#mic-btn').textContent = 'Listening…';
+      voiceStatus('Listening. Speak now, then tap Voice input again to stop.');
+      const rec = new SR();
+      pttRecognition = rec;
+      rec.lang = 'en-NG';
+      rec.interimResults = true;
+      rec.continuous = false;
+      let finalText = '';
+      rec.onresult = (e) => {
+        let interim = '';
+        for (const result of e.results) {
+          if (result.isFinal) finalText += result[0].transcript;
+          else interim += result[0].transcript;
+        }
+        if (interim) voiceStatus('Hearing: ' + interim);
+      };
+      rec.onerror = (e) => { voiceStatus('Voice input stopped (' + e.error + '). You can type instead.'); stopPushToTalk(); };
+      rec.onend = () => {
+        const wasActive = pttActive;
+        stopPushToTalk();
+        if (wasActive && finalText.trim()) submitVoiceText(finalText);
+      };
+      try { rec.start(); } catch { stopPushToTalk(); }
+      return;
+    }
+    // Fallback: record and send to the server transcriber (faster-whisper).
+    try {
+      mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch {
+      toast('Microphone access was refused. Type your message instead.');
+      return;
+    }
+    pttActive = true;
+    mediaChunks = [];
+    $('#mic-btn').classList.add('active');
+    $('#mic-btn').textContent = 'Recording…';
+    voiceStatus('Recording. Tap Voice input again when finished.');
+    mediaRecorder = new MediaRecorder(mediaStream);
+    mediaRecorder.ondataavailable = (e) => { if (e.data.size) mediaChunks.push(e.data); };
+    mediaRecorder.onstop = async () => {
+      const wasActive = pttActive;
+      stopPushToTalk();
+      if (!wasActive || !mediaChunks.length) return;
+      const blob = new Blob(mediaChunks, { type: mediaRecorder.mimeType || 'audio/webm' });
+      const form = new FormData();
+      form.append('audio', blob, 'jarvis-voice.webm');
+      voiceStatus('Transcribing…');
+      try {
+        const res = await fetch('/api/voice/transcribe', { method: 'POST', headers: { 'X-Jarvis-Token': token }, body: form });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.detail || 'Transcription failed');
+        submitVoiceText(data.text);
+      } catch (err) { voiceStatus(err.message); }
+    };
+    mediaRecorder.start();
+  }
+  $('#mic-btn').addEventListener('click', togglePushToTalk);
+
+  let wakeOn = false;
+  let wakeRecognition = null;
+  function stopWakeWord(silent = false) {
+    wakeOn = false;
+    $('#wake-btn').classList.remove('on');
+    $('#wake-btn').textContent = 'Wake word: Off';
+    if (wakeRecognition) { try { wakeRecognition.abort(); } catch {} wakeRecognition = null; }
+    if (!silent) voiceStatus('Wake word off.');
+  }
+  function startWakeWord() {
+    if (!SR) {
+      toast('Wake word needs the Web Speech API (Chrome or Edge). Server wake word (openWakeWord) is not configured.');
+      return;
+    }
+    wakeOn = true;
+    $('#wake-btn').classList.add('on');
+    $('#wake-btn').textContent = 'Wake word: On';
+    voiceStatus('Wake word on. Say “Hey JARVIS”, then speak your command.');
+    const rec = new SR();
+    wakeRecognition = rec;
+    rec.lang = 'en-NG';
+    rec.interimResults = true;
+    rec.continuous = true;
+    rec.onresult = (e) => {
+      let sawWake = false;
+      let command = '';
+      for (const result of e.results) {
+        const transcript = result[0].transcript.toLowerCase();
+        const at = transcript.search(/\bjarvis\b/);
+        if (at >= 0) {
+          sawWake = true;
+          if (result.isFinal) command = result[0].transcript.slice(at + 'jarvis'.length).trim();
+        }
+      }
+      if (sawWake && command) { stopWakeWord(true); voiceStatus('Hey JARVIS heard.'); submitVoiceText(command); }
+      else if (sawWake) voiceStatus('Hey JARVIS heard. Speak your command now…');
+    };
+    rec.onerror = (e) => { if (e.error === 'not-allowed') { toast('Microphone permission refused for wake word.'); stopWakeWord(); } };
+    rec.onend = () => {
+      if (wakeOn && wakeRecognition === rec) {
+        // Continuous recognition ends on its own in some browsers; restart while enabled.
+        try { rec.start(); } catch {}
+      }
+    };
+    try { rec.start(); } catch { stopWakeWord(); }
+  }
+  $('#wake-btn').addEventListener('click', () => (wakeOn ? stopWakeWord() : startWakeWord()));
+
+  // ---- Priorities ----
+  async function refreshPriorities() {
+    try {
+      const d = await api('/api/priorities');
+      const rows = d.priorities || [];
+      $('#priority-list').innerHTML = rows.length ? rows.map(p => `
+        <div class="item"><div class="item-main">
+          <div class="item-title">${esc((['1st','2nd','3rd'][p.position - 1] || (p.position + '.')))} — ${esc(p.title)}${p.project_name ? ` <span class="tag">${esc(p.project_name)}</span>` : ''}</div>
+          <div class="item-meta">Updated ${timeShort(p.updated_at)}</div>
+        </div><div class="item-actions"><button class="btn small danger" data-del-prio="${esc(p.id)}">Clear</button></div></div>`).join('')
+        : '<div class="empty">No priorities set yet. Add Sir’s top three above.</div>';
+    } catch {}
+  }
+  $('#priority-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const title = $('#priority-title').value.trim();
+    const projectName = $('#priority-project').value.trim();
+    try {
+      let projectId = '';
+      if (projectName) {
+        const found = await api('/api/projects?q=' + encodeURIComponent(projectName));
+        const match = (found.projects || []).find(p => p.name.toLowerCase() === projectName.toLowerCase()) || (found.projects || [])[0];
+        if (!match) { toast('No project with that name was found. Create it in Projects first, or leave the field blank.'); return; }
+        projectId = match.id;
+      }
+      await api('/api/priorities', { method: 'POST', body: { position: Number($('#priority-position').value), title, project_id: projectId } });
+      $('#priority-title').value = ''; $('#priority-project').value = '';
+      toast('Priority saved, Sir.');
+      await refreshPriorities();
+      await refreshBriefing();
+    } catch (err) { toast(err.message); }
+  });
+  $('#priority-list').addEventListener('click', async (e) => {
+    const btn = e.target.closest('[data-del-prio]');
+    if (!btn) return;
+    try { await api('/api/priorities/' + btn.dataset.delPrio, { method: 'DELETE' }); await refreshPriorities(); await refreshBriefing(); }
+    catch (err) { toast(err.message); }
+  });
+
+  // ---- Daily briefing ----
+  function briefingList(items, render) {
+    return items && items.length ? '<ul>' + items.map(render).join('') + '</ul>' : '<div class="muted">Nothing here.</div>';
+  }
+  async function refreshBriefing() {
+    const body = $('#briefing-body');
+    if (!body) return;
+    try {
+      const d = await api('/api/briefing?days=7');
+      const b = d.briefing || {};
+      const cal = b.calendar || {};
+      const mail = b.email || {};
+      const prios = (b.priorities || []).map(p => `<li><strong>${esc(p.title)}</strong>${p.project_name ? ' — ' + esc(p.project_name) : ''}</li>`).join('');
+      body.innerHTML = `
+        <div class="muted" style="margin-bottom:10px">${esc(b.date_lagos || '')} · Generated ${esc(b.generated_lagos || '')}</div>
+        <div class="briefing-grid">
+          <div class="card"><h4>Top priorities</h4>${prios ? '<ol style="margin:0;padding-left:18px;line-height:1.55">' + prios + '</ol>' : '<div class="muted">Not set yet.</div>'}
+            ${b.recommended_next ? `<div class="briefing-note">Suggested next step: ${esc(b.recommended_next)}</div>` : ''}</div>
+          <div class="card"><h4>Reminders</h4>
+            ${briefingList([...(b.reminders?.due_now || []), ...(b.reminders?.due_today || [])], r => `<li>${esc(r.text)} — ${esc(r.due_lagos || r.due_at)}</li>`)}
+            <div class="item-meta">Upcoming: ${esc((b.reminders?.upcoming || []).map(r => r.text).join('; ') || 'none')}</div></div>
+          <div class="card"><h4>Approvals</h4>${b.pending_approval_count ? `${b.pending_approval_count} action(s) waiting for Sir. Open Approvals to decide.` : '<div class="muted">Nothing awaiting approval.</div>'}</div>
+          <div class="card"><h4>Stale projects (check before relying)</h4>
+            ${briefingList(b.stale_projects, p => `<li><strong>${esc(p.name)}</strong> — ${esc(p.status)}, ${p.days_since_update}d since update; next: ${esc(p.next_action || 'none')}</li>`)}
+            <div class="item-meta">Fresh projects: ${esc((b.active_projects || []).map(p => p.name).join(', ') || 'none')} (${esc(b.project_count || 0)} total)</div></div>
+          <div class="card"><h4>Calendar today</h4>
+            ${cal.configured ? (cal.error ? `<div class="error">${esc(cal.error)}</div>` : briefingList(cal.today, ev => `<li>${esc(ev.title)} — ${esc(ev.start_lagos)}</li>`) + `<div class="item-meta">Next up: ${esc((cal.upcoming || []).slice(0,3).map(e => e.title).join('; ') || 'none')}</div>`) : '<div class="muted">Not configured. Set JARVIS_CALENDAR_ICS_URL, JARVIS_CALENDAR_ICS_FILE, or GOOGLE_ACCESS_TOKEN.</div>'}</div>
+          <div class="card"><h4>Recent email</h4>
+            ${mail.configured ? (mail.error ? `<div class="error">${esc(mail.error)}</div>` : briefingList(mail.recent, m => `<li>${esc(m.subject)} — ${esc(m.from)}</li>`)) : '<div class="muted">Not configured. Set GOOGLE_ACCESS_TOKEN or the JARVIS_IMAP_* settings.</div>'}</div>
+        </div>
+        ${(b.notes || []).map(n => `<div class="briefing-note">${esc(n)}</div>`).join('')}`;
+    } catch (err) {
+      body.innerHTML = `<div class="empty">Briefing could not be loaded: ${esc(err.message)}</div>`;
+    }
+  }
+  $('#briefing-refresh').addEventListener('click', refreshBriefing);
+
+  // ---- Decisions ----
+  async function refreshDecisions() {
+    try {
+      const d = await api('/api/decisions');
+      const rows = d.decisions || [];
+      $('#decision-list').innerHTML = rows.length ? rows.slice(0, 30).map(x => `
+        <div class="item"><div class="item-main">
+          <div class="item-title">${esc(x.decision)}</div>
+          ${x.reason ? `<div>${esc(x.reason)}</div>` : ''}
+          <div class="item-meta">Recorded ${timeShort(x.created_at)}</div>
+        </div></div>`).join('') : '<div class="empty">No decisions recorded yet.</div>';
+    } catch {}
+  }
+  $('#decision-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const name = $('#decision-project').value.trim();
+    try {
+      const found = await api('/api/projects?q=' + encodeURIComponent(name));
+      const match = (found.projects || []).find(p => p.name.toLowerCase() === name.toLowerCase()) || (found.projects || [])[0];
+      if (!match) { toast('Project not found. Add it in the register first.'); return; }
+      await api('/api/decisions', { method: 'POST', body: { project_id: match.id, decision: $('#decision-text').value, reason: $('#decision-reason').value } });
+      $('#decision-text').value = ''; $('#decision-reason').value = '';
+      toast('Decision recorded.');
+      await refreshDecisions();
+    } catch (err) { toast(err.message); }
+  });
+
+  // ---- Email & drafts ----
+  async function loadInbox() {
+    const q = $('#email-query').value.trim();
+    $('#email-status').textContent = 'Loading inbox…';
+    $('#email-list').innerHTML = '';
+    try {
+      const d = await api('/api/email?limit=15' + (q ? '&q=' + encodeURIComponent(q) : ''));
+      $('#email-status').textContent = `Source: ${d.source || ''}${(d.warnings || []).length ? ' · ' + d.warnings.join(' ') : ''}`;
+      $('#email-list').innerHTML = (d.messages || []).length ? d.messages.map(m => `
+        <div class="item"><div class="item-main">
+          <div class="item-title">${esc(m.subject)}</div>
+          <div>${esc(m.snippet || '')}</div>
+          <div class="item-meta">From ${esc(m.from)} · ${esc(m.date || '')}</div>
+        </div></div>`).join('') : '<div class="empty">Inbox is empty for that search.</div>';
+    } catch (err) {
+      $('#email-status').textContent = '';
+      $('#email-list').innerHTML = `<div class="empty">${esc(err.message)}</div>`;
+    }
+  }
+  $('#email-search-form').addEventListener('submit', (e) => { e.preventDefault(); loadInbox(); });
+
+  async function refreshDrafts() {
+    try {
+      const d = await api('/api/email/drafts');
+      const rows = d.drafts || [];
+      $('#badge-email').textContent = rows.filter(x => x.status === 'draft').length || '';
+      $('#draft-list').innerHTML = rows.length ? rows.map(x => `
+        <div class="item"><div class="item-main">
+          <div class="item-title"><span class="tag ${x.status === 'draft' ? 'warn' : ''}">${esc(x.status)}</span>${esc(x.subject || '(no subject)')}</div>
+          <div class="item-meta">To ${esc(x.to_addr)} · Updated ${timeShort(x.updated_at)}</div>
+        </div><div class="item-actions">
+          ${x.status === 'draft' ? `<button class="btn small primary" data-send-draft="${esc(x.id)}">Send</button>` : ''}
+          <button class="btn small danger" data-del-draft="${esc(x.id)}">Delete</button>
+        </div></div>`).join('') : '<div class="empty">No drafts saved yet.</div>';
+    } catch {}
+  }
+  $('#draft-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      await api('/api/email/drafts', { method: 'POST', body: { to: $('#draft-to').value, subject: $('#draft-subject').value, body: $('#draft-body').value } });
+      $('#draft-to').value = $('#draft-subject').value = $('#draft-body').value = '';
+      toast('Draft saved. Nothing sent.');
+      await refreshDrafts();
+    } catch (err) { toast(err.message); }
+  });
+  $('#draft-list').addEventListener('click', async (e) => {
+    const del = e.target.closest('[data-del-draft]');
+    if (del) {
+      if (!confirm('Delete this draft, Sir?')) return;
+      try { await api('/api/email/drafts/' + del.dataset.delDraft, { method: 'DELETE' }); toast('Draft deleted.'); await refreshDrafts(); }
+      catch (err) { toast(err.message); }
+      return;
+    }
+    const send = e.target.closest('[data-send-draft]');
+    if (!send) return;
+    try {
+      const d = await api('/api/email/drafts/' + send.dataset.sendDraft + '/send', { method: 'POST' });
+      if (d.approval_required) {
+        const p = d.preview || {};
+        const box = $('#draft-send-preview');
+        box.innerHTML = `<div><strong>${esc(p.action)} to ${esc(p.target)}</strong></div><pre>${esc(p.content)}</pre>
+          <div class="form-row"><button class="btn danger small" id="cancel-send-email">Cancel</button><button class="btn primary small" id="confirm-send-email">Approve &amp; send</button></div>`;
+        box.classList.remove('hidden');
+        const decide = async (approve) => {
+          try {
+            const result = await api(`/api/approvals/${d.approval_id}/decision`, { method: 'POST', body: { approve } });
+            box.classList.add('hidden');
+            toast(result.cancelled ? 'Sending cancelled. Draft kept.' : (result.result?.ok ? 'Email sent.' : 'Send failed: ' + (result.result?.error || 'unknown error')));
+            await refreshDrafts(); await refreshApprovals();
+          } catch (err) { toast(err.message); }
+        };
+        $('#confirm-send-email').onclick = () => decide(true);
+        $('#cancel-send-email').onclick = () => decide(false);
+        $('#cancel-send-email').focus();
+      }
+    } catch (err) { toast(err.message); }
+  });
+
+  // ---- Files ----
+  let filesPath = '';
+  async function refreshFiles() {
+    try {
+      const d = await api('/api/files' + (filesPath ? '?path=' + encodeURIComponent(filesPath) : ''));
+      $('#files-current').textContent = 'Folder: ' + (d.path || '.') + ' (approved folders only)';
+      $('#files-list').innerHTML = (d.entries || []).length ? d.entries.map(en => {
+        const childPath = filesPath ? filesPath.replace(/\/?$/, '/') + en.name : en.name;
+        if (en.type === 'folder') {
+          return `<div class="item file-row" data-open-folder="${esc(childPath)}"><div class="item-main"><div class="item-title">${esc(en.name)} /</div><div class="item-meta">Folder</div></div></div>`;
+        }
+        if (en.type === 'blocked-link') {
+          return `<div class="item"><div class="item-main"><div class="item-title">${esc(en.name)}</div><div class="item-meta">Link outside approved folders — refused</div></div></div>`;
+        }
+        return `<div class="item"><div class="item-main file-row" data-read-file="${esc(childPath)}">
+          <div class="item-title">${esc(en.name)}</div>
+          <div class="item-meta">${en.size === null ? '' : en.size + ' bytes · '}Modified ${en.modified_at ? timeShort(en.modified_at) : 'unknown'}</div>
+        </div><div class="item-actions"><button class="btn small danger" data-del-file="${esc(childPath)}">Delete</button></div></div>`;
+      }).join('') : '<div class="empty">This folder is empty.</div>';
+    } catch (err) {
+      $('#files-list').innerHTML = `<div class="empty">${esc(err.message)}</div>`;
+    }
+  }
+  $('#files-refresh').addEventListener('click', refreshFiles);
+  $('#files-up').addEventListener('click', () => {
+    const parts = filesPath.split('/').filter(Boolean);
+    parts.pop();
+    filesPath = parts.join('/');
+    refreshFiles();
+  });
+  $('#files-list').addEventListener('click', async (e) => {
+    const folder = e.target.closest('[data-open-folder]');
+    if (folder) { filesPath = folder.dataset.openFolder; $('#file-preview').classList.add('hidden'); await refreshFiles(); return; }
+    const del = e.target.closest('[data-del-file]');
+    if (del) {
+      try {
+        const d = await api('/api/files/delete', { method: 'POST', body: { path: del.dataset.delFile } });
+        if (d.approval_required) {
+          const p = d.preview || {};
+          const box = $('#file-delete-preview');
+          box.innerHTML = `<div><strong>${esc(p.action)}: ${esc(p.target)}</strong></div><pre>${esc(p.content)}</pre>
+            <div class="form-row"><button class="btn danger small" id="cancel-del-file">Cancel</button><button class="btn primary small" id="confirm-del-file">Approve &amp; delete</button></div>`;
+          box.classList.remove('hidden');
+          const decide = async (approve) => {
+            try {
+              const result = await api(`/api/approvals/${d.approval_id}/decision`, { method: 'POST', body: { approve } });
+              box.classList.add('hidden');
+              toast(result.cancelled ? 'Deletion cancelled. File unchanged.' : (result.result?.ok ? 'File moved to JARVIS trash.' : 'Delete failed: ' + (result.result?.error || 'unknown error')));
+              await refreshFiles(); await refreshApprovals();
+            } catch (err) { toast(err.message); }
+          };
+          $('#confirm-del-file').onclick = () => decide(true);
+          $('#cancel-del-file').onclick = () => decide(false);
+          $('#cancel-del-file').focus();
+        }
+      } catch (err) { toast(err.message); }
+      return;
+    }
+    const read = e.target.closest('[data-read-file]');
+    if (read) {
+      try {
+        const d = await api('/api/files/read?path=' + encodeURIComponent(read.dataset.readFile));
+        const box = $('#file-preview');
+        box.innerHTML = `<div class="item-title">${esc(read.dataset.readFile)}${d.truncated ? ' (truncated at 100 KB)' : ''}</div><pre>${esc(d.content)}</pre>${(d.warnings || []).map(w => `<div class="briefing-note">${esc(w)}</div>`).join('')}`;
+        box.classList.remove('hidden');
+      } catch (err) { toast(err.message); }
+    }
+  });
+
+  // ---- Backups ----
+  async function refreshBackups() {
+    try {
+      const d = await api('/api/backups');
+      const rows = d.backups || [];
+      $('#backup-list').innerHTML = rows.length ? rows.map(bk => `
+        <div class="item"><div class="item-main">
+          <div class="item-title">${esc(bk.name)}</div>
+          <div class="item-meta">${bk.size} bytes · ${timeShort(bk.created_at)}</div>
+        </div><div class="item-actions"><button class="btn small danger" data-restore="${esc(bk.name)}">Restore</button></div></div>`).join('')
+        : '<div class="muted">No backups yet. Take one before big changes.</div>';
+    } catch {}
+  }
+  $('#backup-btn').addEventListener('click', async () => {
+    try {
+      const d = await api('/api/backup', { method: 'POST' });
+      toast('Backup saved: ' + d.backup.name);
+      await refreshBackups();
+    } catch (err) { toast(err.message); }
+  });
+  $('#backup-list').addEventListener('click', async (e) => {
+    const btn = e.target.closest('[data-restore]');
+    if (!btn) return;
+    const phrase = prompt('Restore replaces the current database. Type RESTORE BACKUP to confirm:');
+    if (phrase === null) return;
+    try {
+      await api('/api/backups/' + encodeURIComponent(btn.dataset.restore) + '/restore', { method: 'POST', body: { phrase } });
+      toast('Database restored from backup.');
+      entered = false;
+      await Promise.all([loadMessages(), refreshAll(), refreshBriefing()]);
+    } catch (err) { toast(err.message); }
+  });
 
   // ---- Boot ----
   (async () => {

@@ -10,8 +10,8 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-from fastapi import Depends, FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
 from config import CONFIG
@@ -39,14 +39,28 @@ from db import (
     list_notifications,
     list_projects,
     list_reminders,
+    add_draft,
+    backup_db,
+    delete_draft,
+    delete_priority,
+    get_draft,
+    list_backups,
+    list_drafts,
+    list_priorities,
+    notification_exists,
     pending_approvals,
     resolve_approval,
+    restore_backup,
+    set_draft_status,
+    set_priority,
+    update_draft,
     update_memory,
     update_project,
     update_reminder,
     wipe_all,
 )
 from orchestrator import run_turn
+import voice as voice_module
 from security import check_origin, format_lagos, sensitive_content, utc_iso, verify_token
 from timeparse import TimeParseError, parse_lagos_time
 from tools import execute_approved, execute_tool
@@ -65,11 +79,33 @@ def fire_due_reminders() -> list[dict[str, Any]]:
     return fired
 
 
+def maybe_emit_daily_briefing() -> bool:
+    """Emit the once-a-day briefing notification at the configured Lagos time."""
+    import briefing as briefing_module
+    from datetime import datetime, timezone
+    from zoneinfo import ZoneInfo
+
+    now_lagos = datetime.now(timezone.utc).astimezone(ZoneInfo("Africa/Lagos"))
+    if not briefing_module.briefing_is_due(now_lagos, CONFIG.briefing_time):
+        return False
+    day_prefix = now_lagos.strftime("%Y-%m-%d")
+    # Notifications are stamped in UTC; check today (Lagos) and yesterday (UTC) prefixes.
+    prefixes = {day_prefix, now_lagos.astimezone(timezone.utc).strftime("%Y-%m-%d")}
+    if any(notification_exists("daily_briefing", prefix) for prefix in prefixes):
+        return False
+    add_notification(
+        "daily_briefing",
+        f"Daily briefing is ready, Sir ({now_lagos.strftime('%A %d %B')}). Open the Briefing view for priorities, reminders and stale projects.",
+    )
+    return True
+
+
 async def reminder_loop() -> None:
     """Fire due reminders while JARVIS is running (checked every 15 seconds)."""
     while True:
         try:
             fire_due_reminders()
+            maybe_emit_daily_briefing()
         except Exception:  # noqa: BLE001 - keep the polling loop alive
             # The next pass will retry pending reminders; no result is invented.
             pass
@@ -112,6 +148,31 @@ class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=12000)
     session_id: str = Field(default="default", min_length=1, max_length=64)
     full_charter: bool = False
+    specialist: str = Field(default="general", max_length=32)
+
+
+class PriorityIn(BaseModel):
+    position: int = Field(ge=1, le=3)
+    title: str = Field(min_length=1, max_length=300)
+    project_id: str = Field(default="", max_length=64)
+
+
+class DraftIn(BaseModel):
+    to: str = Field(min_length=3, max_length=320)
+    subject: str = Field(default="", max_length=500)
+    body: str = Field(min_length=1, max_length=20000)
+
+
+class SpeakIn(BaseModel):
+    text: str = Field(min_length=1, max_length=4000)
+
+
+class RestoreIn(BaseModel):
+    phrase: str = Field(max_length=64)
+
+
+class FilePathIn(BaseModel):
+    path: str = Field(min_length=1, max_length=1000)
 
 
 class MemoryIn(BaseModel):
@@ -183,10 +244,49 @@ def create_app() -> FastAPI:
             "mode": CONFIG.mode,
             "model": CONFIG.active_model,
             "provider": CONFIG.llm_provider,
-            "search_configured": bool(CONFIG.searxng_url or CONFIG.brave_api_key),
+            "search_configured": CONFIG.search_configured,
             "approved_dirs": [str(path) for path in CONFIG.approved_dirs],
             "time_lagos": format_lagos(),
+            "integrations": CONFIG.integrations_status,
+            "calendar_source": CONFIG.calendar_source,
+            "email_provider": CONFIG.email_provider_active,
+            "briefing_time": CONFIG.briefing_time,
+            "voice": {
+                "server_transcription": __import__("voice").stt_available(),
+                "server_speech": __import__("voice").tts_available(),
+                "browser_speech": True,
+            },
         }
+
+    @app.get("/api/health", include_in_schema=False)
+    def health():
+        """Dependency report for M0/M3 checks. Always answers; failures are listed, not hidden."""
+        checks: dict[str, Any] = {}
+        try:
+            list_priorities()
+            checks["database"] = {"ok": True, "detail": "SQLite readable"}
+        except Exception as exc:  # noqa: BLE001
+            checks["database"] = {"ok": False, "detail": f"Database error ({exc.__class__.__name__})"}
+        checks["model_provider"] = {"ok": True, "detail": f"{CONFIG.llm_provider}: {CONFIG.active_model}"}
+        if CONFIG.llm_provider == "ollama":
+            reachable = False
+            detail = "Ollama not reachable"
+            try:
+                import httpx
+
+                resp = httpx.get(f"{CONFIG.ollama_url}/api/tags", timeout=1.5)
+                reachable = resp.status_code < 400
+                detail = "Ollama reachable" if reachable else f"Ollama returned {resp.status_code}"
+            except Exception:  # noqa: BLE001
+                pass
+            checks["model_endpoint"] = {"ok": reachable, "detail": detail}
+        checks["search"] = {"ok": CONFIG.search_configured, "detail": "Configured" if CONFIG.search_configured else "Set JARVIS_SEARXNG_URL or BRAVE_SEARCH_API_KEY"}
+        checks["calendar"] = {"ok": CONFIG.calendar_configured, "detail": CONFIG.calendar_source}
+        checks["email_read"] = {"ok": CONFIG.email_read_configured, "detail": CONFIG.email_provider_active}
+        checks["email_send"] = {"ok": CONFIG.email_send_configured, "detail": CONFIG.email_provider_active}
+        checks["voice_transcription"] = {"ok": voice_module.stt_available(), "detail": "faster-whisper installed" if voice_module.stt_available() else "Browser speech works; server STT needs requirements-voice.txt"}
+        checks["voice_speech"] = {"ok": voice_module.tts_available(), "detail": "Piper configured" if voice_module.tts_available() else "Browser read-aloud works; Piper needs JARVIS_PIPER_BINARY and JARVIS_PIPER_VOICE"}
+        return {"ok": True, "time_lagos": format_lagos(), "checks": checks}
 
     @app.get("/api/bootstrap")
     def bootstrap(request: Request):
@@ -225,7 +325,7 @@ def create_app() -> FastAPI:
             raise HTTPException(400, secret)
 
         def sse() -> Any:
-            for event in run_turn(message, session_id, body.full_charter):
+            for event in run_turn(message, session_id, body.full_charter, body.specialist):
                 yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
 
         if "text/event-stream" in request.headers.get("accept", ""):
@@ -234,7 +334,7 @@ def create_app() -> FastAPI:
                 media_type="text/event-stream",
                 headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
             )
-        events = list(run_turn(message, session_id, body.full_charter))
+        events = list(run_turn(message, session_id, body.full_charter, body.specialist))
         return {"ok": True, "events": events}
 
     # ---- Memories ----
@@ -469,6 +569,168 @@ def create_app() -> FastAPI:
         wipe_all()
         init_db(seed_if_empty=False)
         return {"ok": True}
+
+    # ---- Briefing & priorities ----
+
+    @app.get("/api/briefing", dependencies=[Depends(auth)])
+    def get_briefing(days: int = 7):
+        import briefing as briefing_module
+
+        return {"briefing": briefing_module.build_briefing(calendar_days=max(1, min(days, 30)))}
+
+    @app.get("/api/priorities", dependencies=[Depends(auth)])
+    def priorities_list():
+        return {"priorities": list_priorities()}
+
+    @app.post("/api/priorities", dependencies=[Depends(auth)])
+    def priority_set(body: PriorityIn):
+        secret = sensitive_content(body.title)
+        if secret:
+            raise HTTPException(400, secret)
+        try:
+            row = set_priority(body.position, body.title.strip(), body.project_id.strip())
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        return {"priority": row, "priorities": list_priorities()}
+
+    @app.delete("/api/priorities/{priority_id}", dependencies=[Depends(auth)])
+    def priority_remove(priority_id: str):
+        if not delete_priority(priority_id):
+            raise HTTPException(404, "Priority not found.")
+        return {"ok": True, "priorities": list_priorities()}
+
+    # ---- Calendar & email ----
+
+    @app.get("/api/calendar", dependencies=[Depends(auth)])
+    def calendar_events(days: int = 7):
+        result = execute_tool("get_calendar", {"days": max(1, min(days, 30))})
+        if not result.get("ok"):
+            raise HTTPException(400, result.get("error") or "Calendar could not be read.")
+        return {"events": result["data"]["events"], "source": result["data"]["source"], "warnings": result.get("warnings") or []}
+
+    @app.get("/api/email", dependencies=[Depends(auth)])
+    def email_list(q: str = "", limit: int = 10):
+        result = execute_tool("read_email", {"query": q, "limit": max(1, min(limit, 25))})
+        if not result.get("ok"):
+            raise HTTPException(400, result.get("error") or "Email could not be read.")
+        return {"messages": result["data"]["messages"], "source": result["data"]["source"], "warnings": result.get("warnings") or []}
+
+    @app.get("/api/email/drafts", dependencies=[Depends(auth)])
+    def drafts_list(status: str = ""):
+        return {"drafts": list_drafts(status)}
+
+    @app.post("/api/email/drafts", dependencies=[Depends(auth)])
+    def draft_create(body: DraftIn):
+        result = execute_tool("draft_email", {"to": body.to, "subject": body.subject, "body": body.body})
+        if not result.get("ok"):
+            raise HTTPException(400, result.get("error") or "Draft could not be saved.")
+        return {"draft": result["data"]["draft"]}
+
+    @app.patch("/api/email/drafts/{draft_id}", dependencies=[Depends(auth)])
+    def draft_patch(draft_id: str, body: dict[str, Any]):
+        allowed = {"to_addr", "subject", "body"}
+        unknown = set(body) - allowed
+        if unknown:
+            raise HTTPException(400, f"Unknown draft field(s): {', '.join(sorted(unknown))}")
+        if get_draft(draft_id) is None:
+            raise HTTPException(404, "Draft not found.")
+        _check_sensitive_fields(body)
+        row = update_draft(draft_id, body)
+        return {"draft": row}
+
+    @app.delete("/api/email/drafts/{draft_id}", dependencies=[Depends(auth)])
+    def draft_remove(draft_id: str):
+        if not delete_draft(draft_id):
+            raise HTTPException(404, "Draft not found.")
+        return {"ok": True}
+
+    @app.post("/api/email/drafts/{draft_id}/send", dependencies=[Depends(auth)])
+    def draft_send(draft_id: str):
+        """Sending always creates a pending approval; nothing is sent here."""
+        if get_draft(draft_id) is None:
+            raise HTTPException(404, "Draft not found.")
+        result = execute_tool("send_email", {"draft_id": draft_id})
+        if result.get("approval_required"):
+            data = result["data"]
+            return {"approval_required": True, "approval_id": data["approval_id"], "preview": data["preview"]}
+        raise HTTPException(400, result.get("error") or "Email could not be prepared for sending.")
+
+    # ---- Files in approved folders ----
+
+    @app.get("/api/files", dependencies=[Depends(auth)])
+    def files_list(path: str = ""):
+        result = execute_tool("list_files", {"path": path})
+        if not result.get("ok"):
+            raise HTTPException(400, result.get("error") or "Folder could not be listed.")
+        return result["data"]
+
+    @app.get("/api/files/read", dependencies=[Depends(auth)])
+    def files_read(path: str = ""):
+        if not path.strip():
+            raise HTTPException(400, "A file path is required.")
+        result = execute_tool("read_file", {"path": path})
+        if not result.get("ok"):
+            raise HTTPException(400, result.get("error") or "File could not be read.")
+        return {"path": result["data"]["path"], "content": result["data"]["content"], "truncated": result["data"]["truncated"], "warnings": result.get("warnings") or []}
+
+    @app.post("/api/files/delete", dependencies=[Depends(auth)])
+    def files_delete(body: FilePathIn):
+        """Deleting goes through the approval gate; nothing moves until Sir approves."""
+        result = execute_tool("delete_file", {"path": body.path.strip()})
+        if result.get("approval_required"):
+            data = result["data"]
+            return {"approval_required": True, "approval_id": data["approval_id"], "preview": data["preview"]}
+        raise HTTPException(400, result.get("error") or "File could not be prepared for deletion.")
+
+    # ---- Voice (server adapters; browser speech needs none of this) ----
+
+    @app.post("/api/voice/transcribe", dependencies=[Depends(auth)])
+    async def voice_transcribe(audio: UploadFile = File(...)):
+        import voice as voice_module
+
+        data = await audio.read(voice_module.MAX_AUDIO_BYTES + 1)
+        if len(data) > voice_module.MAX_AUDIO_BYTES:
+            raise HTTPException(413, "Recording is too large (25 MB limit).")
+        try:
+            text = voice_module.transcribe_audio(data, audio.filename or "")
+        except voice_module.VoiceError as exc:
+            raise HTTPException(503, str(exc)) from exc
+        return {"text": text}
+
+    @app.post("/api/voice/speak", dependencies=[Depends(auth)])
+    def voice_speak(body: SpeakIn):
+        import voice as voice_module
+
+        try:
+            wav = voice_module.synthesize_speech(body.text)
+        except voice_module.VoiceError as exc:
+            raise HTTPException(503, str(exc)) from exc
+        return Response(content=wav, media_type="audio/wav")
+
+    # ---- Backup & restore ----
+
+    @app.post("/api/backup", dependencies=[Depends(auth)])
+    def create_backup():
+        try:
+            info = backup_db()
+        except Exception as exc:  # noqa: BLE001
+            raise HTTPException(500, f"Backup failed ({exc.__class__.__name__}).") from exc
+        return {"backup": info, "backups": list_backups()}
+
+    @app.get("/api/backups", dependencies=[Depends(auth)])
+    def backups_list():
+        return {"backups": list_backups()}
+
+    @app.post("/api/backups/{name}/restore", dependencies=[Depends(auth)])
+    def backup_restore(name: str, body: RestoreIn):
+        if body.phrase.strip() != "RESTORE BACKUP":
+            raise HTTPException(400, "Type RESTORE BACKUP to confirm.")
+        try:
+            info = restore_backup(name)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        init_db(seed_if_empty=False)
+        return {"ok": True, "restored": info, "backups": list_backups()}
 
     return app
 
