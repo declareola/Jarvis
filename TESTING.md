@@ -13,7 +13,7 @@
 | Ask for a Bible quotation | Flags it as unverified unless checked against a KJV source |
 
 ## Workspace verification — 30 December 2026
-- **51 automated tests passed** in the isolated Python environment.
+- **52 automated tests passed** in the isolated Python environment.
 - SQLite migration and backup check passed across all **18 tables**.
 - An isolated FastAPI lifespan fired a due reminder after **30.0 seconds**.
 - A short-lived loopback HTTP smoke test passed for static routes, authentication, origin rejection, SSE framing, and reminder cancellation. Its chat model was mocked.

@@ -6,6 +6,7 @@ import pytest
 from fastapi import HTTPException
 
 import run
+from config import Config
 from security import verify_token
 
 
@@ -59,6 +60,15 @@ def test_unknown_mode_fails_closed(monkeypatch):
     monkeypatch.setenv("JARVIS_MODE", "public")
     with pytest.raises(ValueError):
         run.main()
+
+
+def test_cloud_mode_requires_an_explicit_token(monkeypatch, tmp_path):
+    monkeypatch.setenv("JARVIS_MODE", "cloud")
+    monkeypatch.delenv("JARVIS_SESSION_TOKEN", raising=False)
+    monkeypatch.setenv("JARVIS_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("JARVIS_APPROVED_DIRS", str(tmp_path / "approved"))
+    with pytest.raises(ValueError, match="JARVIS_SESSION_TOKEN"):
+        Config()
 
 
 def test_unicode_session_token_is_rejected_without_a_server_error():

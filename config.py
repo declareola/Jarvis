@@ -71,11 +71,13 @@ class Config:
                 pass
         self.allowed_origins = [o.strip().rstrip("/") for o in _env("JARVIS_ALLOWED_ORIGINS").split(",") if o.strip()]
         env_token = _env("JARVIS_SESSION_TOKEN")
+        if self.mode == "cloud" and not env_token:
+            raise ValueError("JARVIS_SESSION_TOKEN is required in cloud mode.")
         if env_token:
             self.session_token = env_token
         elif self.mode == "cloud":
-            # Cloud mode never auto-issues a token to the browser.
-            self.session_token = secrets.token_urlsafe(32)
+            # The check above makes this unreachable; keep cloud fail-closed.
+            raise ValueError("Cloud mode requires an explicit session token.")
         else:
             token_file = self.data_dir / "session_token"
             try:
