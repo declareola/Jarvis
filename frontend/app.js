@@ -5,6 +5,7 @@
   let token = sessionStorage.getItem('jarvis_token') || '';
   let status = null;
   let since = '';
+  let lastNotificationId = '';
   let entered = false;
 
   function esc(str) {
@@ -158,7 +159,7 @@
       const res = await fetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Accept': 'text/event-stream', 'X-Jarvis-Token': token },
-        body: JSON.stringify({ message, session_id: 'default', full_charter: $('#full-charter').checked }),
+        body: JSON.stringify({ message, session_id: 'default' }),
       });
       if (res.status === 401) { showGate('Invalid session token.'); return; }
       if (!res.ok) {
@@ -390,10 +391,20 @@
 
   async function pollNotifications() {
     try {
-      const d = await api('/api/notifications' + (since ? '?since=' + encodeURIComponent(since) : ''));
-      const notifications = [...(d.notifications || [])].sort((a, b) => a.created_at.localeCompare(b.created_at));
+      const params = new URLSearchParams();
+      if (since) params.set('since', since);
+      if (lastNotificationId) params.set('last_id', lastNotificationId);
+      const query = params.toString();
+      const d = await api('/api/notifications' + (query ? '?' + query : ''));
+      const notifications = [...(d.notifications || [])].sort((a, b) =>
+        a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id)
+      );
       notifications.forEach(n => toast(n.message));
-      if (notifications.length) since = notifications[notifications.length - 1].created_at;
+      if (notifications.length) {
+        const latest = notifications[notifications.length - 1];
+        since = latest.created_at;
+        lastNotificationId = latest.id;
+      }
       if (notifications.length) await refreshApprovals();
     } catch {}
   }

@@ -69,7 +69,7 @@ def _failure(message: str) -> dict[str, Any]:
 
 def _private_search_query(query: str) -> str | None:
     """Reject likely private manuscript/client text before it leaves the PC."""
-    if len(query) > 300 or "\n" in query or "\r" in query:
+    if len(query) > 160 or "\n" in query or "\r" in query or len(query.split()) > 24:
         return "Refused: keep web search queries short and free of private text."
     markers = ("manuscript", "client name", "confidential", "private note", "bank statement")
     if any(marker in query.lower() for marker in markers):
@@ -411,10 +411,12 @@ def tool_definitions() -> list[dict[str, Any]]:
 
 
 def validate_inputs(name: str, args: Any) -> dict[str, Any]:
-    if name not in TOOLS:
-        raise ToolError(f"Unknown tool '{name}'.")
+    if not isinstance(name, str) or name not in TOOLS:
+        raise ToolError("Unknown tool.")
     if not isinstance(args, dict):
         raise ToolError("Tool arguments must be an object.")
+    if any(not isinstance(key, str) for key in args):
+        raise ToolError("Tool input keys must be strings.")
     spec = TOOLS[name]
     schema = spec["parameters"]
     unknown = set(args) - set(schema["properties"])
@@ -428,6 +430,13 @@ def validate_inputs(name: str, args: Any) -> dict[str, Any]:
         expected = prop.get("type")
         if expected == "string" and not isinstance(value, str):
             raise ToolError(f"{name}: '{key}' must be a string.")
+        if (
+            expected == "string"
+            and key in schema["required"]
+            and key != "content"
+            and not value.strip()
+        ):
+            raise ToolError(f"{name}: '{key}' must not be empty.")
         if expected == "integer" and (not isinstance(value, int) or isinstance(value, bool)):
             raise ToolError(f"{name}: '{key}' must be an integer.")
         if expected == "object" and not isinstance(value, dict):
@@ -441,30 +450,44 @@ def validate_inputs(name: str, args: Any) -> dict[str, Any]:
         if isinstance(value, str) and len(value) > 100_000:
             raise ToolError(f"{name}: '{key}' is too long.")
         if key == "fields" and isinstance(value, dict):
+            if any(not isinstance(field, str) for field in value):
+                raise ToolError("Project field names must be strings.")
             extra = set(value) - set(prop.get("properties", {}))
             if extra:
                 raise ToolError(f"Unknown project field(s): {', '.join(sorted(extra))}.")
             for field, field_value in value.items():
                 if not isinstance(field_value, str):
                     raise ToolError(f"Project field '{field}' must be a string.")
+                if field in {"name", "status"} and not field_value.strip():
+                    raise ToolError(f"Project field '{field}' must not be empty.")
+            if not args["project"].strip():
+                raise ToolError(f"{name}: 'project' must not be empty.")
     return args
 
 
 def _check_content_before_gate(name: str, args: dict[str, Any]) -> None:
     """Reject secrets before they can be persisted in approvals or logs."""
+    if name in {"read_file", "write_file"}:
+        secret = sensitive_content(args["path"])
+        if secret:
+            raise ToolError(secret)
     if name == "write_file":
         secret = sensitive_content(args["content"])
         if secret:
             raise ToolError(secret)
     elif name == "set_reminder":
-        secret = sensitive_content(args["text"])
-        if secret:
-            raise ToolError(secret)
+        for value in (args["text"], args["time"]):
+            secret = sensitive_content(value)
+            if secret:
+                raise ToolError(secret)
     elif name == "save_memory":
         secret = sensitive_content(args["content"])
         if secret:
             raise ToolError(secret)
     elif name == "update_project":
+        secret = sensitive_content(args["project"])
+        if secret:
+            raise ToolError(secret)
         for value in (args.get("fields") or {}).values():
             secret = sensitive_content(value)
             if secret:

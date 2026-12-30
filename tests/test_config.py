@@ -19,3 +19,18 @@ def test_local_server_defaults_to_loopback(monkeypatch):
     assert captured["host"] == "127.0.0.1"
     assert captured["port"] == 8000
     assert captured["reload"] is False
+
+
+def test_local_mode_cannot_be_exposed_by_host_override(monkeypatch):
+    monkeypatch.setenv("JARVIS_MODE", "local")
+    monkeypatch.setenv("JARVIS_HOST", "0.0.0.0")
+    captured = {}
+    monkeypatch.setattr(
+        run.uvicorn,
+        "run",
+        lambda app, host, port, reload: captured.update({"host": host}),
+    )
+
+    run.main()
+
+    assert captured["host"] == "127.0.0.1"

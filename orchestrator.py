@@ -46,7 +46,7 @@ def _source_block(sources: list[dict[str, str]], text: str) -> str:
     return f"\n\nSources:\n{lines}"
 
 
-def run_turn(message: str, session_id: str, include_full_charter: bool = False) -> Iterator[dict[str, Any]]:
+def run_turn(message: str, session_id: str) -> Iterator[dict[str, Any]]:
     """Yield SSE-ready events for one chat turn."""
     secret = sensitive_content(message)
     if secret:
@@ -58,7 +58,7 @@ def run_turn(message: str, session_id: str, include_full_charter: bool = False) 
     messages: list[dict[str, Any]] = [
         {
             "role": "system",
-            "content": build_system_prompt(message, include_full_charter=include_full_charter),
+            "content": build_system_prompt(message),
         },
         *history,
         {"role": "user", "content": message},

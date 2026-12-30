@@ -9,8 +9,12 @@ import uvicorn
 
 def main() -> None:
     mode = os.environ.get("JARVIS_MODE", "local").lower()
-    default_host = "127.0.0.1" if mode == "local" else "0.0.0.0"
-    host = os.environ.get("JARVIS_HOST", default_host)
+    if mode == "local":
+        # Local mode is a safety boundary, not just a default. Never allow an
+        # environment variable to expose the personal assistant publicly.
+        host = "127.0.0.1"
+    else:
+        host = os.environ.get("JARVIS_HOST", "0.0.0.0")
     port = int(os.environ.get("JARVIS_PORT", "8000"))
     uvicorn.run("main:app", host=host, port=port, reload=False)
 
