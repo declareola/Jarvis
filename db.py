@@ -82,6 +82,7 @@ CREATE TABLE IF NOT EXISTS projects (
     objective TEXT NOT NULL DEFAULT '',
     status TEXT NOT NULL DEFAULT 'unverified',
     next_action TEXT NOT NULL DEFAULT '',
+    deadline_at TEXT,
     updated_at TEXT NOT NULL
 );
 
@@ -147,6 +148,128 @@ CREATE TABLE IF NOT EXISTS email_drafts (
 CREATE INDEX IF NOT EXISTS idx_email_drafts_status ON email_drafts(status, updated_at);
 CREATE INDEX IF NOT EXISTS idx_priorities_position ON priorities(position);
 
+CREATE TABLE IF NOT EXISTS tasks (
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    details TEXT NOT NULL DEFAULT '',
+    project_id TEXT REFERENCES projects(id) ON DELETE SET NULL,
+    due_at TEXT,
+    status TEXT NOT NULL DEFAULT 'open',
+    priority TEXT NOT NULL DEFAULT 'normal',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    completed_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks(status, due_at);
+CREATE INDEX IF NOT EXISTS idx_tasks_project ON tasks(project_id);
+
+CREATE TABLE IF NOT EXISTS missions (
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    objective TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'planned',
+    specialist TEXT NOT NULL DEFAULT 'general',
+    project_id TEXT REFERENCES projects(id) ON DELETE SET NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS mission_steps (
+    id TEXT PRIMARY KEY,
+    mission_id TEXT NOT NULL REFERENCES missions(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    specialist TEXT NOT NULL DEFAULT 'general',
+    status TEXT NOT NULL DEFAULT 'pending',
+    detail TEXT NOT NULL DEFAULT '',
+    order_index INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_mission_steps_mission ON mission_steps(mission_id, order_index);
+
+CREATE TABLE IF NOT EXISTS workflows (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE,
+    description TEXT NOT NULL DEFAULT '',
+    definition_json TEXT NOT NULL DEFAULT '{"steps":[]}',
+    enabled INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS workflow_runs (
+    id TEXT PRIMARY KEY,
+    workflow_id TEXT NOT NULL REFERENCES workflows(id) ON DELETE CASCADE,
+    status TEXT NOT NULL DEFAULT 'running',
+    result_json TEXT NOT NULL DEFAULT '{}',
+    started_at TEXT NOT NULL,
+    finished_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_workflow_runs_workflow ON workflow_runs(workflow_id, started_at);
+
+CREATE TABLE IF NOT EXISTS contacts (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    email TEXT NOT NULL DEFAULT '',
+    phone TEXT NOT NULL DEFAULT '',
+    organization TEXT NOT NULL DEFAULT '',
+    notes TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_contacts_name ON contacts(name);
+
+CREATE TABLE IF NOT EXISTS assets (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE,
+    kind TEXT NOT NULL DEFAULT 'other',
+    location TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'unknown',
+    telemetry_json TEXT NOT NULL DEFAULT '{}',
+    maintenance_due_at TEXT,
+    notes TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS asset_events (
+    id TEXT PRIMARY KEY,
+    asset_id TEXT NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
+    event_type TEXT NOT NULL,
+    message TEXT NOT NULL DEFAULT '',
+    data_json TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_asset_events_asset ON asset_events(asset_id, created_at);
+
+CREATE TABLE IF NOT EXISTS research_reports (
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    question TEXT NOT NULL,
+    content_json TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS file_snapshots (
+    path TEXT PRIMARY KEY,
+    rel_path TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    digest TEXT NOT NULL,
+    modified_at TEXT,
+    captured_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS knowledge_links (
+    id TEXT PRIMARY KEY,
+    source_kind TEXT NOT NULL,
+    source_id TEXT NOT NULL,
+    source_label TEXT NOT NULL DEFAULT '',
+    relation TEXT NOT NULL,
+    target_kind TEXT NOT NULL,
+    target_id TEXT NOT NULL,
+    target_label TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_links_source ON knowledge_links(source_kind, source_id);
+CREATE INDEX IF NOT EXISTS idx_links_target ON knowledge_links(target_kind, target_id);
+
 CREATE TABLE IF NOT EXISTS document_chunks (
     id TEXT PRIMARY KEY,
     path TEXT NOT NULL,
@@ -201,6 +324,9 @@ def _migrate(conn: sqlite3.Connection) -> None:
     columns = {row[1] for row in conn.execute("PRAGMA table_info(reminders)").fetchall()}
     if columns and "recurrence" not in columns:
         conn.execute("ALTER TABLE reminders ADD COLUMN recurrence TEXT NOT NULL DEFAULT ''")
+    project_columns = {row[1] for row in conn.execute("PRAGMA table_info(projects)").fetchall()}
+    if project_columns and "deadline_at" not in project_columns:
+        conn.execute("ALTER TABLE projects ADD COLUMN deadline_at TEXT")
 
 
 def init_db(seed_if_empty: bool = True) -> None:
@@ -419,12 +545,12 @@ def get_project(project: str) -> dict[str, Any] | None:
     return dict(row) if row else None
 
 
-def add_project(name: str, objective: str = "", status: str = "unverified", next_action: str = "") -> dict[str, Any]:
+def add_project(name: str, objective: str = "", status: str = "unverified", next_action: str = "", deadline_at: str | None = None) -> dict[str, Any]:
     _refuse_sensitive({"name": name, "objective": objective, "status": status, "next_action": next_action})
-    row = {"id": new_id(), "name": name, "objective": objective, "status": status, "next_action": next_action, "updated_at": utc_iso()}
+    row = {"id": new_id(), "name": name, "objective": objective, "status": status, "next_action": next_action, "deadline_at": deadline_at or None, "updated_at": utc_iso()}
     with connect() as conn:
         conn.execute(
-            "INSERT INTO projects(id,name,objective,status,next_action,updated_at) VALUES (:id,:name,:objective,:status,:next_action,:updated_at)",
+            "INSERT INTO projects(id,name,objective,status,next_action,deadline_at,updated_at) VALUES (:id,:name,:objective,:status,:next_action,:deadline_at,:updated_at)",
             row,
         )
     return row
@@ -432,7 +558,7 @@ def add_project(name: str, objective: str = "", status: str = "unverified", next
 
 def update_project(project: str, fields: dict[str, Any]) -> dict[str, Any] | None:
     _refuse_sensitive(fields)
-    allowed = {"name", "objective", "status", "next_action"}
+    allowed = {"name", "objective", "status", "next_action", "deadline_at"}
     fields = {k: v for k, v in fields.items() if k in allowed}
     if not fields:
         return get_project(project)
@@ -705,15 +831,23 @@ def list_notifications(since: str = "", limit: int = 50) -> list[dict[str, Any]]
     return rows_to_dicts(rows)
 
 
+DATA_TABLES = [
+    "messages", "memories", "decisions", "reminders", "tool_log", "approvals",
+    "notifications", "priorities", "email_drafts", "document_chunks", "tasks",
+    "mission_steps", "missions", "workflow_runs", "workflows", "contacts",
+    "asset_events", "assets", "research_reports", "file_snapshots",
+    "knowledge_links", "projects",
+]
+
+
 def export_all() -> dict[str, Any]:
     with connect() as conn:
-        tables = ["messages", "memories", "projects", "decisions", "reminders", "tool_log", "approvals", "notifications", "priorities", "email_drafts", "document_chunks"]
-        return {t: rows_to_dicts(conn.execute(f"SELECT * FROM {t}").fetchall()) for t in tables}
+        return {t: rows_to_dicts(conn.execute(f"SELECT * FROM {t}").fetchall()) for t in DATA_TABLES}
 
 
 def wipe_all() -> None:
     with connect() as conn:
-        for table in ["messages", "memories", "projects", "decisions", "reminders", "tool_log", "approvals", "notifications", "priorities", "email_drafts", "document_chunks"]:
+        for table in DATA_TABLES:
             conn.execute(f"DELETE FROM {table}")
 
 
@@ -1028,3 +1162,827 @@ def duplicate_memory_groups() -> list[dict[str, Any]]:
                FROM memories GROUP BY category, norm HAVING n > 1 ORDER BY n DESC"""
         ).fetchall()
     return rows_to_dicts(rows)
+
+
+# ---- Mission Control: tasks, missions, workflows, contacts, assets ----
+
+TASK_STATUSES = ("open", "in_progress", "done", "cancelled")
+TASK_PRIORITIES = ("low", "normal", "high", "urgent")
+MISSION_STATUSES = ("planned", "active", "paused", "completed", "cancelled")
+MISSION_STEP_STATUSES = ("pending", "in_progress", "done", "blocked", "skipped")
+ASSET_KINDS = ("computer", "robot", "vehicle", "equipment", "appliance", "sensor", "tool", "other")
+ASSET_STATUSES = ("online", "offline", "maintenance", "unknown")
+
+
+def _validate_iso(value: str | None, field: str) -> str | None:
+    if value is None or value == "":
+        return None
+    try:
+        return utc_iso(parse_utc(str(value)))
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"{field} must be an ISO UTC datetime.") from exc
+
+
+def _canonical_project_id(project_ref: str = "") -> str | None:
+    ref = (project_ref or "").strip()
+    if not ref:
+        return None
+    project = get_project(ref)
+    if not project:
+        raise ValueError(f"Project '{ref}' was not found.")
+    return project["id"]
+
+
+def add_task(title: str, details: str = "", project_id: str = "", due_at: str | None = None, priority: str = "normal") -> dict[str, Any]:
+    title = (title or "").strip()
+    if not title:
+        raise ValueError("Task title must not be empty.")
+    if priority not in TASK_PRIORITIES:
+        raise ValueError(f"Task priority must be one of {', '.join(TASK_PRIORITIES)}.")
+    _refuse_sensitive({"title": title, "details": details})
+    now = utc_iso()
+    row = {
+        "id": new_id(), "title": title, "details": details or "",
+        "project_id": _canonical_project_id(project_id), "due_at": _validate_iso(due_at, "due_at"),
+        "status": "open", "priority": priority, "created_at": now, "updated_at": now, "completed_at": None,
+    }
+    with connect() as conn:
+        conn.execute(
+            """INSERT INTO tasks(id,title,details,project_id,due_at,status,priority,created_at,updated_at,completed_at)
+               VALUES (:id,:title,:details,:project_id,:due_at,:status,:priority,:created_at,:updated_at,:completed_at)""",
+            row,
+        )
+    return get_task(row["id"]) or row
+
+
+def list_tasks(status: str = "", project_id: str = "", query: str = "", limit: int = 200) -> list[dict[str, Any]]:
+    clauses: list[str] = []
+    params: dict[str, Any] = {}
+    if status:
+        if status not in TASK_STATUSES:
+            raise ValueError(f"Task status must be one of {', '.join(TASK_STATUSES)}.")
+        clauses.append("t.status=:status"); params["status"] = status
+    if project_id:
+        canonical = _canonical_project_id(project_id)
+        clauses.append("t.project_id=:project_id"); params["project_id"] = canonical
+    if query:
+        clauses.append("(t.title LIKE :q OR t.details LIKE :q OR p.name LIKE :q)"); params["q"] = f"%{query.strip()}%"
+    where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
+    with connect() as conn:
+        rows = conn.execute(
+            f"""SELECT t.*, p.name AS project_name FROM tasks t
+                LEFT JOIN projects p ON p.id=t.project_id{where}
+                ORDER BY CASE t.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END,
+                         t.due_at IS NULL, t.due_at ASC, t.updated_at DESC LIMIT :limit""",
+            {**params, "limit": max(1, min(limit, 500))},
+        ).fetchall()
+    return rows_to_dicts(rows)
+
+
+def get_task(task_id: str) -> dict[str, Any] | None:
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT t.*, p.name AS project_name FROM tasks t LEFT JOIN projects p ON p.id=t.project_id WHERE t.id=?",
+            (task_id,),
+        ).fetchone()
+    return dict(row) if row else None
+
+
+def update_task(task_id: str, fields: dict[str, Any]) -> dict[str, Any] | None:
+    allowed = {"title", "details", "project_id", "due_at", "status", "priority"}
+    unknown = set(fields) - allowed
+    if unknown:
+        raise ValueError(f"Unknown task field(s): {', '.join(sorted(unknown))}.")
+    values: dict[str, Any] = {}
+    if "title" in fields:
+        title = str(fields["title"]).strip()
+        if not title:
+            raise ValueError("Task title must not be empty.")
+        values["title"] = title
+    if "details" in fields:
+        values["details"] = str(fields["details"])
+    if "project_id" in fields:
+        values["project_id"] = _canonical_project_id(str(fields["project_id"] or ""))
+    if "due_at" in fields:
+        values["due_at"] = _validate_iso(fields.get("due_at"), "due_at")
+    if "status" in fields:
+        if fields["status"] not in TASK_STATUSES:
+            raise ValueError(f"Task status must be one of {', '.join(TASK_STATUSES)}.")
+        values["status"] = fields["status"]
+        values["completed_at"] = utc_iso() if fields["status"] == "done" else None
+    if "priority" in fields:
+        if fields["priority"] not in TASK_PRIORITIES:
+            raise ValueError(f"Task priority must be one of {', '.join(TASK_PRIORITIES)}.")
+        values["priority"] = fields["priority"]
+    _refuse_sensitive({k: v for k, v in values.items() if isinstance(v, str)})
+    if not values:
+        return get_task(task_id)
+    values["updated_at"] = utc_iso()
+    sets = ", ".join(f"{k}=:{k}" for k in values)
+    with connect() as conn:
+        cur = conn.execute(f"UPDATE tasks SET {sets} WHERE id=:id", {**values, "id": task_id})
+        if not cur.rowcount:
+            return None
+    return get_task(task_id)
+
+
+def delete_task(task_id: str) -> bool:
+    with connect() as conn:
+        cur = conn.execute("DELETE FROM tasks WHERE id=?", (task_id,))
+    return bool(cur.rowcount)
+
+
+def task_stats() -> dict[str, Any]:
+    now = utc_iso()
+    soon = utc_iso(parse_utc(now).timestamp() and __import__('datetime').datetime.now(__import__('datetime').timezone.utc) + __import__('datetime').timedelta(days=7))
+    with connect() as conn:
+        total = conn.execute("SELECT COUNT(*) FROM tasks").fetchone()[0]
+        open_count = conn.execute("SELECT COUNT(*) FROM tasks WHERE status IN ('open','in_progress')").fetchone()[0]
+        overdue = conn.execute(
+            "SELECT COUNT(*) FROM tasks WHERE status IN ('open','in_progress') AND due_at IS NOT NULL AND due_at<?", (now,)
+        ).fetchone()[0]
+        due_soon = conn.execute(
+            "SELECT COUNT(*) FROM tasks WHERE status IN ('open','in_progress') AND due_at>=? AND due_at<=?", (now, soon)
+        ).fetchone()[0]
+        done = conn.execute("SELECT COUNT(*) FROM tasks WHERE status='done'").fetchone()[0]
+    return {"total": total, "open": open_count, "overdue": overdue, "due_next_7_days": due_soon, "done": done}
+
+
+def add_mission(title: str, objective: str = "", specialist: str = "general", project_id: str = "") -> dict[str, Any]:
+    title = (title or "").strip()
+    if not title:
+        raise ValueError("Mission title must not be empty.")
+    specialist = (specialist or "general").strip().lower() or "general"
+    _refuse_sensitive({"title": title, "objective": objective, "specialist": specialist})
+    now = utc_iso()
+    row = {
+        "id": new_id(), "title": title, "objective": objective or "", "status": "planned",
+        "specialist": specialist, "project_id": _canonical_project_id(project_id),
+        "created_at": now, "updated_at": now,
+    }
+    with connect() as conn:
+        conn.execute(
+            """INSERT INTO missions(id,title,objective,status,specialist,project_id,created_at,updated_at)
+               VALUES (:id,:title,:objective,:status,:specialist,:project_id,:created_at,:updated_at)""",
+            row,
+        )
+    return get_mission(row["id"]) or row
+
+
+def get_mission(mission_id: str) -> dict[str, Any] | None:
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT m.*, p.name AS project_name FROM missions m LEFT JOIN projects p ON p.id=m.project_id WHERE m.id=?",
+            (mission_id,),
+        ).fetchone()
+        if not row:
+            return None
+        steps = conn.execute(
+            "SELECT * FROM mission_steps WHERE mission_id=? ORDER BY order_index ASC, created_at ASC", (mission_id,)
+        ).fetchall()
+    mission = dict(row)
+    mission["steps"] = rows_to_dicts(steps)
+    total = len(steps)
+    done = sum(1 for s in steps if s["status"] == "done")
+    blocked = sum(1 for s in steps if s["status"] == "blocked")
+    mission["progress"] = {"total_steps": total, "done_steps": done, "blocked_steps": blocked,
+                           "percent": round((100 * done / total) if total else 0, 1)}
+    return mission
+
+
+def list_missions(status: str = "", query: str = "", limit: int = 100) -> list[dict[str, Any]]:
+    clauses: list[str] = []
+    params: dict[str, Any] = {}
+    if status:
+        if status not in MISSION_STATUSES:
+            raise ValueError(f"Mission status must be one of {', '.join(MISSION_STATUSES)}.")
+        clauses.append("m.status=:status"); params["status"] = status
+    if query:
+        clauses.append("(m.title LIKE :q OR m.objective LIKE :q OR p.name LIKE :q)"); params["q"] = f"%{query.strip()}%"
+    where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
+    with connect() as conn:
+        rows = conn.execute(
+            f"""SELECT m.*, p.name AS project_name FROM missions m LEFT JOIN projects p ON p.id=m.project_id{where}
+                ORDER BY m.updated_at DESC LIMIT :limit""",
+            {**params, "limit": max(1, min(limit, 300))},
+        ).fetchall()
+    missions = rows_to_dicts(rows)
+    if missions:
+        ids = [m["id"] for m in missions]
+        placeholders = ",".join("?" for _ in ids)
+        with connect() as conn:
+            step_rows = conn.execute(
+                f"SELECT mission_id, COUNT(*) AS total, SUM(CASE WHEN status='done' THEN 1 ELSE 0 END) AS done, SUM(CASE WHEN status='blocked' THEN 1 ELSE 0 END) AS blocked FROM mission_steps WHERE mission_id IN ({placeholders}) GROUP BY mission_id", ids
+            ).fetchall()
+        stats = {r["mission_id"]: dict(r) for r in step_rows}
+        for mission in missions:
+            s = stats.get(mission["id"], {"total": 0, "done": 0, "blocked": 0})
+            total = int(s["total"] or 0); done = int(s["done"] or 0)
+            mission["progress"] = {"total_steps": total, "done_steps": done, "blocked_steps": int(s["blocked"] or 0),
+                                   "percent": round((100 * done / total) if total else 0, 1)}
+    return missions
+
+
+def update_mission(mission_id: str, fields: dict[str, Any]) -> dict[str, Any] | None:
+    allowed = {"title", "objective", "status", "specialist", "project_id"}
+    unknown = set(fields) - allowed
+    if unknown:
+        raise ValueError(f"Unknown mission field(s): {', '.join(sorted(unknown))}.")
+    values: dict[str, Any] = {}
+    if "title" in fields:
+        title = str(fields["title"]).strip()
+        if not title:
+            raise ValueError("Mission title must not be empty.")
+        values["title"] = title
+    if "objective" in fields:
+        values["objective"] = str(fields["objective"])
+    if "status" in fields:
+        if fields["status"] not in MISSION_STATUSES:
+            raise ValueError(f"Mission status must be one of {', '.join(MISSION_STATUSES)}.")
+        values["status"] = fields["status"]
+    if "specialist" in fields:
+        values["specialist"] = str(fields["specialist"]).strip().lower() or "general"
+    if "project_id" in fields:
+        values["project_id"] = _canonical_project_id(str(fields["project_id"] or ""))
+    _refuse_sensitive({k: v for k, v in values.items() if isinstance(v, str)})
+    if not values:
+        return get_mission(mission_id)
+    values["updated_at"] = utc_iso()
+    sets = ", ".join(f"{k}=:{k}" for k in values)
+    with connect() as conn:
+        cur = conn.execute(f"UPDATE missions SET {sets} WHERE id=:id", {**values, "id": mission_id})
+        if not cur.rowcount:
+            return None
+    return get_mission(mission_id)
+
+
+def delete_mission(mission_id: str) -> bool:
+    with connect() as conn:
+        cur = conn.execute("DELETE FROM missions WHERE id=?", (mission_id,))
+    return bool(cur.rowcount)
+
+
+def add_mission_step(mission_id: str, title: str, specialist: str = "general", detail: str = "", order_index: int | None = None) -> dict[str, Any]:
+    title = (title or "").strip()
+    if not title:
+        raise ValueError("Mission step title must not be empty.")
+    _refuse_sensitive({"title": title, "detail": detail, "specialist": specialist})
+    now = utc_iso()
+    with connect() as conn:
+        mission = conn.execute("SELECT specialist FROM missions WHERE id=?", (mission_id,)).fetchone()
+        if not mission:
+            raise ValueError("Mission not found.")
+        if order_index is None:
+            row = conn.execute("SELECT COALESCE(MAX(order_index), -1)+1 FROM mission_steps WHERE mission_id=?", (mission_id,)).fetchone()
+            order_index = int(row[0])
+        step = {
+            "id": new_id(), "mission_id": mission_id, "title": title,
+            "specialist": (specialist or mission["specialist"] or "general").strip().lower(),
+            "status": "pending", "detail": detail or "", "order_index": int(order_index),
+            "created_at": now, "updated_at": now,
+        }
+        conn.execute(
+            """INSERT INTO mission_steps(id,mission_id,title,specialist,status,detail,order_index,created_at,updated_at)
+               VALUES (:id,:mission_id,:title,:specialist,:status,:detail,:order_index,:created_at,:updated_at)""",
+            step,
+        )
+        conn.execute("UPDATE missions SET updated_at=? WHERE id=?", (now, mission_id))
+    return get_mission(mission_id) or {}
+
+
+def update_mission_step(step_id: str, fields: dict[str, Any]) -> dict[str, Any] | None:
+    allowed = {"title", "specialist", "status", "detail", "order_index"}
+    unknown = set(fields) - allowed
+    if unknown:
+        raise ValueError(f"Unknown mission step field(s): {', '.join(sorted(unknown))}.")
+    values: dict[str, Any] = {}
+    if "title" in fields:
+        title = str(fields["title"]).strip()
+        if not title:
+            raise ValueError("Mission step title must not be empty.")
+        values["title"] = title
+    if "specialist" in fields:
+        values["specialist"] = str(fields["specialist"]).strip().lower() or "general"
+    if "status" in fields:
+        if fields["status"] not in MISSION_STEP_STATUSES:
+            raise ValueError(f"Mission step status must be one of {', '.join(MISSION_STEP_STATUSES)}.")
+        values["status"] = fields["status"]
+    if "detail" in fields:
+        values["detail"] = str(fields["detail"])
+    if "order_index" in fields:
+        values["order_index"] = int(fields["order_index"])
+    _refuse_sensitive({k: v for k, v in values.items() if isinstance(v, str)})
+    if not values:
+        return None
+    values["updated_at"] = utc_iso()
+    sets = ", ".join(f"{k}=:{k}" for k in values)
+    with connect() as conn:
+        cur = conn.execute(f"UPDATE mission_steps SET {sets} WHERE id=:id", {**values, "id": step_id})
+        if not cur.rowcount:
+            return None
+        mission_id = conn.execute("SELECT mission_id FROM mission_steps WHERE id=?", (step_id,)).fetchone()[0]
+        conn.execute("UPDATE missions SET updated_at=? WHERE id=?", (values["updated_at"], mission_id))
+    return get_mission(mission_id)
+
+
+def add_contact(name: str, email: str = "", phone: str = "", organization: str = "", notes: str = "") -> dict[str, Any]:
+    name = (name or "").strip()
+    if not name:
+        raise ValueError("Contact name must not be empty.")
+    _refuse_sensitive({"name": name, "email": email, "organization": organization, "notes": notes})
+    now = utc_iso()
+    row = {"id": new_id(), "name": name, "email": (email or "").strip(), "phone": (phone or "").strip(),
+           "organization": organization or "", "notes": notes or "", "created_at": now, "updated_at": now}
+    with connect() as conn:
+        conn.execute(
+            """INSERT INTO contacts(id,name,email,phone,organization,notes,created_at,updated_at)
+               VALUES (:id,:name,:email,:phone,:organization,:notes,:created_at,:updated_at)""", row)
+    return row
+
+
+def list_contacts(query: str = "", limit: int = 200) -> list[dict[str, Any]]:
+    with connect() as conn:
+        if query:
+            q = f"%{query.strip()}%"
+            rows = conn.execute(
+                "SELECT * FROM contacts WHERE name LIKE ? OR email LIKE ? OR organization LIKE ? OR notes LIKE ? ORDER BY name LIMIT ?",
+                (q, q, q, q, max(1, min(limit, 500))),
+            ).fetchall()
+        else:
+            rows = conn.execute("SELECT * FROM contacts ORDER BY name LIMIT ?", (max(1, min(limit, 500)),)).fetchall()
+    return rows_to_dicts(rows)
+
+
+def get_contact(contact_id: str) -> dict[str, Any] | None:
+    with connect() as conn:
+        row = conn.execute("SELECT * FROM contacts WHERE id=? OR lower(email)=lower(?)", (contact_id, contact_id)).fetchone()
+    return dict(row) if row else None
+
+
+def update_contact(contact_id: str, fields: dict[str, Any]) -> dict[str, Any] | None:
+    allowed = {"name", "email", "phone", "organization", "notes"}
+    unknown = set(fields) - allowed
+    if unknown:
+        raise ValueError(f"Unknown contact field(s): {', '.join(sorted(unknown))}.")
+    values = {k: str(v).strip() if k in {"name", "email", "phone"} else str(v) for k, v in fields.items()}
+    if "name" in values and not values["name"]:
+        raise ValueError("Contact name must not be empty.")
+    _refuse_sensitive({k: v for k, v in values.items() if k != "phone"})
+    contact = get_contact(contact_id)
+    if not contact:
+        return None
+    values["updated_at"] = utc_iso()
+    sets = ", ".join(f"{k}=:{k}" for k in values)
+    with connect() as conn:
+        conn.execute(f"UPDATE contacts SET {sets} WHERE id=:id", {**values, "id": contact["id"]})
+    return get_contact(contact["id"])
+
+
+def delete_contact(contact_id: str) -> bool:
+    with connect() as conn:
+        cur = conn.execute("DELETE FROM contacts WHERE id=?", (contact_id,))
+    return bool(cur.rowcount)
+
+
+def add_asset(name: str, kind: str = "other", location: str = "", status: str = "unknown", telemetry: dict[str, Any] | None = None, maintenance_due_at: str | None = None, notes: str = "") -> dict[str, Any]:
+    name = (name or "").strip()
+    if not name:
+        raise ValueError("Asset name must not be empty.")
+    if kind not in ASSET_KINDS:
+        raise ValueError(f"Asset kind must be one of {', '.join(ASSET_KINDS)}.")
+    if status not in ASSET_STATUSES:
+        raise ValueError(f"Asset status must be one of {', '.join(ASSET_STATUSES)}.")
+    _refuse_sensitive({"name": name, "location": location, "notes": notes})
+    now = utc_iso()
+    row = {"id": new_id(), "name": name, "kind": kind, "location": location or "", "status": status,
+           "telemetry_json": json.dumps(telemetry or {}, ensure_ascii=False, default=str),
+           "maintenance_due_at": _validate_iso(maintenance_due_at, "maintenance_due_at"), "notes": notes or "",
+           "created_at": now, "updated_at": now}
+    with connect() as conn:
+        conn.execute(
+            """INSERT INTO assets(id,name,kind,location,status,telemetry_json,maintenance_due_at,notes,created_at,updated_at)
+               VALUES (:id,:name,:kind,:location,:status,:telemetry_json,:maintenance_due_at,:notes,:created_at,:updated_at)""", row)
+        conn.execute(
+            "INSERT INTO asset_events(id,asset_id,event_type,message,data_json,created_at) VALUES (?,?,?,?,?,?)",
+            (new_id(), row["id"], "registered", "Asset registered in JARVIS equipment register.", "{}", now),
+        )
+    return get_asset(row["id"]) or row
+
+
+def get_asset(asset_id: str) -> dict[str, Any] | None:
+    with connect() as conn:
+        row = conn.execute("SELECT * FROM assets WHERE id=? OR lower(name)=lower(?)", (asset_id, asset_id)).fetchone()
+    if not row:
+        return None
+    asset = dict(row)
+    try:
+        asset["telemetry"] = json.loads(asset.pop("telemetry_json") or "{}")
+    except ValueError:
+        asset["telemetry"] = {}
+    return asset
+
+
+def list_assets(kind: str = "", status: str = "", query: str = "", limit: int = 200) -> list[dict[str, Any]]:
+    clauses: list[str] = []; params: dict[str, Any] = {}
+    if kind:
+        if kind not in ASSET_KINDS:
+            raise ValueError(f"Asset kind must be one of {', '.join(ASSET_KINDS)}.")
+        clauses.append("kind=:kind"); params["kind"] = kind
+    if status:
+        if status not in ASSET_STATUSES:
+            raise ValueError(f"Asset status must be one of {', '.join(ASSET_STATUSES)}.")
+        clauses.append("status=:status"); params["status"] = status
+    if query:
+        clauses.append("(name LIKE :q OR location LIKE :q OR notes LIKE :q)"); params["q"] = f"%{query.strip()}%"
+    where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
+    with connect() as conn:
+        rows = conn.execute(f"SELECT * FROM assets{where} ORDER BY kind, name LIMIT :limit", {**params, "limit": max(1, min(limit, 500))}).fetchall()
+    return [get_asset(r["id"]) or dict(r) for r in rows]
+
+
+def update_asset(asset_id: str, fields: dict[str, Any]) -> dict[str, Any] | None:
+    allowed = {"name", "kind", "location", "status", "maintenance_due_at", "notes"}
+    unknown = set(fields) - allowed
+    if unknown:
+        raise ValueError(f"Unknown asset field(s): {', '.join(sorted(unknown))}.")
+    values: dict[str, Any] = {}
+    if "name" in fields:
+        name = str(fields["name"]).strip()
+        if not name:
+            raise ValueError("Asset name must not be empty.")
+        values["name"] = name
+    if "kind" in fields:
+        if fields["kind"] not in ASSET_KINDS:
+            raise ValueError(f"Asset kind must be one of {', '.join(ASSET_KINDS)}.")
+        values["kind"] = fields["kind"]
+    if "location" in fields:
+        values["location"] = str(fields["location"])
+    if "status" in fields:
+        if fields["status"] not in ASSET_STATUSES:
+            raise ValueError(f"Asset status must be one of {', '.join(ASSET_STATUSES)}.")
+        values["status"] = fields["status"]
+    if "maintenance_due_at" in fields:
+        values["maintenance_due_at"] = _validate_iso(fields.get("maintenance_due_at"), "maintenance_due_at")
+    if "notes" in fields:
+        values["notes"] = str(fields["notes"])
+    _refuse_sensitive({k: v for k, v in values.items() if isinstance(v, str)})
+    asset = get_asset(asset_id)
+    if not asset:
+        return None
+    if not values:
+        return asset
+    values["updated_at"] = utc_iso()
+    sets = ", ".join(f"{k}=:{k}" for k in values)
+    with connect() as conn:
+        conn.execute(f"UPDATE assets SET {sets} WHERE id=:id", {**values, "id": asset["id"]})
+    return get_asset(asset["id"])
+
+
+def record_asset_event(asset_id: str, event_type: str, message: str = "", data: dict[str, Any] | None = None, status: str | None = None, telemetry: dict[str, Any] | None = None) -> dict[str, Any] | None:
+    asset = get_asset(asset_id)
+    if not asset:
+        return None
+    if status is not None and status not in ASSET_STATUSES:
+        raise ValueError(f"Asset status must be one of {', '.join(ASSET_STATUSES)}.")
+    _refuse_sensitive({"event_type": event_type, "message": message})
+    now = utc_iso()
+    event = {"id": new_id(), "asset_id": asset["id"], "event_type": (event_type or "update").strip(),
+             "message": message or "", "data_json": json.dumps(data or {}, ensure_ascii=False, default=str), "created_at": now}
+    with connect() as conn:
+        conn.execute(
+            "INSERT INTO asset_events(id,asset_id,event_type,message,data_json,created_at) VALUES (:id,:asset_id,:event_type,:message,:data_json,:created_at)",
+            event,
+        )
+        if status is not None or telemetry is not None:
+            merged = dict(asset.get("telemetry") or {})
+            if telemetry:
+                merged.update(telemetry)
+            conn.execute(
+                "UPDATE assets SET status=COALESCE(?,status), telemetry_json=?, updated_at=? WHERE id=?",
+                (status, json.dumps(merged, ensure_ascii=False, default=str), now, asset["id"]),
+            )
+        else:
+            conn.execute("UPDATE assets SET updated_at=? WHERE id=?", (now, asset["id"]))
+    return get_asset(asset["id"])
+
+
+def list_asset_events(asset_id: str, limit: int = 50) -> list[dict[str, Any]]:
+    asset = get_asset(asset_id)
+    if not asset:
+        return []
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT * FROM asset_events WHERE asset_id=? ORDER BY created_at DESC LIMIT ?",
+            (asset["id"], max(1, min(limit, 200))),
+        ).fetchall()
+    events = rows_to_dicts(rows)
+    for event in events:
+        try:
+            event["data"] = json.loads(event.pop("data_json") or "{}")
+        except ValueError:
+            event["data"] = {}
+    return events
+
+
+def delete_asset(asset_id: str) -> bool:
+    with connect() as conn:
+        cur = conn.execute("DELETE FROM assets WHERE id=?", (asset_id,))
+    return bool(cur.rowcount)
+
+
+def add_workflow(name: str, definition: dict[str, Any], description: str = "", enabled: bool = True) -> dict[str, Any]:
+    name = (name or "").strip()
+    if not name:
+        raise ValueError("Workflow name must not be empty.")
+    if not isinstance(definition, dict) or not isinstance(definition.get("steps"), list):
+        raise ValueError("Workflow definition must be an object with a steps list.")
+    _refuse_sensitive({"name": name, "description": description})
+    now = utc_iso()
+    row = {"id": new_id(), "name": name, "description": description or "",
+           "definition_json": json.dumps(definition, ensure_ascii=False, default=str),
+           "enabled": 1 if enabled else 0, "created_at": now, "updated_at": now}
+    with connect() as conn:
+        conn.execute(
+            "INSERT INTO workflows(id,name,description,definition_json,enabled,created_at,updated_at) VALUES (:id,:name,:description,:definition_json,:enabled,:created_at,:updated_at)",
+            row,
+        )
+    return get_workflow(row["id"]) or row
+
+
+def _workflow_row(row: sqlite3.Row) -> dict[str, Any]:
+    workflow = dict(row)
+    try:
+        workflow["definition"] = json.loads(workflow.pop("definition_json") or "{}")
+    except ValueError:
+        workflow["definition"] = {}
+    workflow["enabled"] = bool(workflow.get("enabled"))
+    return workflow
+
+
+def get_workflow(workflow_ref: str) -> dict[str, Any] | None:
+    with connect() as conn:
+        row = conn.execute("SELECT * FROM workflows WHERE id=? OR lower(name)=lower(?)", (workflow_ref, workflow_ref)).fetchone()
+    return _workflow_row(row) if row else None
+
+
+def list_workflows(enabled_only: bool = False, limit: int = 100) -> list[dict[str, Any]]:
+    with connect() as conn:
+        if enabled_only:
+            rows = conn.execute("SELECT * FROM workflows WHERE enabled=1 ORDER BY name LIMIT ?", (max(1, min(limit, 300)),)).fetchall()
+        else:
+            rows = conn.execute("SELECT * FROM workflows ORDER BY name LIMIT ?", (max(1, min(limit, 300)),)).fetchall()
+    return [_workflow_row(r) for r in rows]
+
+
+def update_workflow(workflow_ref: str, fields: dict[str, Any]) -> dict[str, Any] | None:
+    allowed = {"name", "description", "definition", "enabled"}
+    unknown = set(fields) - allowed
+    if unknown:
+        raise ValueError(f"Unknown workflow field(s): {', '.join(sorted(unknown))}.")
+    workflow = get_workflow(workflow_ref)
+    if not workflow:
+        return None
+    values: dict[str, Any] = {}
+    if "name" in fields:
+        name = str(fields["name"]).strip()
+        if not name:
+            raise ValueError("Workflow name must not be empty.")
+        values["name"] = name
+    if "description" in fields:
+        values["description"] = str(fields["description"])
+    if "definition" in fields:
+        definition = fields["definition"]
+        if not isinstance(definition, dict) or not isinstance(definition.get("steps"), list):
+            raise ValueError("Workflow definition must be an object with a steps list.")
+        values["definition_json"] = json.dumps(definition, ensure_ascii=False, default=str)
+    if "enabled" in fields:
+        values["enabled"] = 1 if fields["enabled"] else 0
+    _refuse_sensitive({k: v for k, v in values.items() if isinstance(v, str)})
+    if not values:
+        return workflow
+    values["updated_at"] = utc_iso()
+    sets = ", ".join(f"{k}=:{k}" for k in values)
+    with connect() as conn:
+        conn.execute(f"UPDATE workflows SET {sets} WHERE id=:id", {**values, "id": workflow["id"]})
+    return get_workflow(workflow["id"])
+
+
+def delete_workflow(workflow_ref: str) -> bool:
+    workflow = get_workflow(workflow_ref)
+    if not workflow:
+        return False
+    with connect() as conn:
+        cur = conn.execute("DELETE FROM workflows WHERE id=?", (workflow["id"],))
+    return bool(cur.rowcount)
+
+
+def create_workflow_run(workflow_id: str) -> dict[str, Any]:
+    row = {"id": new_id(), "workflow_id": workflow_id, "status": "running", "result_json": "{}", "started_at": utc_iso(), "finished_at": None}
+    with connect() as conn:
+        conn.execute(
+            "INSERT INTO workflow_runs(id,workflow_id,status,result_json,started_at,finished_at) VALUES (:id,:workflow_id,:status,:result_json,:started_at,:finished_at)",
+            row,
+        )
+    return row
+
+
+def finish_workflow_run(run_id: str, status: str, result: dict[str, Any]) -> dict[str, Any] | None:
+    if status not in {"running", "completed", "failed", "approval_required", "cancelled"}:
+        raise ValueError("Invalid workflow run status.")
+    with connect() as conn:
+        conn.execute(
+            "UPDATE workflow_runs SET status=?, result_json=?, finished_at=? WHERE id=?",
+            (status, json.dumps(result, ensure_ascii=False, default=str), utc_iso(), run_id),
+        )
+        row = conn.execute("SELECT * FROM workflow_runs WHERE id=?", (run_id,)).fetchone()
+    if not row:
+        return None
+    run = dict(row)
+    try:
+        run["result"] = json.loads(run.pop("result_json") or "{}")
+    except ValueError:
+        run["result"] = {}
+    return run
+
+
+def list_workflow_runs(workflow_ref: str = "", limit: int = 50) -> list[dict[str, Any]]:
+    with connect() as conn:
+        if workflow_ref:
+            workflow = get_workflow(workflow_ref)
+            if not workflow:
+                return []
+            rows = conn.execute(
+                "SELECT * FROM workflow_runs WHERE workflow_id=? ORDER BY started_at DESC LIMIT ?",
+                (workflow["id"], max(1, min(limit, 200))),
+            ).fetchall()
+        else:
+            rows = conn.execute("SELECT * FROM workflow_runs ORDER BY started_at DESC LIMIT ?", (max(1, min(limit, 200)),)).fetchall()
+    runs = rows_to_dicts(rows)
+    for run in runs:
+        try:
+            run["result"] = json.loads(run.pop("result_json") or "{}")
+        except ValueError:
+            run["result"] = {}
+    return runs
+
+
+def save_research_report(title: str, question: str, content: dict[str, Any]) -> dict[str, Any]:
+    _refuse_sensitive({"title": title, "question": question})
+    row = {"id": new_id(), "title": title, "question": question,
+           "content_json": json.dumps(content, ensure_ascii=False, default=str), "created_at": utc_iso()}
+    with connect() as conn:
+        conn.execute("INSERT INTO research_reports(id,title,question,content_json,created_at) VALUES (:id,:title,:question,:content_json,:created_at)", row)
+    return get_research_report(row["id"]) or row
+
+
+def get_research_report(report_id: str) -> dict[str, Any] | None:
+    with connect() as conn:
+        row = conn.execute("SELECT * FROM research_reports WHERE id=?", (report_id,)).fetchone()
+    if not row:
+        return None
+    report = dict(row)
+    try:
+        report["content"] = json.loads(report.pop("content_json") or "{}")
+    except ValueError:
+        report["content"] = {}
+    return report
+
+
+def list_research_reports(limit: int = 50) -> list[dict[str, Any]]:
+    with connect() as conn:
+        rows = conn.execute("SELECT id,title,question,created_at FROM research_reports ORDER BY created_at DESC LIMIT ?", (max(1, min(limit, 200)),)).fetchall()
+    return rows_to_dicts(rows)
+
+
+def replace_file_snapshots(rows: list[dict[str, Any]]) -> int:
+    now = utc_iso()
+    with connect() as conn:
+        conn.execute("DELETE FROM file_snapshots")
+        for row in rows:
+            conn.execute(
+                "INSERT INTO file_snapshots(path,rel_path,size,digest,modified_at,captured_at) VALUES (?,?,?,?,?,?)",
+                (row["path"], row["rel_path"], int(row["size"]), row["digest"], row.get("modified_at"), now),
+            )
+    return len(rows)
+
+
+def list_file_snapshots() -> list[dict[str, Any]]:
+    with connect() as conn:
+        rows = conn.execute("SELECT * FROM file_snapshots ORDER BY rel_path").fetchall()
+    return rows_to_dicts(rows)
+
+
+def replace_file_snapshots_scope(prefix: str, rows: list[dict[str, Any]]) -> int:
+    """Replace the baseline for one folder/file prefix, leaving other baselines intact."""
+    now = utc_iso()
+    prefix = (prefix or "").rstrip("/\\")
+    with connect() as conn:
+        if prefix:
+            conn.execute(
+                "DELETE FROM file_snapshots WHERE path=? OR substr(path, 1, ?)=?",
+                (prefix, len(prefix) + 1, prefix + "/"),
+            )
+        else:
+            conn.execute("DELETE FROM file_snapshots")
+        for row in rows:
+            conn.execute(
+                "INSERT OR REPLACE INTO file_snapshots(path,rel_path,size,digest,modified_at,captured_at) VALUES (?,?,?,?,?,?)",
+                (row["path"], row["rel_path"], int(row["size"]), row["digest"], row.get("modified_at"), now),
+            )
+    return len(rows)
+
+
+def add_knowledge_link(source_kind: str, source_id: str, source_label: str, relation: str, target_kind: str, target_id: str, target_label: str) -> dict[str, Any]:
+    _refuse_sensitive({"source_label": source_label, "relation": relation, "target_label": target_label})
+    row = {"id": new_id(), "source_kind": source_kind.strip(), "source_id": source_id.strip(), "source_label": source_label.strip(),
+           "relation": relation.strip(), "target_kind": target_kind.strip(), "target_id": target_id.strip(),
+           "target_label": target_label.strip(), "created_at": utc_iso()}
+    if not all(row[k] for k in ("source_kind", "source_id", "relation", "target_kind", "target_id")):
+        raise ValueError("Knowledge link source, relation and target are required.")
+    with connect() as conn:
+        conn.execute(
+            """INSERT INTO knowledge_links(id,source_kind,source_id,source_label,relation,target_kind,target_id,target_label,created_at)
+               VALUES (:id,:source_kind,:source_id,:source_label,:relation,:target_kind,:target_id,:target_label,:created_at)""", row)
+    return row
+
+
+def list_knowledge_links(kind: str = "", record_id: str = "", limit: int = 200) -> list[dict[str, Any]]:
+    clauses: list[str] = []; params: dict[str, Any] = {}
+    if kind:
+        clauses.append("(source_kind=:k OR target_kind=:k)"); params["k"] = kind.strip()
+    if record_id:
+        clauses.append("(source_id=:rid OR target_id=:rid)"); params["rid"] = record_id.strip()
+    where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
+    with connect() as conn:
+        rows = conn.execute(f"SELECT * FROM knowledge_links{where} ORDER BY created_at DESC LIMIT :limit", {**params, "limit": max(1, min(limit, 500))}).fetchall()
+    return rows_to_dicts(rows)
+
+
+def delete_knowledge_link(link_id: str) -> bool:
+    with connect() as conn:
+        cur = conn.execute("DELETE FROM knowledge_links WHERE id=?", (link_id,))
+    return bool(cur.rowcount)
+
+
+def database_integrity() -> dict[str, Any]:
+    with connect() as conn:
+        integrity = [str(r[0]) for r in conn.execute("PRAGMA integrity_check").fetchall()]
+        quick = [str(r[0]) for r in conn.execute("PRAGMA quick_check").fetchall()]
+        fk_errors = [dict(r) for r in conn.execute("PRAGMA foreign_key_check").fetchall()]
+    return {"integrity_check": integrity, "quick_check": quick, "foreign_key_violations": len(fk_errors),
+            "ok": integrity == ["ok"] and not fk_errors}
+
+
+def tool_log_stats(limit: int = 1000) -> dict[str, Any]:
+    entries = list_log(max(1, min(limit, 5000)))
+    failures = 0
+    approvals = 0
+    by_tool: dict[str, int] = {}
+    for entry in entries:
+        by_tool[entry["tool"]] = by_tool.get(entry["tool"], 0) + 1
+        if entry.get("approved"):
+            approvals += 1
+        result = entry.get("result") or ""
+        if '"ok": false' in result or '"ok":false' in result or result.startswith("Refused") or "failed" in result.lower():
+            failures += 1
+    return {"sampled": len(entries), "failures_sampled": failures, "approved_actions_sampled": approvals,
+            "top_tools": sorted(by_tool.items(), key=lambda item: -item[1])[:10]}
+
+
+def knowledge_link_count() -> int:
+    with connect() as conn:
+        return int(conn.execute("SELECT COUNT(*) FROM knowledge_links").fetchone()[0])
+
+
+def executive_overview() -> dict[str, Any]:
+    now = parse_utc(utc_iso())
+    tasks = task_stats()
+    overdue_tasks = [t for t in list_tasks(status="open", limit=100) if t.get("due_at") and parse_utc(t["due_at"]) < now]
+    overdue_tasks += [t for t in list_tasks(status="in_progress", limit=100) if t.get("due_at") and parse_utc(t["due_at"]) < now]
+    missions = list_missions(limit=100)
+    assets = list_assets(limit=200)
+    maintenance_due = [a for a in assets if a.get("maintenance_due_at") and parse_utc(a["maintenance_due_at"]) <= now and a["status"] != "maintenance"]
+    workflows = list_workflows(limit=100)
+    runs = list_workflow_runs(limit=20)
+    return {
+        "tasks": tasks,
+        "overdue_tasks": overdue_tasks[:10],
+        "missions": {
+            "total": len(missions),
+            "active": sum(1 for m in missions if m["status"] == "active"),
+            "blocked_steps": sum(int((m.get("progress") or {}).get("blocked_steps") or 0) for m in missions),
+            "active_missions": [m for m in missions if m["status"] == "active"][:5],
+        },
+        "assets": {
+            "total": len(assets),
+            "online": sum(1 for a in assets if a["status"] == "online"),
+            "offline": sum(1 for a in assets if a["status"] == "offline"),
+            "maintenance_due": maintenance_due[:10],
+        },
+        "workflows": {"total": len(workflows), "enabled": sum(1 for w in workflows if w.get("enabled")),
+                      "recent_failed_runs": sum(1 for r in runs if r["status"] == "failed")},
+        "contacts": len(list_contacts(limit=1)) and len(list_contacts(limit=500)),
+        "research_reports": len(list_research_reports(limit=500)),
+        "knowledge_links": knowledge_link_count(),
+        "file_snapshots": len(list_file_snapshots()),
+    }

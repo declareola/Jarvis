@@ -26,8 +26,23 @@
 | describe_image | 4 | path, prompt | No, approved folders only (needs a vision-capable model) |
 | consolidate_memories | 4 | — | No (prunes expired temporaries; duplicates reported, not deleted) |
 | mcp__<server>__<tool> | 4 | per-tool schema | No if the MCP tool declares it read-only; otherwise approval |
+| create_task / list_tasks / update_task / complete_task / delete_task | 5 | title, details, project, due, priority, status… | Mutations: Yes |
+| create_mission / list_missions / mission_brief / update_mission / update_mission_step / delete_mission | 5 | title, objective, specialist, project… | Mutations: Yes (creating auto-plans steps) |
+| executive_plan / weekly_review / risk_register | 5 | — | No (read-only registers) |
+| research_report | 5 | question, max_sources, fetch_pages | No (saves a cited report; web needs a search provider) |
+| related_records / knowledge_graph / link_records / list_knowledge_links / unlink_records | 5 | kind, ref, relation… | link/unlink: Yes |
+| forecast_csv / simulate_scenario | 5 | path, value_column, periods, method / current, growth_rates… | No (approved folders only; always labelled an estimate) |
+| system_status / network_status / security_audit / self_diagnostics / improvement_backlog | 5 | top_processes… | No (read-only; psutil when installed) |
+| scan_codebase | 5 | path | No (approved folders only, read-only) |
+| file_integrity_scan / capture_file_baseline | 5 | path | Baseline: Yes (scan is read-only; SHA-256 drift report) |
+| analyse_text / extract_action_items / meeting_brief / repurpose_text / build_content_outline | 5 | text, sentences, channel… | No (deterministic, source-only) |
+| engineering_calculate / generate_cad_script | 5 | kind, parameters | No (formulas + OpenSCAD script generation; OpenSCAD binary not required) |
+| add_contact / list_contacts / update_contact / delete_contact | 5 | name, email, phone, organization… | Yes (phone kept out of approval previews) |
+| register_equipment / list_equipment / record_equipment_event / update_equipment | 5 | name, kind, telemetry, maintenance_due… | Register: No; event/update: Yes |
+| create_workflow / list_workflows / update_workflow / delete_workflow / run_workflow | 5 | name, definition {title, schedule, steps[]}, enabled… | Create/update/delete/run: Yes (recursive workflows refused; scheduled safe workflows auto-run, gated ones queue one approval per slot) |
+| home_status / list_home_entities / home_services / call_home_service | 5 | domain, service, entity_id, data | Service calls: Always (needs JARVIS_HOMEASSISTANT_URL + token) |
+| browser_status / browser_snapshot / browser_interact / browser_screenshot | 5 | url, action, selector… | Interact/screenshot: Yes (needs Playwright Chromium; SSRF-guarded) |
 | run_command | Not planned | | |
-| control_smart_home | Not planned | | |
 
 ## Contract for every tool
 

@@ -96,6 +96,16 @@ class Config:
     # Server wake word (openWakeWord model name, default "hey_jarvis_v0.1").
     wakeword_model: str = field(default_factory=lambda: _env("JARVIS_WAKEWORD_MODEL", "hey_jarvis_v0.1"))
 
+    # Home Assistant (physical-environment department): local REST API with a
+    # long-lived access token created in Home Assistant itself. Stdlib HTTP
+    # only; service calls always pass through JARVIS approval first.
+    homeassistant_url: str = field(default_factory=lambda: _env("JARVIS_HOMEASSISTANT_URL").rstrip("/"))
+    homeassistant_token: str = field(default_factory=lambda: _env("JARVIS_HOMEASSISTANT_TOKEN"))
+
+    # Optional Playwright browser automation. The Python package alone is not
+    # enough: a Chromium build must also be installed (playwright install).
+    browser_headless: bool = field(default_factory=lambda: _env("JARVIS_BROWSER_HEADLESS", "1") not in {"0", "false", "no", "off"})
+
     # Voice (V2/M4): server adapters are optional; the browser Speech APIs
     # work with zero configuration in Chromium browsers.
     voice_language: str = field(default_factory=lambda: _env("JARVIS_VOICE_LANGUAGE", "en"))
@@ -206,12 +216,17 @@ class Config:
         return "not-configured"
 
     @property
+    def homeassistant_configured(self) -> bool:
+        return bool(self.homeassistant_url and self.homeassistant_token)
+
+    @property
     def integrations_status(self) -> dict[str, bool]:
         return {
             "search": self.search_configured,
             "calendar": self.calendar_configured,
             "email_read": self.email_read_configured,
             "email_send": self.email_send_configured,
+            "home_assistant": self.homeassistant_configured,
         }
 
     @property

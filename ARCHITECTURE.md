@@ -32,6 +32,7 @@ One orchestrator and no sub-agents in version 1.
 | Documents/RAG | pypdf + stdlib OOXML/EPUB extraction into an FTS5 chunk index (`documents.py`) |
 | Semantic memory | optional embeddings endpoint (`semantic.py`, graceful fallback to FTS5) |
 | External tools | MCP bridge over stdio (`mcp_bridge.py`); approval-gated unless read-only |
+| Departments (Mission Control) | `planning.py` (missions, executive plan, risks), `research.py` (cited reports), `knowledge.py` (record graph), `analytics.py` (forecasts/anomalies/scenarios), `textintel.py` (meeting/text analysis), `engineering.py` (calculators + OpenSCAD generation), `codeintel.py` (codebase scan), `integrity.py` (SHA-256 baselines), `sysmon.py` (psutil status + security audit), `workflows.py` (validated step runs + schedules), `home.py` (Home Assistant REST), `browserops.py` (optional Playwright) — all behind the same approval/safety gates |
 
 Check licences before any commercial use. The maintained Piper project is GPL-3.0, voice models have their own terms, and openWakeWord's ready-made models are limited to non-commercial use.
 
@@ -48,6 +49,14 @@ Check licences before any commercial use. The maintained Piper project is GPL-3.
 | priorities | id, position (1-3 unique), title, project_id, updated_at |
 | email_drafts | id, to_addr, subject, body, status (draft/sent), created_at, updated_at |
 | document_chunks | id, path, chunk_index, text, heading, created_at (FTS5 mirrored in documents_fts) |
+| tasks | id, title, details, project_id, due_at, priority, status (open/in_progress/done/cancelled) |
+| missions / mission_steps | id, title, objective, specialist, project_id, status / mission_id, title, specialist, detail, due_at, status, position |
+| workflows / workflow_runs | id, name (unique), description, definition JSON (steps, schedule), enabled / workflow_id, status, result JSON |
+| contacts | id, name, email, phone, organization, notes |
+| assets / asset_events | id, name, kind, location, status, telemetry JSON, maintenance_due_at / asset_id, event_type, message, telemetry JSON, status |
+| research_reports | id, title, question, report JSON (findings, evidence, gaps) |
+| knowledge_links | id, source_kind, source_id, source_label, relation, target_kind, target_id, target_label (unique per triple) |
+| file_snapshots | path (PK), scope, sha256, size, modified_at — integrity baselines by folder scope |
 
 Backups are dated SQLite files under `data/backups/` (online backup API);
 deleted files move to `data/trash/` instead of being erased.

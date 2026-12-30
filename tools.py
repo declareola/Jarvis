@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import sqlite3
 import tempfile
 import uuid
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
@@ -21,33 +22,61 @@ import httpx
 
 from config import CONFIG
 from db import (
+    ASSET_KINDS,
+    ASSET_STATUSES,
     MEMORY_CATEGORIES,
+    MISSION_STATUSES,
+    MISSION_STEP_STATUSES,
+    TASK_PRIORITIES,
+    TASK_STATUSES,
     add_approval,
+    add_asset,
+    add_contact,
     add_draft,
     add_log,
     add_memory,
     add_reminder,
     claim_approval,
+    delete_asset,
+    delete_contact,
     delete_document_chunks,
+    delete_mission,
+    delete_task,
     document_index_stats,
     duplicate_memory_groups,
     finish_approval,
+    get_asset,
+    get_contact,
     get_draft,
+    get_mission,
+    get_task,
+    get_workflow,
+    list_assets,
+    list_contacts,
     list_log,
     list_memories,
+    list_missions,
     list_projects,
     list_reminders,
+    list_workflows,
     prune_expired_memories,
+    record_asset_event,
     replace_document_chunks,
     search_documents as db_search_documents,
     search_memories,
     set_draft_status,
+    update_asset,
+    update_contact,
+    update_mission,
     update_project,
+    update_task,
+    update_workflow,
 )
 import mcp_bridge
 from security import (
     detect_injection,
     format_lagos,
+    parse_utc,
     redact_sensitive,
     resolve_approved_path,
     sensitive_content,
@@ -841,11 +870,694 @@ def _execute_mcp_tool(name: str, server_name: str, tool_name: str, arguments: An
     return res
 
 
+# ---- Mission Control handlers (departments 01-15) ----
+
+
+def _due_value(args: dict[str, Any]) -> str | None:
+    raw = (args.get("due") or "").strip()
+    if raw:
+        try:
+            return utc_iso(parse_lagos_time(raw))
+        except TimeParseError as exc:
+            raise ToolError(str(exc)) from exc
+    raw_iso = (args.get("due_at") or "").strip()
+    if raw_iso:
+        try:
+            return utc_iso(parse_utc(raw_iso))
+        except (TypeError, ValueError) as exc:
+            raise ToolError("due_at must be an ISO UTC datetime.") from exc
+    return None
+
+
+def _with_lagos(rows: list[dict[str, Any]], field: str = "due_at") -> list[dict[str, Any]]:
+    out = []
+    for row in rows:
+        item = dict(row)
+        if item.get(field):
+            item[f"{field[:-3]}_lagos"] = format_lagos(item[field])
+        out.append(item)
+    return out
+
+
+def _create_task(args: dict[str, Any]) -> dict[str, Any]:
+    import db as dbmod
+
+    try:
+        row = dbmod.add_task(args["title"], args.get("details", ""), args.get("project", ""),
+                             _due_value(args), args.get("priority", "normal") or "normal")
+    except ValueError as exc:
+        raise ToolError(str(exc)) from exc
+    return _tool_result(True, {"task": row})
+
+
+def _list_tasks(args: dict[str, Any]) -> dict[str, Any]:
+    import db as dbmod
+
+    try:
+        rows = dbmod.list_tasks(args.get("status", ""), args.get("project", ""),
+                                args.get("query", ""), args.get("limit", 50))
+    except ValueError as exc:
+        raise ToolError(str(exc)) from exc
+    return _tool_result(True, {"tasks": _with_lagos(rows), "count": len(rows), "stats": dbmod.task_stats()})
+
+
+def _complete_task(args: dict[str, Any]) -> dict[str, Any]:
+    import db as dbmod
+
+    try:
+        row = dbmod.update_task(args["task_id"], {"status": "done"})
+    except ValueError as exc:
+        raise ToolError(str(exc)) from exc
+    if not row:
+        raise ToolError("Task not found.")
+    return _tool_result(True, {"task": row})
+
+
+def _update_task(args: dict[str, Any]) -> dict[str, Any]:
+    import db as dbmod
+
+    fields: dict[str, Any] = {}
+    if "title" in args:
+        fields["title"] = args["title"]
+    if "details" in args:
+        fields["details"] = args["details"]
+    if "project" in args:
+        fields["project_id"] = args["project"]
+    if "due" in args or "due_at" in args:
+        fields["due_at"] = _due_value(args)
+    if "status" in args:
+        fields["status"] = args["status"]
+    if "priority" in args:
+        fields["priority"] = args["priority"]
+    try:
+        row = dbmod.update_task(args["task_id"], fields)
+    except ValueError as exc:
+        raise ToolError(str(exc)) from exc
+    if not row:
+        raise ToolError("Task not found.")
+    return _tool_result(True, {"task": row})
+
+
+def _delete_task(args: dict[str, Any]) -> dict[str, Any]:
+    import db as dbmod
+
+    if not dbmod.delete_task(args["task_id"]):
+        raise ToolError("Task not found.")
+    return _tool_result(True, {"deleted_task_id": args["task_id"]})
+
+
+def _create_mission(args: dict[str, Any]) -> dict[str, Any]:
+    import planning
+
+    try:
+        mission = planning.create_mission(
+            args["title"], args.get("objective", ""), args.get("specialist", "general"),
+            args.get("project", ""), args.get("steps") or None,
+            bool(args.get("auto_plan", True)),
+        )
+    except (ValueError, planning.PlanningError) as exc:
+        raise ToolError(str(exc)) from exc
+    return _tool_result(True, {"mission": mission})
+
+
+def _list_missions(args: dict[str, Any]) -> dict[str, Any]:
+    import db as dbmod
+
+    try:
+        rows = dbmod.list_missions(args.get("status", ""), args.get("query", ""), args.get("limit", 50))
+    except ValueError as exc:
+        raise ToolError(str(exc)) from exc
+    return _tool_result(True, {"missions": rows, "count": len(rows)})
+
+
+def _mission_brief(args: dict[str, Any]) -> dict[str, Any]:
+    import planning
+
+    try:
+        return _tool_result(True, planning.mission_brief(args["mission_id"]))
+    except planning.PlanningError as exc:
+        raise ToolError(str(exc)) from exc
+
+
+def _update_mission(args: dict[str, Any]) -> dict[str, Any]:
+    fields: dict[str, Any] = {}
+    for key in ("title", "objective", "status", "specialist"):
+        if key in args:
+            fields[key] = args[key]
+    if "project" in args:
+        fields["project_id"] = args["project"]
+    try:
+        row = update_mission(args["mission_id"], fields)
+    except ValueError as exc:
+        raise ToolError(str(exc)) from exc
+    if not row:
+        raise ToolError("Mission not found.")
+    return _tool_result(True, {"mission": row})
+
+
+def _update_mission_step(args: dict[str, Any]) -> dict[str, Any]:
+    import db as dbmod
+
+    fields: dict[str, Any] = {}
+    for key in ("title", "specialist", "status", "detail", "order_index"):
+        if key in args:
+            fields[key] = args[key]
+    try:
+        mission = dbmod.update_mission_step(args["step_id"], fields)
+    except ValueError as exc:
+        raise ToolError(str(exc)) from exc
+    if not mission:
+        raise ToolError("Mission step not found.")
+    return _tool_result(True, {"mission": mission})
+
+
+def _delete_mission(args: dict[str, Any]) -> dict[str, Any]:
+    if not delete_mission(args["mission_id"]):
+        raise ToolError("Mission not found.")
+    return _tool_result(True, {"deleted_mission_id": args["mission_id"]})
+
+
+def _executive_plan(_args: dict[str, Any]) -> dict[str, Any]:
+    import planning
+
+    return _tool_result(True, planning.executive_plan())
+
+
+def _weekly_review(_args: dict[str, Any]) -> dict[str, Any]:
+    import planning
+
+    return _tool_result(True, planning.weekly_review())
+
+
+def _risk_register(_args: dict[str, Any]) -> dict[str, Any]:
+    import planning
+
+    return _tool_result(True, planning.risk_register())
+
+
+def _research_report(args: dict[str, Any]) -> dict[str, Any]:
+    import research
+
+    try:
+        result = research.conduct_research(
+            args["question"], args.get("max_sources", 5), args.get("fetch_pages", 3),
+            bool(args.get("include_local", True)), bool(args.get("save", True)),
+        )
+    except research.ResearchError as exc:
+        raise ToolError(str(exc)) from exc
+    return _tool_result(True, result["content"], warnings=result.get("warnings") or [])
+
+
+def _list_research_reports(args: dict[str, Any]) -> dict[str, Any]:
+    import db as dbmod
+
+    return _tool_result(True, {"reports": dbmod.list_research_reports(args.get("limit", 20))})
+
+
+def _knowledge_graph(_args: dict[str, Any]) -> dict[str, Any]:
+    import knowledge
+
+    return _tool_result(True, knowledge.graph_overview())
+
+
+def _related_records(args: dict[str, Any]) -> dict[str, Any]:
+    import knowledge
+
+    try:
+        return _tool_result(True, knowledge.related(args["kind"], args["ref"]))
+    except knowledge.KnowledgeError as exc:
+        raise ToolError(str(exc)) from exc
+
+
+def _link_records(args: dict[str, Any]) -> dict[str, Any]:
+    import knowledge
+
+    try:
+        link = knowledge.link_records(args["source_kind"], args["source_ref"], args["relation"],
+                                      args["target_kind"], args["target_ref"])
+    except (knowledge.KnowledgeError, ValueError) as exc:
+        raise ToolError(str(exc)) from exc
+    return _tool_result(True, {"link": link})
+
+
+def _forecast_csv(args: dict[str, Any]) -> dict[str, Any]:
+    import analytics
+
+    try:
+        path = resolve_approved_path(args["path"], must_exist=True)
+    except ValueError as exc:
+        raise ToolError(str(exc)) from exc
+    try:
+        result = analytics.analyse_csv(
+            path, args["value_column"], args.get("date_column", ""), args.get("periods", 3),
+            args.get("method", "auto"), args.get("anomaly_method", "zscore"),
+        )
+    except analytics.AnalyticsError as exc:
+        raise ToolError(str(exc)) from exc
+    result["path"] = _approved_rel_display(path)
+    return _tool_result(True, result)
+
+
+def _simulate_scenario(args: dict[str, Any]) -> dict[str, Any]:
+    import analytics
+
+    rates = args.get("growth_rates") or {}
+    try:
+        result = analytics.simulate_scenario(
+            float(args["current"]), {str(k): float(v) for k, v in rates.items()},
+            int(args.get("periods", 12)), float(args.get("contribution_per_period", 0) or 0),
+        )
+    except (TypeError, ValueError) as exc:
+        raise ToolError("Scenario numbers must be numeric.") from exc
+    except analytics.AnalyticsError as exc:
+        raise ToolError(str(exc)) from exc
+    return _tool_result(True, result)
+
+
+def _system_status(args: dict[str, Any]) -> dict[str, Any]:
+    import sysmon
+
+    return _tool_result(True, sysmon.system_status(args.get("top_processes", 10)))
+
+
+def _network_status(args: dict[str, Any]) -> dict[str, Any]:
+    import sysmon
+
+    try:
+        return _tool_result(True, sysmon.network_status(args.get("limit", 50)))
+    except sysmon.SysmonError as exc:
+        raise ToolError(str(exc)) from exc
+
+
+def _security_audit(_args: dict[str, Any]) -> dict[str, Any]:
+    import sysmon
+
+    return _tool_result(True, sysmon.security_audit())
+
+
+def _self_diagnostics(_args: dict[str, Any]) -> dict[str, Any]:
+    import sysmon
+
+    return _tool_result(True, sysmon.self_diagnostics())
+
+
+def _improvement_backlog(_args: dict[str, Any]) -> dict[str, Any]:
+    import sysmon
+
+    items = sysmon.improvement_backlog()
+    return _tool_result(True, {"items": items, "count": len(items)})
+
+
+def _scan_codebase(args: dict[str, Any]) -> dict[str, Any]:
+    import codeintel
+
+    try:
+        folder = resolve_approved_path(args.get("path") or ".", must_exist=False)
+    except ValueError as exc:
+        raise ToolError(str(exc)) from exc
+    if not folder.is_dir():
+        raise ToolError("scan_codebase needs a folder inside the approved folders.")
+    try:
+        return _tool_result(True, codeintel.scan_codebase(folder))
+    except codeintel.CodeIntelError as exc:
+        raise ToolError(str(exc)) from exc
+
+
+def _display_root_for(path: Path) -> Path:
+    resolved = path.resolve()
+    for root in CONFIG.approved_dirs:
+        root_resolved = root.resolve()
+        try:
+            resolved.relative_to(root_resolved)
+            return root_resolved
+        except ValueError:
+            continue
+    return resolved.parent
+
+
+def _file_integrity_scan(args: dict[str, Any]) -> dict[str, Any]:
+    import integrity
+
+    try:
+        folder = resolve_approved_path(args.get("path") or ".", must_exist=False)
+    except ValueError as exc:
+        raise ToolError(str(exc)) from exc
+    try:
+        return _tool_result(True, integrity.compare(folder, _display_root_for(folder)), warnings=[
+            "Integrity comparison is detection only. JARVIS changed nothing."
+        ])
+    except integrity.IntegrityError as exc:
+        raise ToolError(str(exc)) from exc
+
+
+def _capture_file_baseline(args: dict[str, Any]) -> dict[str, Any]:
+    import integrity
+
+    try:
+        folder = resolve_approved_path(args.get("path") or ".", must_exist=False)
+    except ValueError as exc:
+        raise ToolError(str(exc)) from exc
+    try:
+        return _tool_result(True, integrity.capture_baseline(folder, _display_root_for(folder)))
+    except integrity.IntegrityError as exc:
+        raise ToolError(str(exc)) from exc
+
+
+def _analyse_text(args: dict[str, Any]) -> dict[str, Any]:
+    import textintel
+
+    try:
+        summary = textintel.extractive_summary(args["text"], args.get("sentences", 5))
+        return _tool_result(True, {**summary, "readability": textintel.readability(args["text"]),
+                                   "entities": textintel.entities(args["text"])})
+    except textintel.TextIntelError as exc:
+        raise ToolError(str(exc)) from exc
+
+
+def _extract_action_items(args: dict[str, Any]) -> dict[str, Any]:
+    import textintel
+
+    return _tool_result(True, textintel.extract_action_items(args["text"]))
+
+
+def _meeting_brief(args: dict[str, Any]) -> dict[str, Any]:
+    import textintel
+
+    try:
+        return _tool_result(True, textintel.meeting_brief(args["text"], args.get("title", "")))
+    except textintel.TextIntelError as exc:
+        raise ToolError(str(exc)) from exc
+
+
+def _repurpose_text(args: dict[str, Any]) -> dict[str, Any]:
+    import textintel
+
+    try:
+        return _tool_result(True, textintel.repurpose_text(args["text"], args.get("channel", "short"), args.get("title", "")))
+    except textintel.TextIntelError as exc:
+        raise ToolError(str(exc)) from exc
+
+
+def _content_outline(args: dict[str, Any]) -> dict[str, Any]:
+    import textintel
+
+    return _tool_result(True, textintel.content_outline(args.get("text", ""), args.get("topic", "")))
+
+
+def _engineering_calculate(args: dict[str, Any]) -> dict[str, Any]:
+    import engineering
+
+    try:
+        return _tool_result(True, engineering.calculate(args["kind"], args.get("parameters") or {}))
+    except engineering.EngineeringError as exc:
+        raise ToolError(str(exc)) from exc
+
+
+def _generate_cad_script(args: dict[str, Any]) -> dict[str, Any]:
+    import engineering
+
+    try:
+        return _tool_result(True, engineering.generate_cad_script(args["kind"], args.get("parameters") or {}))
+    except engineering.EngineeringError as exc:
+        raise ToolError(str(exc)) from exc
+
+
+def _validate_contact_email(email: str) -> None:
+    if not email:
+        return
+    import integrations
+
+    problem = integrations.validate_email_address(email)
+    if problem:
+        raise ToolError(problem)
+
+
+def _list_contacts(args: dict[str, Any]) -> dict[str, Any]:
+    return _tool_result(True, {"contacts": list_contacts(args.get("query", ""), args.get("limit", 100))})
+
+
+def _add_contact(args: dict[str, Any]) -> dict[str, Any]:
+    _validate_contact_email(args.get("email", ""))
+    try:
+        row = add_contact(args["name"], args.get("email", ""), args.get("phone", ""),
+                          args.get("organization", ""), args.get("notes", ""))
+    except ValueError as exc:
+        raise ToolError(str(exc)) from exc
+    return _tool_result(True, {"contact": row})
+
+
+def _update_contact(args: dict[str, Any]) -> dict[str, Any]:
+    fields = {k: args[k] for k in ("name", "email", "phone", "organization", "notes") if k in args}
+    if "email" in fields:
+        _validate_contact_email(fields["email"])
+    try:
+        row = update_contact(args["contact_id"], fields)
+    except ValueError as exc:
+        raise ToolError(str(exc)) from exc
+    if not row:
+        raise ToolError("Contact not found.")
+    return _tool_result(True, {"contact": row})
+
+
+def _delete_contact(args: dict[str, Any]) -> dict[str, Any]:
+    if not delete_contact(args["contact_id"]):
+        raise ToolError("Contact not found.")
+    return _tool_result(True, {"deleted_contact_id": args["contact_id"]})
+
+
+def _list_equipment(args: dict[str, Any]) -> dict[str, Any]:
+    try:
+        rows = list_assets(args.get("kind", ""), args.get("status", ""), args.get("query", ""), args.get("limit", 100))
+    except ValueError as exc:
+        raise ToolError(str(exc)) from exc
+    return _tool_result(True, {"assets": _with_lagos(rows, "maintenance_due_at"), "count": len(rows)})
+
+
+def _register_equipment(args: dict[str, Any]) -> dict[str, Any]:
+    try:
+        row = add_asset(args["name"], args.get("kind", "other") or "other", args.get("location", ""),
+                        args.get("status", "unknown") or "unknown", args.get("telemetry") or {},
+                        _due_value(args), args.get("notes", ""))
+    except (ValueError, sqlite3.IntegrityError) as exc:
+        raise ToolError(str(exc)) from exc
+    return _tool_result(True, {"asset": row})
+
+
+def _record_equipment_event(args: dict[str, Any]) -> dict[str, Any]:
+    try:
+        row = record_asset_event(
+            args["asset_id"], args.get("event_type", "update"), args.get("message", ""),
+            args.get("data") or {}, args.get("status") or None, args.get("telemetry") or None,
+        )
+    except ValueError as exc:
+        raise ToolError(str(exc)) from exc
+    if not row:
+        raise ToolError("Equipment asset not found.")
+    return _tool_result(True, {"asset": row})
+
+
+def _update_equipment(args: dict[str, Any]) -> dict[str, Any]:
+    fields: dict[str, Any] = {}
+    for key in ("name", "kind", "location", "status", "notes"):
+        if key in args:
+            fields[key] = args[key]
+    if "due" in args or "due_at" in args:
+        fields["maintenance_due_at"] = _due_value(args)
+    try:
+        row = update_asset(args["asset_id"], fields)
+    except (ValueError, sqlite3.IntegrityError) as exc:
+        raise ToolError(str(exc)) from exc
+    if not row:
+        raise ToolError("Equipment asset not found.")
+    return _tool_result(True, {"asset": row})
+
+
+def _delete_equipment(args: dict[str, Any]) -> dict[str, Any]:
+    if not delete_asset(args["asset_id"]):
+        raise ToolError("Equipment asset not found.")
+    return _tool_result(True, {"deleted_asset_id": args["asset_id"]})
+
+
+def _create_workflow(args: dict[str, Any]) -> dict[str, Any]:
+    import workflows
+
+    try:
+        definition = workflows.validate_definition(args["definition"])
+        if get_workflow(args["name"]):
+            raise ToolError(f"A workflow named '{args['name']}' already exists.")
+        row = workflows.db.add_workflow(args["name"], definition, args.get("description", ""), True)
+    except workflows.WorkflowError as exc:
+        raise ToolError(str(exc)) from exc
+    except (ValueError, sqlite3.IntegrityError) as exc:
+        raise ToolError(str(exc)) from exc
+    return _tool_result(True, {"workflow": row})
+
+
+def _list_workflows(args: dict[str, Any]) -> dict[str, Any]:
+    import db as dbmod
+
+    return _tool_result(True, {
+        "workflows": list_workflows(bool(args.get("enabled_only", False)), args.get("limit", 100)),
+        "recent_runs": dbmod.list_workflow_runs(limit=20),
+    })
+
+
+def _update_workflow(args: dict[str, Any]) -> dict[str, Any]:
+    import workflows
+
+    fields: dict[str, Any] = {}
+    for key in ("name", "description", "enabled"):
+        if key in args:
+            fields[key] = args[key]
+    if "definition" in args:
+        try:
+            fields["definition"] = workflows.validate_definition(args["definition"])
+        except workflows.WorkflowError as exc:
+            raise ToolError(str(exc)) from exc
+    try:
+        row = update_workflow(args["workflow"], fields)
+    except (ValueError, sqlite3.IntegrityError) as exc:
+        raise ToolError(str(exc)) from exc
+    if not row:
+        raise ToolError("Workflow not found.")
+    return _tool_result(True, {"workflow": row})
+
+
+def _delete_workflow(args: dict[str, Any]) -> dict[str, Any]:
+    import db as dbmod
+
+    if not dbmod.delete_workflow(args["workflow"]):
+        raise ToolError("Workflow not found.")
+    return _tool_result(True, {"deleted_workflow": args["workflow"]})
+
+
+def _run_workflow(args: dict[str, Any]) -> dict[str, Any]:
+    import workflows
+
+    try:
+        result = workflows.run_workflow_by_ref(args["workflow"], trigger=str(args.get("trigger") or "manual"))
+    except workflows.WorkflowError as exc:
+        raise ToolError(str(exc)) from exc
+    if result.get("status") != "completed":
+        raise ToolError(f"Workflow stopped at a failing step. Run recorded as {result.get('run_id')}.")
+    return _tool_result(True, result)
+
+
+def _home_status(_args: dict[str, Any]) -> dict[str, Any]:
+    import home
+
+    return _tool_result(True, home.status())
+
+
+def _list_home_entities(args: dict[str, Any]) -> dict[str, Any]:
+    import home
+
+    try:
+        return _tool_result(True, home.list_entities(args.get("domain", ""), args.get("query", ""), args.get("limit", 100)))
+    except home.HomeAssistantError as exc:
+        raise ToolError(str(exc)) from exc
+
+
+def _home_services(args: dict[str, Any]) -> dict[str, Any]:
+    import home
+
+    try:
+        return _tool_result(True, home.list_services(args.get("domain", "")))
+    except home.HomeAssistantError as exc:
+        raise ToolError(str(exc)) from exc
+
+
+def _call_home_service(args: dict[str, Any]) -> dict[str, Any]:
+    import home
+
+    try:
+        return _tool_result(True, home.call_service(args["domain"], args["service"], args.get("entity_id", ""), args.get("data") or {}))
+    except home.HomeAssistantError as exc:
+        raise ToolError(str(exc)) from exc
+
+
+def _browser_status(_args: dict[str, Any]) -> dict[str, Any]:
+    import browserops
+
+    return _tool_result(True, browserops.browser_status())
+
+
+def _browser_snapshot(args: dict[str, Any]) -> dict[str, Any]:
+    import browserops
+
+    try:
+        return _tool_result(True, browserops.snapshot(args["url"]))
+    except browserops.BrowserError as exc:
+        raise ToolError(str(exc)) from exc
+
+
+def _browser_interact(args: dict[str, Any]) -> dict[str, Any]:
+    import browserops
+
+    try:
+        return _tool_result(True, browserops.interact(
+            args["url"], args["action"], args.get("selector", ""), args.get("text", ""), args.get("key", "")))
+    except browserops.BrowserError as exc:
+        raise ToolError(str(exc)) from exc
+
+
+def _browser_screenshot(args: dict[str, Any]) -> dict[str, Any]:
+    import browserops
+
+    try:
+        path = resolve_approved_path(args["path"])
+    except ValueError as exc:
+        raise ToolError(str(exc)) from exc
+    if path.suffix.lower() != ".png":
+        raise ToolError("Browser screenshots must use a .png path inside approved folders.")
+    try:
+        result = browserops.screenshot(args["url"], path)
+    except browserops.BrowserError as exc:
+        raise ToolError(str(exc)) from exc
+    result["path"] = _approved_rel_display(path)
+    return _tool_result(True, result)
+
+
 # ---- Registry ----
 
 
 def _schema(props: dict[str, Any], required: list[str]) -> dict[str, Any]:
     return {"type": "object", "properties": props, "required": required, "additionalProperties": False}
+
+
+MISSION_STEP_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "title": {"type": "string"},
+        "specialist": {"type": "string"},
+        "detail": {"type": "string"},
+    },
+    "required": ["title"],
+    "additionalProperties": False,
+}
+
+WORKFLOW_DEFINITION_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "steps": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+                "type": "object",
+                "properties": {
+                    "tool": {"type": "string"},
+                    "arguments": {"type": "object"},
+                    "label": {"type": "string"},
+                },
+                "required": ["tool"],
+                "additionalProperties": False,
+            },
+        },
+        "schedule": {"type": "string", "description": "Optional: 'daily 07:00', 'weekly mon 09:00' or 'every 2 hours' (UTC for daily/weekly)"},
+    },
+    "required": ["steps"],
+    "additionalProperties": False,
+}
 
 
 TOOLS: dict[str, dict[str, Any]] = {
@@ -1097,6 +1809,405 @@ TOOLS: dict[str, dict[str, Any]] = {
         "approval": False,
         "timeout": 8.0,
     },
+    "create_task": {
+        "description": "Create a tracked task/deadline in Mission Control, optionally linked to a project and due at a Lagos time.",
+        "parameters": _schema({
+            "title": {"type": "string"}, "details": {"type": "string"}, "project": {"type": "string"},
+            "due": {"type": "string", "description": "Lagos due time such as 'tomorrow 09:30' or ISO UTC datetime"},
+            "priority": {"type": "string", "enum": list(TASK_PRIORITIES)},
+        }, ["title"]),
+        "handler": _create_task, "approval": False, "timeout": 8.0,
+    },
+    "list_tasks": {
+        "description": "List tracked tasks with project, status, priority and Lagos due times; includes overdue/open counts.",
+        "parameters": _schema({
+            "status": {"type": "string", "enum": list(TASK_STATUSES)},
+            "project": {"type": "string"}, "query": {"type": "string"},
+            "limit": {"type": "integer", "minimum": 1, "maximum": 200},
+        }, []),
+        "handler": _list_tasks, "approval": False, "timeout": 8.0,
+    },
+    "complete_task": {
+        "description": "Mark a tracked task done. Reversible later with update_task.",
+        "parameters": _schema({"task_id": {"type": "string"}}, ["task_id"]),
+        "handler": _complete_task, "approval": False, "timeout": 8.0,
+    },
+    "update_task": {
+        "description": "Change a task's title, details, project, due time, status or priority. Requires Sir's approval.",
+        "parameters": _schema({
+            "task_id": {"type": "string"}, "title": {"type": "string"}, "details": {"type": "string"},
+            "project": {"type": "string"}, "due": {"type": "string"},
+            "status": {"type": "string", "enum": list(TASK_STATUSES)},
+            "priority": {"type": "string", "enum": list(TASK_PRIORITIES)},
+        }, ["task_id"]),
+        "handler": _update_task, "approval": True, "timeout": 8.0,
+    },
+    "delete_task": {
+        "description": "Delete a tracked task. Requires Sir's approval.",
+        "parameters": _schema({"task_id": {"type": "string"}}, ["task_id"]),
+        "handler": _delete_task, "approval": True, "timeout": 8.0,
+    },
+    "create_mission": {
+        "description": "Create a mission (delegated assignment) with specialist-owned steps. A sensible plan is generated automatically unless steps are supplied.",
+        "parameters": _schema({
+            "title": {"type": "string"}, "objective": {"type": "string"},
+            "specialist": {"type": "string"}, "project": {"type": "string"},
+            "steps": {"type": "array", "maxItems": 20, "items": MISSION_STEP_SCHEMA},
+            "auto_plan": {"type": "boolean"},
+        }, ["title"]),
+        "handler": _create_mission, "approval": False, "timeout": 10.0,
+    },
+    "list_missions": {
+        "description": "List missions with progress and blocked-step counts.",
+        "parameters": _schema({
+            "status": {"type": "string", "enum": list(MISSION_STATUSES)},
+            "query": {"type": "string"}, "limit": {"type": "integer", "minimum": 1, "maximum": 200},
+        }, []),
+        "handler": _list_missions, "approval": False, "timeout": 8.0,
+    },
+    "mission_brief": {
+        "description": "Brief Sir on one mission: progress, next step, blockers and evidence-based risks.",
+        "parameters": _schema({"mission_id": {"type": "string"}}, ["mission_id"]),
+        "handler": _mission_brief, "approval": False, "timeout": 8.0,
+    },
+    "update_mission": {
+        "description": "Update a mission's title, objective, status, specialist or project link.",
+        "parameters": _schema({
+            "mission_id": {"type": "string"}, "title": {"type": "string"}, "objective": {"type": "string"},
+            "status": {"type": "string", "enum": list(MISSION_STATUSES)},
+            "specialist": {"type": "string"}, "project": {"type": "string"},
+        }, ["mission_id"]),
+        "handler": _update_mission, "approval": False, "timeout": 8.0,
+    },
+    "update_mission_step": {
+        "description": "Update one mission step's status (pending/in_progress/done/blocked/skipped), owner specialist, detail or order.",
+        "parameters": _schema({
+            "step_id": {"type": "string"}, "title": {"type": "string"}, "specialist": {"type": "string"},
+            "status": {"type": "string", "enum": list(MISSION_STEP_STATUSES)},
+            "detail": {"type": "string"}, "order_index": {"type": "integer", "minimum": 0, "maximum": 1000},
+        }, ["step_id"]),
+        "handler": _update_mission_step, "approval": False, "timeout": 8.0,
+    },
+    "delete_mission": {
+        "description": "Delete a mission and its steps. Requires Sir's approval.",
+        "parameters": _schema({"mission_id": {"type": "string"}}, ["mission_id"]),
+        "handler": _delete_mission, "approval": True, "timeout": 8.0,
+    },
+    "executive_plan": {
+        "description": "Build Sir's ordered focus-now plan from reminders, tasks, missions, priorities, project deadlines and equipment maintenance.",
+        "parameters": _schema({}, []),
+        "handler": _executive_plan, "approval": False, "timeout": 15.0,
+    },
+    "weekly_review": {
+        "description": "Review the last 7 days: completed tasks, decisions, project updates, workflow runs, research, equipment events and tool failures.",
+        "parameters": _schema({}, []),
+        "handler": _weekly_review, "approval": False, "timeout": 15.0,
+    },
+    "risk_register": {
+        "description": "Evidence-based risk register from stale projects, overdue tasks, blocked missions, equipment, backups and tool failures.",
+        "parameters": _schema({}, []),
+        "handler": _risk_register, "approval": False, "timeout": 15.0,
+    },
+    "research_report": {
+        "description": "Research a question across web search + full pages, local documents, memories and projects; returns cited findings, evidence and gaps, and saves the report locally.",
+        "parameters": _schema({
+            "question": {"type": "string"},
+            "max_sources": {"type": "integer", "minimum": 1, "maximum": 10},
+            "fetch_pages": {"type": "integer", "minimum": 0, "maximum": 5},
+            "include_local": {"type": "boolean"}, "save": {"type": "boolean"},
+        }, ["question"]),
+        "handler": _research_report, "approval": False, "timeout": 90.0,
+    },
+    "list_research_reports": {
+        "description": "List saved research report titles and questions, newest first.",
+        "parameters": _schema({"limit": {"type": "integer", "minimum": 1, "maximum": 100}}, []),
+        "handler": _list_research_reports, "approval": False, "timeout": 8.0,
+    },
+    "knowledge_graph": {
+        "description": "Overview of how JARVIS records connect: explicit links plus derived project relationships, isolated projects and quiet assets.",
+        "parameters": _schema({}, []),
+        "handler": _knowledge_graph, "approval": False, "timeout": 10.0,
+    },
+    "related_records": {
+        "description": "Show everything linked to one record (project, task, mission, asset, contact, report, memory, decision or workflow).",
+        "parameters": _schema({
+            "kind": {"type": "string", "enum": ["project", "task", "mission", "asset", "contact", "report", "memory", "decision", "workflow"]},
+            "ref": {"type": "string", "description": "Record id or exact name/title"},
+        }, ["kind", "ref"]),
+        "handler": _related_records, "approval": False, "timeout": 10.0,
+    },
+    "link_records": {
+        "description": "Create an explicit knowledge link between two records, e.g. a mission informs a project. Requires Sir's approval.",
+        "parameters": _schema({
+            "source_kind": {"type": "string"}, "source_ref": {"type": "string"}, "relation": {"type": "string"},
+            "target_kind": {"type": "string"}, "target_ref": {"type": "string"},
+        }, ["source_kind", "source_ref", "relation", "target_kind", "target_ref"]),
+        "handler": _link_records, "approval": True, "timeout": 8.0,
+    },
+    "forecast_csv": {
+        "description": "Forecast and anomaly-check a numeric CSV column in an approved folder: method comparison, in-sample error, forecast intervals, outliers and correlations.",
+        "parameters": _schema({
+            "path": {"type": "string"}, "value_column": {"type": "string"}, "date_column": {"type": "string"},
+            "periods": {"type": "integer", "minimum": 1, "maximum": 24},
+            "method": {"type": "string", "enum": ["auto", "linear", "smoothing", "moving_average", "naive"]},
+            "anomaly_method": {"type": "string", "enum": ["zscore", "iqr"]},
+        }, ["path", "value_column"]),
+        "handler": _forecast_csv, "approval": False, "timeout": 20.0,
+    },
+    "simulate_scenario": {
+        "description": "What-if compound growth scenarios from Sir's own current value and stated growth rates. Arithmetic, not a prediction.",
+        "parameters": _schema({
+            "current": {"type": "number"},
+            "growth_rates": {"type": "object", "description": "Map of scenario name to per-period growth rate, e.g. {\"base\": 0.01, \"optimistic\": 0.03}"},
+            "periods": {"type": "integer", "minimum": 1, "maximum": 120},
+            "contribution_per_period": {"type": "number"},
+        }, ["current", "growth_rates"]),
+        "handler": _simulate_scenario, "approval": False, "timeout": 8.0,
+    },
+    "system_status": {
+        "description": "Read-only host intelligence: CPU, memory, disks, uptime, network I/O and busiest processes (psutil when installed).",
+        "parameters": _schema({"top_processes": {"type": "integer", "minimum": 0, "maximum": 25}}, []),
+        "handler": _system_status, "approval": False, "timeout": 15.0,
+    },
+    "network_status": {
+        "description": "Read-only network view: listening/established connections with owning processes and interface addresses.",
+        "parameters": _schema({"limit": {"type": "integer", "minimum": 1, "maximum": 200}}, []),
+        "handler": _network_status, "approval": False, "timeout": 15.0,
+    },
+    "security_audit": {
+        "description": "Audit JARVIS's own security posture: token, permissions, approved folders, database integrity, backups, MCP executables and integrations. Secrets are never shown.",
+        "parameters": _schema({}, []),
+        "handler": _security_audit, "approval": False, "timeout": 20.0,
+    },
+    "self_diagnostics": {
+        "description": "Full self-diagnosis: host, database integrity, tool-log health, installed packages, security posture, Mission Control counts and improvement backlog.",
+        "parameters": _schema({}, []),
+        "handler": _self_diagnostics, "approval": False, "timeout": 30.0,
+    },
+    "improvement_backlog": {
+        "description": "Evidence-based improvement suggestions for JARVIS itself (overdue work, blockers, failures, stale records, missing backups/integrations). Proposals only.",
+        "parameters": _schema({}, []),
+        "handler": _improvement_backlog, "approval": False, "timeout": 20.0,
+    },
+    "scan_codebase": {
+        "description": "Read-only codebase scan inside approved folders: languages, lines, TODO/FIXME markers, Python structure, complexity hotspots, syntax errors and largest files.",
+        "parameters": _schema({"path": {"type": "string", "description": "Folder inside approved folders; empty means the approved root"}}, []),
+        "handler": _scan_codebase, "approval": False, "timeout": 60.0,
+    },
+    "file_integrity_scan": {
+        "description": "Compare approved-folder files against the captured SHA-256 baseline: added, modified and deleted files. Detection only; changes nothing.",
+        "parameters": _schema({"path": {"type": "string", "description": "Folder or file inside approved folders; empty means the approved root"}}, []),
+        "handler": _file_integrity_scan, "approval": False, "timeout": 60.0,
+    },
+    "capture_file_baseline": {
+        "description": "Capture a fresh SHA-256 file-integrity baseline for an approved folder. Requires Sir's approval.",
+        "parameters": _schema({"path": {"type": "string", "description": "Folder or file inside approved folders; empty means the approved root"}}, []),
+        "handler": _capture_file_baseline, "approval": True, "timeout": 60.0,
+    },
+    "analyse_text": {
+        "description": "Local text analysis: extractive summary (Sir's own sentences), keywords, readability and named entities. No model or network required.",
+        "parameters": _schema({
+            "text": {"type": "string"}, "sentences": {"type": "integer", "minimum": 1, "maximum": 20},
+        }, ["text"]),
+        "handler": _analyse_text, "approval": False, "timeout": 10.0,
+    },
+    "extract_action_items": {
+        "description": "Extract action items and due hints from notes, minutes or messages using checklist and action-language patterns.",
+        "parameters": _schema({"text": {"type": "string"}}, ["text"]),
+        "handler": _extract_action_items, "approval": False, "timeout": 10.0,
+    },
+    "meeting_brief": {
+        "description": "Turn meeting notes into a brief: summary, decisions, blockers, open questions, action items, keywords and entities.",
+        "parameters": _schema({"text": {"type": "string"}, "title": {"type": "string"}}, ["text"]),
+        "handler": _meeting_brief, "approval": False, "timeout": 10.0,
+    },
+    "repurpose_text": {
+        "description": "Repurpose Sir's text for a channel (short, thread, linkedin, email, newsletter) using only his source sentences.",
+        "parameters": _schema({
+            "text": {"type": "string"}, "title": {"type": "string"},
+            "channel": {"type": "string", "enum": ["short", "thread", "linkedin", "email", "newsletter"]},
+        }, ["text"]),
+        "handler": _repurpose_text, "approval": False, "timeout": 10.0,
+    },
+    "content_outline": {
+        "description": "Build a plain-language content outline from source text or a topic, with purpose for each section.",
+        "parameters": _schema({"text": {"type": "string"}, "topic": {"type": "string"}}, []),
+        "handler": _content_outline, "approval": False, "timeout": 10.0,
+    },
+    "engineering_calculate": {
+        "description": "Engineering arithmetic: ohms_law, voltage_divider, resistor_network, beam_deflection (simply supported, centred load), gear_ratio, energy_cost, allowable_stress. Estimates only.",
+        "parameters": _schema({
+            "kind": {"type": "string", "enum": ["ohms_law", "voltage_divider", "resistor_network", "beam_deflection", "gear_ratio", "energy_cost", "allowable_stress"]},
+            "parameters": {"type": "object"},
+        }, ["kind", "parameters"]),
+        "handler": _engineering_calculate, "approval": False, "timeout": 8.0,
+    },
+    "generate_cad_script": {
+        "description": "Generate a parametric OpenSCAD enclosure, bracket or spacer (mm) plus a bill of materials for Sir to render and verify. Does not write files.",
+        "parameters": _schema({
+            "kind": {"type": "string", "enum": ["enclosure", "bracket", "spacer"]},
+            "parameters": {"type": "object"},
+        }, ["kind"]),
+        "handler": _generate_cad_script, "approval": False, "timeout": 8.0,
+    },
+    "list_contacts": {
+        "description": "List/search Sir's contact register (name, email, phone, organisation, notes).",
+        "parameters": _schema({
+            "query": {"type": "string"}, "limit": {"type": "integer", "minimum": 1, "maximum": 200},
+        }, []),
+        "handler": _list_contacts, "approval": False, "timeout": 8.0,
+    },
+    "add_contact": {
+        "description": "Add a person to the contact register. Requires Sir's approval; phone is stored but kept out of the preview.",
+        "parameters": _schema({
+            "name": {"type": "string"}, "email": {"type": "string"}, "phone": {"type": "string"},
+            "organization": {"type": "string"}, "notes": {"type": "string"},
+        }, ["name"]),
+        "handler": _add_contact, "approval": True, "timeout": 8.0,
+    },
+    "update_contact": {
+        "description": "Update a contact register entry. Requires Sir's approval.",
+        "parameters": _schema({
+            "contact_id": {"type": "string"}, "name": {"type": "string"}, "email": {"type": "string"},
+            "phone": {"type": "string"}, "organization": {"type": "string"}, "notes": {"type": "string"},
+        }, ["contact_id"]),
+        "handler": _update_contact, "approval": True, "timeout": 8.0,
+    },
+    "delete_contact": {
+        "description": "Remove a contact register entry. Requires Sir's approval.",
+        "parameters": _schema({"contact_id": {"type": "string"}}, ["contact_id"]),
+        "handler": _delete_contact, "approval": True, "timeout": 8.0,
+    },
+    "list_equipment": {
+        "description": "List the equipment register (computers, robots, vehicles, appliances, sensors, tools) with status, telemetry and maintenance due dates.",
+        "parameters": _schema({
+            "kind": {"type": "string", "enum": list(ASSET_KINDS)},
+            "status": {"type": "string", "enum": list(ASSET_STATUSES)},
+            "query": {"type": "string"}, "limit": {"type": "integer", "minimum": 1, "maximum": 200},
+        }, []),
+        "handler": _list_equipment, "approval": False, "timeout": 8.0,
+    },
+    "register_equipment": {
+        "description": "Register a device/robot/vehicle/appliance/sensor in JARVIS's equipment register with optional telemetry and maintenance date.",
+        "parameters": _schema({
+            "name": {"type": "string"}, "kind": {"type": "string", "enum": list(ASSET_KINDS)},
+            "location": {"type": "string"}, "status": {"type": "string", "enum": list(ASSET_STATUSES)},
+            "telemetry": {"type": "object"}, "due": {"type": "string"}, "notes": {"type": "string"},
+        }, ["name"]),
+        "handler": _register_equipment, "approval": False, "timeout": 8.0,
+    },
+    "record_equipment_event": {
+        "description": "Record telemetry or an event (fault, repair, inspection) on registered equipment and optionally update its status/telemetry.",
+        "parameters": _schema({
+            "asset_id": {"type": "string"}, "event_type": {"type": "string"}, "message": {"type": "string"},
+            "data": {"type": "object"}, "telemetry": {"type": "object"},
+            "status": {"type": "string", "enum": list(ASSET_STATUSES)},
+        }, ["asset_id"]),
+        "handler": _record_equipment_event, "approval": False, "timeout": 8.0,
+    },
+    "update_equipment": {
+        "description": "Update equipment register details (name, kind, location, status, maintenance date, notes). Requires Sir's approval.",
+        "parameters": _schema({
+            "asset_id": {"type": "string"}, "name": {"type": "string"},
+            "kind": {"type": "string", "enum": list(ASSET_KINDS)}, "location": {"type": "string"},
+            "status": {"type": "string", "enum": list(ASSET_STATUSES)},
+            "due": {"type": "string"}, "notes": {"type": "string"},
+        }, ["asset_id"]),
+        "handler": _update_equipment, "approval": True, "timeout": 8.0,
+    },
+    "delete_equipment": {
+        "description": "Remove equipment from the register (does not touch the physical device). Requires Sir's approval.",
+        "parameters": _schema({"asset_id": {"type": "string"}}, ["asset_id"]),
+        "handler": _delete_equipment, "approval": True, "timeout": 8.0,
+    },
+    "create_workflow": {
+        "description": "Create an automation workflow: ordered existing-tool steps with fixed arguments and an optional schedule. Requires Sir's approval of the full definition.",
+        "parameters": _schema({
+            "name": {"type": "string"}, "description": {"type": "string"},
+            "definition": WORKFLOW_DEFINITION_SCHEMA,
+        }, ["name", "definition"]),
+        "handler": _create_workflow, "approval": True, "timeout": 10.0,
+    },
+    "list_workflows": {
+        "description": "List automation workflows with definitions/enabled state and the most recent run outcomes.",
+        "parameters": _schema({
+            "enabled_only": {"type": "boolean"}, "limit": {"type": "integer", "minimum": 1, "maximum": 200},
+        }, []),
+        "handler": _list_workflows, "approval": False, "timeout": 10.0,
+    },
+    "update_workflow": {
+        "description": "Update a workflow's name, description, enabled state or definition. Requires Sir's approval.",
+        "parameters": _schema({
+            "workflow": {"type": "string"}, "name": {"type": "string"}, "description": {"type": "string"},
+            "enabled": {"type": "boolean"}, "definition": WORKFLOW_DEFINITION_SCHEMA,
+        }, ["workflow"]),
+        "handler": _update_workflow, "approval": True, "timeout": 10.0,
+    },
+    "delete_workflow": {
+        "description": "Delete an automation workflow and its run history. Requires Sir's approval.",
+        "parameters": _schema({"workflow": {"type": "string"}}, ["workflow"]),
+        "handler": _delete_workflow, "approval": True, "timeout": 10.0,
+    },
+    "run_workflow": {
+        "description": "Run a stored workflow now. Every step is shown in the approval preview; Sir approves the exact immutable definition. Steps run through the same per-tool validation and logging.",
+        "parameters": _schema({
+            "workflow": {"type": "string", "description": "Workflow name or id"},
+            "trigger": {"type": "string", "description": "manual (default) or schedule"},
+        }, ["workflow"]),
+        "handler": _run_workflow, "approval": True, "timeout": 180.0,
+    },
+    "home_status": {
+        "description": "Report whether Home Assistant (smart-home/environment control) is configured and reachable. Never invents device states.",
+        "parameters": _schema({}, []),
+        "handler": _home_status, "approval": False, "timeout": 12.0,
+    },
+    "list_home_entities": {
+        "description": "List Home Assistant entities and live states, optionally filtered by domain (light, sensor, climate...) or keyword.",
+        "parameters": _schema({
+            "domain": {"type": "string"}, "query": {"type": "string"},
+            "limit": {"type": "integer", "minimum": 1, "maximum": 300},
+        }, []),
+        "handler": _list_home_entities, "approval": False, "timeout": 15.0,
+    },
+    "home_services": {
+        "description": "List available Home Assistant service calls, optionally filtered by domain.",
+        "parameters": _schema({"domain": {"type": "string"}}, []),
+        "handler": _home_services, "approval": False, "timeout": 15.0,
+    },
+    "call_home_service": {
+        "description": "Call a Home Assistant service (e.g. light.turn_on on light.kitchen). Changes the physical world, so Sir approves the exact call first.",
+        "parameters": _schema({
+            "domain": {"type": "string"}, "service": {"type": "string"}, "entity_id": {"type": "string"},
+            "data": {"type": "object"},
+        }, ["domain", "service"]),
+        "handler": _call_home_service, "approval": True, "timeout": 15.0,
+    },
+    "browser_status": {
+        "description": "Report whether Playwright browser automation is installed and ready on this machine.",
+        "parameters": _schema({}, []),
+        "handler": _browser_status, "approval": False, "timeout": 8.0,
+    },
+    "browser_snapshot": {
+        "description": "Open a public web page in Chromium and return title, readable text, links and controls. Non-public/SSRF targets are refused. Fails plainly if no browser is installed.",
+        "parameters": _schema({"url": {"type": "string"}}, ["url"]),
+        "handler": _browser_snapshot, "approval": False, "timeout": 45.0,
+    },
+    "browser_interact": {
+        "description": "Interact with a public web page in Chromium (click/fill by CSS selector, or press a key). Requires Sir's approval showing the exact action.",
+        "parameters": _schema({
+            "url": {"type": "string"},
+            "action": {"type": "string", "enum": ["click", "fill", "press"]},
+            "selector": {"type": "string"}, "text": {"type": "string"}, "key": {"type": "string"},
+        }, ["url", "action"]),
+        "handler": _browser_interact, "approval": True, "timeout": 45.0,
+    },
+    "browser_screenshot": {
+        "description": "Save a full-page screenshot of a public web page as a PNG inside approved folders. Requires Sir's approval.",
+        "parameters": _schema({
+            "url": {"type": "string"}, "path": {"type": "string", "description": "PNG path inside approved folders"},
+        }, ["url", "path"]),
+        "handler": _browser_screenshot, "approval": True, "timeout": 45.0,
+    },
 }
 
 
@@ -1114,6 +2225,49 @@ def tool_definitions() -> list[dict[str, Any]]:
     ]
 
 
+def _validate_value(tool_name: str, key: str, value: Any, prop: dict[str, Any]) -> None:
+    expected = prop.get("type")
+    if expected == "string" and not isinstance(value, str):
+        raise ToolError(f"{tool_name}: '{key}' must be a string.")
+    if expected == "integer" and (not isinstance(value, int) or isinstance(value, bool)):
+        raise ToolError(f"{tool_name}: '{key}' must be an integer.")
+    if expected == "number" and (not isinstance(value, (int, float)) or isinstance(value, bool)):
+        raise ToolError(f"{tool_name}: '{key}' must be a number.")
+    if expected == "boolean" and not isinstance(value, bool):
+        raise ToolError(f"{tool_name}: '{key}' must be a boolean.")
+    if expected == "object":
+        if not isinstance(value, dict):
+            raise ToolError(f"{tool_name}: '{key}' must be an object.")
+        nested_props = prop.get("properties") or {}
+        if nested_props or prop.get("additionalProperties") is False:
+            extra = set(value) - set(nested_props)
+            if extra:
+                raise ToolError(f"{tool_name}: unknown field(s) in '{key}': {', '.join(sorted(extra))}.")
+        for required_key in prop.get("required") or []:
+            if required_key not in value or value[required_key] is None:
+                raise ToolError(f"{tool_name}: '{key}.{required_key}' is required.")
+        for nested_key, nested_value in value.items():
+            if nested_key in nested_props:
+                _validate_value(tool_name, f"{key}.{nested_key}", nested_value, nested_props[nested_key])
+    if expected == "array":
+        if not isinstance(value, list):
+            raise ToolError(f"{tool_name}: '{key}' must be an array.")
+        if "maxItems" in prop and len(value) > int(prop["maxItems"]):
+            raise ToolError(f"{tool_name}: '{key}' has too many items.")
+        item_prop = prop.get("items") or {}
+        for index, item in enumerate(value):
+            _validate_value(tool_name, f"{key}[{index}]", item, item_prop)
+    if "enum" in prop and value not in prop["enum"]:
+        raise ToolError(f"{tool_name}: '{key}' must be one of {', '.join(str(v) for v in prop['enum'])}.")
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        if "minimum" in prop and value < prop["minimum"]:
+            raise ToolError(f"{tool_name}: '{key}' is below the allowed minimum.")
+        if "maximum" in prop and value > prop["maximum"]:
+            raise ToolError(f"{tool_name}: '{key}' is above the allowed maximum.")
+    if isinstance(value, str) and len(value) > 100_000:
+        raise ToolError(f"{tool_name}: '{key}' is too long.")
+
+
 def validate_inputs(name: str, args: Any) -> dict[str, Any]:
     if name not in TOOLS:
         raise ToolError(f"Unknown tool '{name}'.")
@@ -1129,25 +2283,8 @@ def validate_inputs(name: str, args: Any) -> dict[str, Any]:
         raise ToolError(f"Missing input(s) for {name}: {', '.join(missing)}.")
     for key, value in args.items():
         prop = schema["properties"][key]
-        expected = prop.get("type")
-        if expected == "string" and not isinstance(value, str):
-            raise ToolError(f"{name}: '{key}' must be a string.")
-        if expected == "integer" and (not isinstance(value, int) or isinstance(value, bool)):
-            raise ToolError(f"{name}: '{key}' must be an integer.")
-        if expected == "object" and not isinstance(value, dict):
-            raise ToolError(f"{name}: '{key}' must be an object.")
-        if "enum" in prop and value not in prop["enum"]:
-            raise ToolError(f"{name}: '{key}' must be one of {', '.join(prop['enum'])}.")
-        if "minimum" in prop and isinstance(value, int) and value < prop["minimum"]:
-            raise ToolError(f"{name}: '{key}' is below the allowed minimum.")
-        if "maximum" in prop and isinstance(value, int) and value > prop["maximum"]:
-            raise ToolError(f"{name}: '{key}' is above the allowed maximum.")
-        if isinstance(value, str) and len(value) > 100_000:
-            raise ToolError(f"{name}: '{key}' is too long.")
+        _validate_value(name, key, value, prop)
         if key == "fields" and isinstance(value, dict):
-            extra = set(value) - set(prop.get("properties", {}))
-            if extra:
-                raise ToolError(f"Unknown project field(s): {', '.join(sorted(extra))}.")
             for field, field_value in value.items():
                 if not isinstance(field_value, str):
                     raise ToolError(f"Project field '{field}' must be a string.")
@@ -1156,6 +2293,27 @@ def validate_inputs(name: str, args: Any) -> dict[str, Any]:
 
 def _check_content_before_gate(name: str, args: dict[str, Any]) -> None:
     """Reject secrets before they can be persisted in approvals or logs."""
+    scan_names = {
+        "create_task", "update_task", "complete_task", "create_mission", "update_mission",
+        "update_mission_step", "research_report", "link_records", "add_contact", "update_contact",
+        "register_equipment", "record_equipment_event", "update_equipment", "create_workflow",
+        "update_workflow", "run_workflow", "call_home_service", "browser_interact", "browser_screenshot",
+        "simulate_scenario", "engineering_calculate", "generate_cad_script",
+    }
+    if name in scan_names:
+        stack: list[tuple[str, Any]] = [("", args)]
+        while stack:
+            key, value = stack.pop()
+            if key == "phone":
+                continue
+            if isinstance(value, str):
+                secret = sensitive_content(value)
+                if secret:
+                    raise ToolError(secret)
+            elif isinstance(value, dict):
+                stack.extend((str(k), v) for k, v in value.items())
+            elif isinstance(value, list):
+                stack.extend((key, item) for item in value)
     if name == "write_file":
         secret = sensitive_content(args["content"])
         if secret:
@@ -1252,6 +2410,61 @@ def build_preview(name: str, args: dict[str, Any]) -> dict[str, Any]:
             "target": draft["to_addr"],
             "content": f"Subject: {draft['subject']}\n\n{draft['body']}",
             "note": "The full email is shown before sending. Cancel is the safe default.",
+            "lagos_time": format_lagos(),
+        }
+    if name in {"create_workflow", "update_workflow", "run_workflow", "delete_workflow"}:
+        import workflows as workflows_module
+
+        definition = args.get("definition")
+        workflow_name = str(args.get("name") or args.get("workflow") or "workflow")
+        if definition is None and args.get("workflow"):
+            stored = get_workflow(str(args["workflow"]))
+            definition = (stored or {}).get("definition") or {}
+            workflow_name = (stored or {}).get("name") or workflow_name
+        try:
+            content = workflows_module.describe_definition(workflows_module.validate_definition(definition)) if definition else workflow_name
+        except workflows_module.WorkflowError as exc:
+            raise ToolError(str(exc)) from exc
+        return {
+            "action": {"create_workflow": "Create workflow", "update_workflow": "Update workflow",
+                       "run_workflow": "Run workflow", "delete_workflow": "Delete workflow"}[name],
+            "target": workflow_name,
+            "content": content,
+            "note": "Every step and argument is shown. Approving runs exactly this immutable definition. Cancel is the safe default.",
+            "lagos_time": format_lagos(),
+        }
+    if name == "call_home_service":
+        return {
+            "action": "Call Home Assistant service",
+            "target": f"{args['domain']}.{args['service']}",
+            "content": json.dumps({"entity_id": args.get("entity_id", ""), "data": args.get("data") or {}}, ensure_ascii=False, indent=2),
+            "note": "This changes a physical device or automation. Cancel is the safe default.",
+            "lagos_time": format_lagos(),
+        }
+    if name in {"browser_interact", "browser_screenshot"}:
+        return {
+            "action": "Browser interaction" if name == "browser_interact" else "Browser screenshot",
+            "target": args.get("url", ""),
+            "content": json.dumps({k: v for k, v in args.items() if k != "url"}, ensure_ascii=False, indent=2),
+            "note": "The browser acts on a public web page. Review the action and selector. Cancel is the safe default.",
+            "lagos_time": format_lagos(),
+        }
+    if name in {"add_contact", "update_contact", "delete_contact"}:
+        safe_args = {k: v for k, v in args.items() if k != "phone"}
+        contact = get_contact(str(args.get("contact_id", ""))) if args.get("contact_id") else None
+        return {
+            "action": name.replace("_", " ").title(),
+            "target": str(args.get("name") or (contact or {}).get("name") or ""),
+            "content": json.dumps(safe_args, ensure_ascii=False, indent=2),
+            "note": "Phone number is stored in the contact register but deliberately not shown in this preview.",
+            "lagos_time": format_lagos(),
+        }
+    if name in {"update_task", "delete_task", "update_mission", "delete_mission", "register_equipment", "update_equipment", "delete_equipment", "capture_file_baseline", "link_records"}:
+        return {
+            "action": name.replace("_", " ").title(),
+            "target": str(args.get("path") or args.get("task_id") or args.get("mission_id") or args.get("asset_id") or args.get("name") or ""),
+            "content": json.dumps(args, ensure_ascii=False, indent=2),
+            "note": "Review the full change before approving. Cancel is the safe default.",
             "lagos_time": format_lagos(),
         }
     return {

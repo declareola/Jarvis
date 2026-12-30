@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from config import CONFIG, LAGOS_TZ
-from db import list_priorities, list_projects, search_memories
+from db import list_assets, list_missions, list_priorities, list_projects, list_tasks, search_memories
 from security import format_lagos, sensitive_content, utc_iso
 from specialists import specialist_addendum, suggest_specialist
 
@@ -29,6 +29,7 @@ CORE RULES
 8. Do not ask Sir to repeat information that is in context or memory. Maintain continuity across conversations.
 9. For Sir's projects: verify current status before relying on old notes. Recommend one clear next action; prioritise finishing existing work over starting new projects.
 10. For new business ideas, assess demand, delivery, distribution and economics before recommending development.
+11. For planning, deadlines, missions, equipment, automation, security or forecasts, use the Mission Control registers and tools for evidence. Separate observed facts, computed estimates and assumptions. Proactive suggestions are recommendations only; Sir decides.
 
 TOOL POLICY
 Call only tools actually provided. Reject unknown or missing inputs. Report the real result briefly. Tools that write, send or delete require an on-screen approval gate; if a tool returns approval_required, tell Sir to review the request and do NOT claim it was done.
@@ -104,6 +105,44 @@ def build_system_prompt(user_message: str, include_full_charter: bool = False, s
             flag = " [check before relying]" if age_days > 14 else ""
             lines.append(f"- {p['name']}: status={p['status']}{flag}; next={p['next_action'] or 'none'}")
         parts.append("PROJECT REGISTER (may be stale; verify before relying)\n" + "\n".join(lines))
+
+    mission_intent = any(word in user_message.lower() for word in (
+        "task", "mission", "deadline", "plan my", "weekly review", "focus", "blocked", "equipment",
+        "maintenance", "workflow", "automation", "smart home", "home assistant", "security audit",
+        "system health", "forecast", "research report", "what should i do",
+    ))
+    if mission_intent:
+        try:
+            now_iso = utc_iso()
+            lines: list[str] = []
+            open_tasks = [t for t in list_tasks(limit=100) if t["status"] in {"open", "in_progress"}]
+            overdue = [t for t in open_tasks if t.get("due_at") and t["due_at"] < now_iso]
+            for task in (overdue + [t for t in open_tasks if t not in overdue])[:5]:
+                if any(sensitive_content(task.get(field, "")) for field in ("title", "details")):
+                    continue
+                due = f", due {format_lagos(task['due_at'])}" if task.get("due_at") else ""
+                flag = " [OVERDUE]" if task in overdue else ""
+                lines.append(f"- task: {task['title']} ({task['status']}, {task['priority']}{flag}{due})")
+            for mission in list_missions(status="active", limit=5):
+                if sensitive_content(mission["title"]):
+                    continue
+                progress = mission.get("progress") or {}
+                lines.append(
+                    f"- mission: {mission['title']} ({mission.get('specialist', 'general')}, "
+                    f"{progress.get('done_steps', 0)}/{progress.get('total_steps', 0)} steps done, "
+                    f"{progress.get('blocked_steps', 0)} blocked)"
+                )
+            for asset in list_assets(limit=50):
+                if sensitive_content(asset["name"]):
+                    continue
+                if asset["status"] == "offline":
+                    lines.append(f"- equipment offline: {asset['name']}")
+                elif asset.get("maintenance_due_at") and asset["maintenance_due_at"] <= now_iso and asset["status"] != "maintenance":
+                    lines.append(f"- maintenance due: {asset['name']} ({format_lagos(asset['maintenance_due_at'])})")
+            if lines:
+                parts.append("MISSION CONTROL REGISTER (live; act from these records, not impressions)\n" + "\n".join(lines[:10]))
+        except Exception:  # noqa: BLE001 - Mission Control context must never break a turn
+            pass
 
     parts.append("If Sir asks what you are, where you run or where his data goes, answer truthfully.")
     return "\n\n".join(parts)

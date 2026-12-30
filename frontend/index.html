@@ -29,6 +29,7 @@
       <nav class="nav" id="nav">
         <button class="nav-item active" data-view="chat"><span>Chat</span></button>
         <button class="nav-item" data-view="briefing"><span>Briefing</span></button>
+        <button class="nav-item" data-view="mission"><span>Mission Control</span><em id="badge-mission"></em></button>
         <button class="nav-item" data-view="memory"><span>Memory</span><em id="badge-memory"></em></button>
         <button class="nav-item" data-view="projects"><span>Projects</span></button>
         <button class="nav-item" data-view="reminders"><span>Reminders</span></button>
@@ -60,6 +61,9 @@
                 <option value="business">Business Builder</option>
                 <option value="bible">Bible Study</option>
                 <option value="research">Researcher</option>
+                <option value="operations">Operations</option>
+                <option value="security">Security &amp; Systems</option>
+                <option value="intelligence">Intelligence</option>
               </select>
             </label>
             <label class="toggle"><input type="checkbox" id="read-aloud"><span>Read replies aloud</span></label>
@@ -100,6 +104,121 @@
             <div id="priority-list" class="list" style="margin-top:12px"></div>
           </div>
           <div id="briefing-body"><div class="empty">Loading briefing…</div></div>
+        </div>
+      </section>
+
+      <!-- MISSION CONTROL -->
+      <section id="view-mission" class="view">
+        <header class="topbar"><div><h2>Mission Control</h2><p class="muted">Tasks, missions, automation, equipment and JARVIS's own health — the 15-department operating picture.</p></div>
+          <div class="topbar-actions"><button class="btn" id="mc-refresh">Refresh Mission Control</button></div></header>
+        <div class="panel-scroll">
+          <div id="mc-overview" class="briefing-grid"></div>
+          <div class="card"><h3>Focus now</h3><div id="mc-focus-list" class="list"><div class="empty">Loading…</div></div></div>
+
+          <div class="card">
+            <h3>Tasks &amp; deadlines</h3>
+            <form id="task-form" class="form-row">
+              <input id="task-title" placeholder="Task title" required>
+              <input id="task-details" placeholder="Details (optional)">
+              <input id="task-project" placeholder="Project name (optional)">
+              <input id="task-due" type="datetime-local" title="Due date/time (optional)">
+              <select id="task-priority"><option value="normal">Normal</option><option value="low">Low</option><option value="high">High</option><option value="urgent">Urgent</option></select>
+              <button class="btn primary" type="submit">Add task</button>
+            </form>
+            <div id="task-list" class="list" style="margin-top:12px"></div>
+          </div>
+
+          <div class="card">
+            <h3>Missions (delegated assignments)</h3>
+            <form id="mission-form" class="form-row">
+              <input id="mission-title" placeholder="Mission title" required>
+              <input id="mission-objective" placeholder="Objective">
+              <select id="mission-specialist">
+                <option value="general">JARVIS</option><option value="operations">Operations</option><option value="security">Security &amp; Systems</option>
+                <option value="intelligence">Intelligence</option><option value="research">Researcher</option><option value="tech">Tech Builder</option>
+                <option value="business">Business Builder</option><option value="author">Author &amp; Editor</option><option value="prime_time">Prime Time World</option><option value="bible">Bible Study</option>
+              </select>
+              <input id="mission-project" placeholder="Project name (optional)">
+              <button class="btn primary" type="submit">Create mission</button>
+            </form>
+            <div id="mission-list" class="list" style="margin-top:12px"></div>
+          </div>
+
+          <div class="card">
+            <h3>Automation workflows</h3>
+            <p class="muted">Ordered tool steps with an optional schedule. Creating, updating, deleting and running always show the full definition for approval first.</p>
+            <form id="workflow-form">
+              <div class="form-row"><input id="workflow-name" placeholder="Workflow name" required><input id="workflow-desc" placeholder="Description (optional)"></div>
+              <textarea id="workflow-def" rows="5" style="width:100%;margin-top:10px" placeholder='{"schedule":"daily 07:00","steps":[{"tool":"daily_briefing","arguments":{},"label":"Morning briefing"}]}' required></textarea>
+              <div class="form-row" style="margin-top:10px"><button class="btn primary" type="submit">Create workflow (approval)</button></div>
+            </form>
+            <div id="workflow-preview" class="card preview hidden" style="margin-top:12px"></div>
+            <div id="workflow-list" class="list" style="margin-top:12px"></div>
+            <div id="workflow-runs" class="list" style="margin-top:12px"></div>
+          </div>
+
+          <div class="card">
+            <h3>Equipment register</h3>
+            <form id="asset-form" class="form-row">
+              <input id="asset-name" placeholder="Name, e.g. Workshop robot arm" required>
+              <select id="asset-kind"><option value="other">Other</option><option value="computer">Computer</option><option value="robot">Robot</option><option value="vehicle">Vehicle</option><option value="equipment">Equipment</option><option value="appliance">Appliance</option><option value="sensor">Sensor</option><option value="tool">Tool</option></select>
+              <input id="asset-location" placeholder="Location">
+              <select id="asset-status"><option value="unknown">Unknown</option><option value="online">Online</option><option value="offline">Offline</option><option value="maintenance">Maintenance</option></select>
+              <input id="asset-due" placeholder="Maintenance due (Lagos time or ISO UTC)">
+              <button class="btn primary" type="submit">Register</button>
+            </form>
+            <div id="asset-list" class="list" style="margin-top:12px"></div>
+            <form id="asset-event-form" class="form-row" style="margin-top:12px">
+              <select id="asset-event-target"><option value="">Select equipment…</option></select>
+              <input id="asset-event-message" placeholder="Event / telemetry note, e.g. Battery 82%, fault cleared" required>
+              <select id="asset-event-status"><option value="">Keep status</option><option value="online">Online</option><option value="offline">Offline</option><option value="maintenance">Maintenance</option><option value="unknown">Unknown</option></select>
+              <button class="btn" type="submit">Record event</button>
+            </form>
+          </div>
+
+          <div class="card">
+            <h3>Contacts</h3>
+            <form id="contact-form" class="form-row">
+              <input id="contact-name" placeholder="Name" required><input id="contact-email" type="email" placeholder="Email">
+              <input id="contact-phone" placeholder="Phone"><input id="contact-org" placeholder="Organisation"><input id="contact-notes" placeholder="Notes">
+              <button class="btn primary" type="submit">Add contact</button>
+            </form>
+            <div id="contact-list" class="list" style="margin-top:12px"></div>
+          </div>
+
+          <div class="card">
+            <h3>Research intelligence</h3>
+            <form id="research-form" class="form-row"><input id="research-q" placeholder="Research question (short, no private text)" required><button class="btn primary" type="submit">Run research</button></form>
+            <div id="research-result" style="margin-top:12px"></div>
+            <div id="research-list" class="list" style="margin-top:12px"></div>
+          </div>
+
+          <div class="card">
+            <h3>Systems, security &amp; self-diagnostics</h3>
+            <div class="form-row"><button class="btn" id="mc-system-refresh">Refresh system intelligence</button></div>
+            <div id="mc-system-output" style="margin-top:12px"><div class="muted">Not loaded yet.</div></div>
+          </div>
+
+          <div class="card">
+            <h3>Physical environment (Home Assistant)</h3>
+            <div class="form-row"><button class="btn" id="home-refresh">Refresh home status &amp; entities</button></div>
+            <div id="home-output" style="margin-top:12px"><div class="muted">Not loaded yet.</div></div>
+            <form id="home-service-form" class="form-row" style="margin-top:12px">
+              <input id="home-domain" placeholder="Domain, e.g. light" required><input id="home-service" placeholder="Service, e.g. turn_on" required>
+              <input id="home-entity" placeholder="Entity, e.g. light.kitchen"><input id="home-data" placeholder='Data JSON, e.g. {"brightness": 200}'>
+              <button class="btn primary" type="submit">Call service (approval)</button>
+            </form>
+            <div id="home-preview" class="card preview hidden" style="margin-top:12px"></div>
+          </div>
+
+          <div class="card">
+            <h3>Browser automation</h3>
+            <div class="form-row"><button class="btn" id="browser-refresh">Check browser status</button></div>
+            <form id="browser-form" class="form-row" style="margin-top:12px"><input id="browser-url" placeholder="Public page URL, e.g. https://example.com" required><button class="btn primary" type="submit">Snapshot page</button></form>
+            <div id="browser-output" style="margin-top:12px"><div class="muted">Not loaded yet.</div></div>
+          </div>
+
+          <div class="card"><h3>Risks</h3><div id="mc-risks" class="list"><div class="empty">Loading…</div></div></div>
         </div>
       </section>
 

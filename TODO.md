@@ -33,7 +33,7 @@ configure calendar/email credentials, and the one-week daily-use trial (M3).
 - [x] Action log view
 
 ## M3: Prove it
-- [x] Automated suite: 64 tests (`python -m pytest -q`), incl. restore round-trip and the capability pack
+- [x] Automated suite: 84 tests (`python -m pytest -q`), incl. restore round-trip, the capability pack and Mission Control
 - [x] Back up the database and restore it (Settings → Backup & restore)
 - [ ] Use daily for one week and log failures *(Sir)*
 - [ ] Fix the top five failures from that week *(after the trial)*
@@ -61,4 +61,18 @@ configure calendar/email credentials, and the one-week daily-use trial (M3).
 - [x] MCP bridge: stdio servers from `JARVIS_MCP_SERVERS`/`data/mcp_servers.json`, on-demand discovery, approval for non-read-only tools
 - [x] Server-side openWakeWord check that fails plainly until its ONNX model files are installed
 - [ ] Install openWakeWord ONNX models on the target PC *(Sir's machine; endpoint reports status honestly until then)*
-- [ ] Deferred heavyweight options, only if needed: Docling, Crawl4AI, browser automation (Playwright/browser-use), mem0, sqlite-vec
+- [ ] Deferred heavyweight options, only if needed: Docling, Crawl4AI, mem0, sqlite-vec
+
+## Mission Control departments (built)
+- [x] Tasks, missions with auto-planned steps, executive plan, weekly review, risk register (Mission Control view)
+- [x] Research reports combining local index/memories/projects with web search + page reads, saved with citations
+- [x] Knowledge graph: explicit links plus derived relations (project/tasks/missions/equipment/research)
+- [x] Predictive analytics: CSV forecasts (linear/seasonal/SES), anomalies, correlations, growth scenarios
+- [x] Technical + security intelligence: system/network status, security audit, self-diagnostics, improvement backlog, codebase scan, SHA-256 file-integrity baselines
+- [x] Creative intelligence: meeting briefs, action items, text repurposing/outlines, engineering calculators, OpenSCAD generation
+- [x] Contacts and equipment registers (telemetry + maintenance due dates), briefing integration
+- [x] Workflows: validated tool sequences, on-demand runs, schedules; safe ones auto-run, gated ones queue one approval per slot
+- [x] Home Assistant integration (`JARVIS_HOMEASSISTANT_URL`/`JARVIS_HOMEASSISTANT_TOKEN`); service calls approval-gated
+- [x] Browser automation via Playwright (`browserops.py`), SSRF-guarded, plain failure until Chromium is installed
+- [ ] Install Playwright Chromium on the target PC: `python -m playwright install chromium` *(Sir's machine)*
+- [ ] Optionally configure Home Assistant token and register real equipment/contacts *(Sir's machine)*

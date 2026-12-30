@@ -18,27 +18,49 @@ from config import CONFIG
 from core_prompt import full_charter
 from db import (
     MEMORY_CATEGORIES,
+    add_asset,
+    add_contact,
     add_decision,
     add_log,
     add_memory,
+    add_mission_step,
     add_notification,
     add_project,
+    add_task,
     clear_session,
+    delete_asset,
+    delete_contact,
     delete_memory,
+    delete_mission,
     delete_reminder,
+    delete_task,
+    delete_workflow,
     due_reminders,
+    executive_overview,
     export_all,
     fire_due_reminder,
     get_approval,
+    get_mission,
     get_project,
+    get_research_report,
     get_messages,
+    get_task,
+    get_workflow,
     init_db,
+    knowledge_link_count,
+    list_assets,
+    list_contacts,
     list_decisions,
     list_log,
     list_memories,
+    list_missions,
     list_notifications,
     list_projects,
     list_reminders,
+    list_research_reports,
+    list_tasks,
+    list_workflow_runs,
+    list_workflows,
     add_draft,
     backup_db,
     delete_draft,
@@ -51,14 +73,21 @@ from db import (
     notification_exists,
     pending_approvals,
     prune_expired_memories,
+    record_asset_event,
     resolve_approval,
     restore_backup,
     set_draft_status,
     set_priority,
+    update_asset,
+    update_contact,
     update_draft,
     update_memory,
+    update_mission,
+    update_mission_step,
     update_project,
     update_reminder,
+    update_task,
+    update_workflow,
     wipe_all,
 )
 from orchestrator import run_turn
@@ -125,10 +154,18 @@ async def reminder_loop() -> None:
             fire_due_reminders()
             maybe_emit_daily_briefing()
             maybe_maintenance()
+            await asyncio.to_thread(_run_due_workflows)
         except Exception:  # noqa: BLE001 - keep the polling loop alive
             # The next pass will retry pending reminders; no result is invented.
             pass
         await asyncio.sleep(15)
+
+
+def _run_due_workflows() -> None:
+    """Automation scheduler: safe workflows run; gated ones queue one approval per slot."""
+    import workflows as workflows_module
+
+    workflows_module.run_due_workflows()
 
 
 @asynccontextmanager
@@ -219,6 +256,85 @@ class DescribeIn(BaseModel):
     prompt: str = Field(default="", max_length=1000)
 
 
+class TaskIn(BaseModel):
+    title: str = Field(min_length=1, max_length=500)
+    details: str = Field(default="", max_length=4000)
+    project_id: str = Field(default="", max_length=160)
+    due_at: str | None = None
+    priority: str = Field(default="normal", max_length=16)
+
+
+class MissionIn(BaseModel):
+    title: str = Field(min_length=1, max_length=500)
+    objective: str = Field(default="", max_length=4000)
+    specialist: str = Field(default="general", max_length=32)
+    project_id: str = Field(default="", max_length=160)
+
+
+class MissionStepIn(BaseModel):
+    title: str = Field(min_length=1, max_length=500)
+    specialist: str = Field(default="general", max_length=32)
+    detail: str = Field(default="", max_length=4000)
+    order_index: int | None = None
+
+
+class ContactIn(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    email: str = Field(default="", max_length=320)
+    phone: str = Field(default="", max_length=64)
+    organization: str = Field(default="", max_length=200)
+    notes: str = Field(default="", max_length=4000)
+
+
+class AssetIn(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    kind: str = Field(default="other", max_length=32)
+    location: str = Field(default="", max_length=500)
+    status: str = Field(default="unknown", max_length=32)
+    telemetry: dict[str, Any] = Field(default_factory=dict)
+    maintenance_due_at: str | None = None
+    notes: str = Field(default="", max_length=4000)
+
+
+class AssetEventIn(BaseModel):
+    event_type: str = Field(default="update", max_length=64)
+    message: str = Field(default="", max_length=2000)
+    data: dict[str, Any] = Field(default_factory=dict)
+    telemetry: dict[str, Any] | None = None
+    status: str | None = None
+
+
+class WorkflowIn(BaseModel):
+    name: str = Field(min_length=1, max_length=160)
+    description: str = Field(default="", max_length=2000)
+    definition: dict[str, Any]
+
+
+class ResearchIn(BaseModel):
+    question: str = Field(min_length=1, max_length=300)
+    max_sources: int = Field(default=5, ge=1, le=10)
+    fetch_pages: int = Field(default=3, ge=0, le=5)
+
+
+class KnowledgeLinkIn(BaseModel):
+    source_kind: str = Field(min_length=1, max_length=32)
+    source_ref: str = Field(min_length=1, max_length=500)
+    relation: str = Field(min_length=1, max_length=200)
+    target_kind: str = Field(min_length=1, max_length=32)
+    target_ref: str = Field(min_length=1, max_length=500)
+
+
+class HomeServiceIn(BaseModel):
+    domain: str = Field(min_length=1, max_length=64)
+    service: str = Field(min_length=1, max_length=64)
+    entity_id: str = Field(default="", max_length=200)
+    data: dict[str, Any] = Field(default_factory=dict)
+
+
+class UrlIn(BaseModel):
+    url: str = Field(min_length=1, max_length=2000)
+
+
 class DecisionIn(BaseModel):
     approve: bool
 
@@ -241,6 +357,14 @@ def create_app() -> FastAPI:
 
     def auth(request: Request) -> str:
         return verify_token(request)
+
+    def tool_data(result: dict[str, Any]) -> dict[str, Any]:
+        """Unwrap a tool result for API responses, preserving approval previews."""
+        if result.get("approval_required"):
+            raise HTTPException(409, json.dumps({"approval_required": True, "data": result.get("data")}))
+        if not result.get("ok"):
+            raise HTTPException(400, result.get("error") or "Tool failed.")
+        return result.get("data") or {}
 
     # ---- UI ----
 
@@ -285,6 +409,9 @@ def create_app() -> FastAPI:
             "mcp_servers": [server["name"] for server in CONFIG.mcp_servers],
             "embed_model": CONFIG.embed_model,
             "documents": document_index_stats(),
+            "home_assistant_configured": CONFIG.homeassistant_configured,
+            "browser": __import__("browserops").browser_status(),
+            "mission_control": executive_overview(),
         }
 
     @app.get("/api/health", include_in_schema=False)
@@ -358,6 +485,21 @@ def create_app() -> FastAPI:
             "detail": f"{len(mcp_names)} server(s) configured: {', '.join(mcp_names)}" if mcp_names else "No MCP servers configured (see mcp_servers.example.json)",
         }
         checks["embeddings"] = {"ok": True, "detail": f"Model {CONFIG.embed_model}; semantic recall falls back to FTS5 when unreachable"}
+        checks["system_monitoring"] = {"ok": _ilu.find_spec("psutil") is not None,
+                                       "detail": "psutil installed" if _ilu.find_spec("psutil") else "Stdlib fallback metrics only (install requirements-local.txt)"}
+        checks["home_assistant"] = {"ok": CONFIG.homeassistant_configured,
+                                    "detail": "Configured" if CONFIG.homeassistant_configured else "Set JARVIS_HOMEASSISTANT_URL and JARVIS_HOMEASSISTANT_TOKEN"}
+        browser = __import__("browserops").browser_status()
+        checks["browser_automation"] = {"ok": bool(browser["available"]), "detail": browser["detail"]}
+        try:
+            overview = executive_overview()
+            checks["mission_control"] = {
+                "ok": True,
+                "detail": (f"{overview['tasks']['open']} open task(s), {overview['missions']['active']} active mission(s), "
+                           f"{overview['assets']['total']} equipment asset(s), {overview['workflows']['enabled']} workflow(s) enabled"),
+            }
+        except Exception as exc:  # noqa: BLE001
+            checks["mission_control"] = {"ok": False, "detail": f"Mission Control registers unreadable ({exc.__class__.__name__})"}
         return {"ok": True, "time_lagos": format_lagos(), "checks": checks}
 
     @app.get("/api/bootstrap")
@@ -845,6 +987,422 @@ def create_app() -> FastAPI:
             "errors": errors,
             "mcp_installed": mcp_bridge.mcp_available(),
         }
+
+    # ---- Mission Control (departments 01-15) ----
+
+    @app.get("/api/mission-control", dependencies=[Depends(auth)])
+    def mission_control():
+        import knowledge as knowledge_module
+        import planning as planning_module
+        import workflows as workflows_module
+        from datetime import datetime, timezone
+
+        workflows = []
+        for workflow in list_workflows(limit=100):
+            item = dict(workflow)
+            schedule = str((workflow.get("definition") or {}).get("schedule") or "")
+            item["next_run_at"] = None
+            if schedule:
+                try:
+                    item["next_run_at"] = utc_iso(workflows_module.next_run(schedule, datetime.now(timezone.utc)))
+                except workflows_module.WorkflowError:
+                    item["next_run_at"] = None
+            workflows.append(item)
+        return {
+            "overview": executive_overview(),
+            "executive_plan": planning_module.executive_plan(),
+            "risks": planning_module.risk_register(),
+            "knowledge": knowledge_module.graph_overview(),
+            "tasks": list_tasks(limit=100),
+            "missions": list_missions(limit=100),
+            "workflows": workflows,
+            "recent_runs": list_workflow_runs(limit=20),
+            "assets": list_assets(limit=100),
+            "research_reports": list_research_reports(limit=20),
+        }
+
+    @app.get("/api/tasks", dependencies=[Depends(auth)])
+    def tasks_list(status_filter: str = "", q: str = ""):
+        try:
+            return {"tasks": list_tasks(status_filter, "", q), "stats": __import__("db").task_stats()}
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    @app.post("/api/tasks", dependencies=[Depends(auth)])
+    def task_create(body: TaskIn):
+        _check_sensitive_fields(body.model_dump(exclude_none=True))
+        try:
+            return {"task": add_task(body.title.strip(), body.details.strip(), body.project_id.strip(), body.due_at, body.priority)}
+        except (ValueError, sqlite3.IntegrityError) as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    @app.patch("/api/tasks/{task_id}", dependencies=[Depends(auth)])
+    def task_patch(task_id: str, body: dict[str, Any]):
+        allowed = {"title", "details", "project_id", "due_at", "status", "priority"}
+        unknown = set(body) - allowed
+        if unknown:
+            raise HTTPException(400, f"Unknown task field(s): {', '.join(sorted(unknown))}")
+        _check_sensitive_fields(body)
+        try:
+            row = update_task(task_id, body)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        if not row:
+            raise HTTPException(404, "Task not found.")
+        return {"task": row}
+
+    @app.delete("/api/tasks/{task_id}", dependencies=[Depends(auth)])
+    def task_remove(task_id: str):
+        if not delete_task(task_id):
+            raise HTTPException(404, "Task not found.")
+        return {"ok": True}
+
+    @app.get("/api/missions", dependencies=[Depends(auth)])
+    def missions_list(status_filter: str = "", q: str = ""):
+        try:
+            return {"missions": list_missions(status_filter, q)}
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    @app.post("/api/missions", dependencies=[Depends(auth)])
+    def mission_create(body: MissionIn):
+        import planning as planning_module
+
+        _check_sensitive_fields(body.model_dump())
+        try:
+            return {"mission": planning_module.create_mission(body.title.strip(), body.objective.strip(), body.specialist.strip(), body.project_id.strip())}
+        except (ValueError, planning_module.PlanningError) as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    @app.get("/api/missions/{mission_id}", dependencies=[Depends(auth)])
+    def mission_detail(mission_id: str):
+        mission = get_mission(mission_id)
+        if not mission:
+            raise HTTPException(404, "Mission not found.")
+        return {"mission": mission}
+
+    @app.patch("/api/missions/{mission_id}", dependencies=[Depends(auth)])
+    def mission_patch(mission_id: str, body: dict[str, Any]):
+        allowed = {"title", "objective", "status", "specialist", "project_id"}
+        unknown = set(body) - allowed
+        if unknown:
+            raise HTTPException(400, f"Unknown mission field(s): {', '.join(sorted(unknown))}")
+        _check_sensitive_fields(body)
+        try:
+            row = update_mission(mission_id, body)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        if not row:
+            raise HTTPException(404, "Mission not found.")
+        return {"mission": row}
+
+    @app.delete("/api/missions/{mission_id}", dependencies=[Depends(auth)])
+    def mission_remove(mission_id: str):
+        if not delete_mission(mission_id):
+            raise HTTPException(404, "Mission not found.")
+        return {"ok": True}
+
+    @app.post("/api/missions/{mission_id}/steps", dependencies=[Depends(auth)])
+    def mission_step_create(mission_id: str, body: MissionStepIn):
+        _check_sensitive_fields(body.model_dump())
+        try:
+            mission = add_mission_step(mission_id, body.title.strip(), body.specialist.strip(), body.detail.strip(), body.order_index)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        return {"mission": mission}
+
+    @app.patch("/api/missions/{mission_id}/steps/{step_id}", dependencies=[Depends(auth)])
+    def mission_step_patch(mission_id: str, step_id: str, body: dict[str, Any]):
+        allowed = {"title", "specialist", "status", "detail", "order_index"}
+        unknown = set(body) - allowed
+        if unknown:
+            raise HTTPException(400, f"Unknown mission step field(s): {', '.join(sorted(unknown))}")
+        _check_sensitive_fields(body)
+        try:
+            mission = update_mission_step(step_id, body)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        if not mission or mission["id"] != mission_id:
+            raise HTTPException(404, "Mission step not found.")
+        return {"mission": mission}
+
+    @app.get("/api/workflows", dependencies=[Depends(auth)])
+    def workflows_list():
+        return {"workflows": list_workflows(limit=200), "recent_runs": list_workflow_runs(limit=30)}
+
+    @app.post("/api/workflows", dependencies=[Depends(auth)])
+    def workflow_create(body: WorkflowIn):
+        _check_sensitive_fields({"name": body.name, "description": body.description})
+        result = execute_tool("create_workflow", {"name": body.name.strip(), "description": body.description.strip(), "definition": body.definition})
+        if result.get("approval_required"):
+            return {"approval_required": True, "approval_id": result["data"]["approval_id"], "preview": result["data"]["preview"]}
+        if not result.get("ok"):
+            raise HTTPException(400, result.get("error") or "Workflow could not be created.")
+        return result["data"]
+
+    @app.patch("/api/workflows/{workflow_ref}", dependencies=[Depends(auth)])
+    def workflow_patch(workflow_ref: str, body: dict[str, Any]):
+        allowed = {"name", "description", "enabled", "definition"}
+        unknown = set(body) - allowed
+        if unknown:
+            raise HTTPException(400, f"Unknown workflow field(s): {', '.join(sorted(unknown))}")
+        args = {"workflow": workflow_ref, **body}
+        result = execute_tool("update_workflow", args)
+        if result.get("approval_required"):
+            return {"approval_required": True, "approval_id": result["data"]["approval_id"], "preview": result["data"]["preview"]}
+        if not result.get("ok"):
+            raise HTTPException(400, result.get("error") or "Workflow could not be updated.")
+        return result["data"]
+
+    @app.delete("/api/workflows/{workflow_ref}", dependencies=[Depends(auth)])
+    def workflow_remove(workflow_ref: str):
+        result = execute_tool("delete_workflow", {"workflow": workflow_ref})
+        if result.get("approval_required"):
+            return {"approval_required": True, "approval_id": result["data"]["approval_id"], "preview": result["data"]["preview"]}
+        if not result.get("ok"):
+            raise HTTPException(400, result.get("error") or "Workflow could not be deleted.")
+        return {"ok": True}
+
+    @app.post("/api/workflows/{workflow_ref}/run", dependencies=[Depends(auth)])
+    def workflow_run(workflow_ref: str):
+        result = execute_tool("run_workflow", {"workflow": workflow_ref, "trigger": "manual"})
+        if result.get("approval_required"):
+            return {"approval_required": True, "approval_id": result["data"]["approval_id"], "preview": result["data"]["preview"]}
+        if not result.get("ok"):
+            raise HTTPException(400, result.get("error") or "Workflow failed.")
+        return result["data"]
+
+    @app.get("/api/contacts", dependencies=[Depends(auth)])
+    def contacts_list(q: str = ""):
+        return {"contacts": list_contacts(q, limit=200)}
+
+    @app.post("/api/contacts", dependencies=[Depends(auth)])
+    def contact_create(body: ContactIn):
+        _check_sensitive_fields(body.model_dump(exclude={"phone"}))
+        try:
+            return {"contact": add_contact(body.name.strip(), body.email.strip(), body.phone.strip(), body.organization.strip(), body.notes.strip())}
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    @app.patch("/api/contacts/{contact_id}", dependencies=[Depends(auth)])
+    def contact_patch(contact_id: str, body: dict[str, Any]):
+        allowed = {"name", "email", "phone", "organization", "notes"}
+        unknown = set(body) - allowed
+        if unknown:
+            raise HTTPException(400, f"Unknown contact field(s): {', '.join(sorted(unknown))}")
+        _check_sensitive_fields({k: v for k, v in body.items() if k != "phone"})
+        try:
+            row = update_contact(contact_id, body)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        if not row:
+            raise HTTPException(404, "Contact not found.")
+        return {"contact": row}
+
+    @app.delete("/api/contacts/{contact_id}", dependencies=[Depends(auth)])
+    def contact_remove(contact_id: str):
+        if not delete_contact(contact_id):
+            raise HTTPException(404, "Contact not found.")
+        return {"ok": True}
+
+    @app.get("/api/assets", dependencies=[Depends(auth)])
+    def assets_list(kind: str = "", status_filter: str = "", q: str = ""):
+        try:
+            return {"assets": list_assets(kind, status_filter, q)}
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    @app.post("/api/assets", dependencies=[Depends(auth)])
+    def asset_create(body: AssetIn):
+        _check_sensitive_fields({"name": body.name, "location": body.location, "notes": body.notes})
+        try:
+            return {"asset": add_asset(body.name.strip(), body.kind.strip(), body.location.strip(), body.status.strip(),
+                                       body.telemetry, body.maintenance_due_at, body.notes.strip())}
+        except (ValueError, sqlite3.IntegrityError) as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    @app.patch("/api/assets/{asset_id}", dependencies=[Depends(auth)])
+    def asset_patch(asset_id: str, body: dict[str, Any]):
+        allowed = {"name", "kind", "location", "status", "maintenance_due_at", "notes"}
+        unknown = set(body) - allowed
+        if unknown:
+            raise HTTPException(400, f"Unknown asset field(s): {', '.join(sorted(unknown))}")
+        _check_sensitive_fields(body)
+        try:
+            row = update_asset(asset_id, body)
+        except (ValueError, sqlite3.IntegrityError) as exc:
+            raise HTTPException(400, str(exc)) from exc
+        if not row:
+            raise HTTPException(404, "Asset not found.")
+        return {"asset": row}
+
+    @app.delete("/api/assets/{asset_id}", dependencies=[Depends(auth)])
+    def asset_remove(asset_id: str):
+        if not delete_asset(asset_id):
+            raise HTTPException(404, "Asset not found.")
+        return {"ok": True}
+
+    @app.get("/api/assets/{asset_id}/events", dependencies=[Depends(auth)])
+    def asset_events(asset_id: str, limit: int = 50):
+        import db as dbmod
+
+        return {"events": dbmod.list_asset_events(asset_id, limit)}
+
+    @app.post("/api/assets/{asset_id}/events", dependencies=[Depends(auth)])
+    def asset_event_create(asset_id: str, body: AssetEventIn):
+        _check_sensitive_fields({"event_type": body.event_type, "message": body.message})
+        try:
+            row = record_asset_event(asset_id, body.event_type.strip(), body.message.strip(), body.data, body.status, body.telemetry)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        if not row:
+            raise HTTPException(404, "Asset not found.")
+        return {"asset": row}
+
+    @app.post("/api/research", dependencies=[Depends(auth)])
+    def research_create(body: ResearchIn):
+        result = execute_tool("research_report", {
+            "question": body.question.strip(), "max_sources": body.max_sources,
+            "fetch_pages": body.fetch_pages, "include_local": True, "save": True,
+        })
+        if not result.get("ok"):
+            raise HTTPException(400, result.get("error") or "Research failed.")
+        return {"report_content": result.get("data") or {}, "warnings": result.get("warnings") or []}
+
+    @app.get("/api/research", dependencies=[Depends(auth)])
+    def research_list(limit: int = 50):
+        return {"reports": list_research_reports(limit)}
+
+    @app.get("/api/research/{report_id}", dependencies=[Depends(auth)])
+    def research_detail(report_id: str):
+        report = get_research_report(report_id)
+        if not report:
+            raise HTTPException(404, "Research report not found.")
+        return {"report": report}
+
+    @app.get("/api/knowledge/links", dependencies=[Depends(auth)])
+    def knowledge_links(kind: str = "", record_id: str = ""):
+        import db as dbmod
+
+        return {"links": dbmod.list_knowledge_links(kind, record_id)}
+
+    @app.post("/api/knowledge/links", dependencies=[Depends(auth)])
+    def knowledge_link_create(body: KnowledgeLinkIn):
+        result = execute_tool("link_records", body.model_dump())
+        if result.get("approval_required"):
+            return {"approval_required": True, "approval_id": result["data"]["approval_id"], "preview": result["data"]["preview"]}
+        if not result.get("ok"):
+            raise HTTPException(400, result.get("error") or "Link could not be created.")
+        return result["data"]
+
+    @app.delete("/api/knowledge/links/{link_id}", dependencies=[Depends(auth)])
+    def knowledge_link_remove(link_id: str):
+        import db as dbmod
+
+        if not dbmod.delete_knowledge_link(link_id):
+            raise HTTPException(404, "Knowledge link not found.")
+        return {"ok": True}
+
+    @app.get("/api/system/status", dependencies=[Depends(auth)])
+    def system_status_endpoint(top: int = 10):
+        import sysmon
+
+        return {"system": sysmon.system_status(top)}
+
+    @app.get("/api/system/network", dependencies=[Depends(auth)])
+    def system_network_endpoint(limit: int = 50):
+        import sysmon
+
+        try:
+            return {"network": sysmon.network_status(limit)}
+        except sysmon.SysmonError as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    @app.get("/api/security/audit", dependencies=[Depends(auth)])
+    def security_audit_endpoint():
+        import sysmon
+
+        return {"audit": sysmon.security_audit()}
+
+    @app.get("/api/system/diagnostics", dependencies=[Depends(auth)])
+    def system_diagnostics_endpoint():
+        import sysmon
+
+        return {"diagnostics": sysmon.self_diagnostics()}
+
+    @app.post("/api/system/integrity/scan", dependencies=[Depends(auth)])
+    def integrity_scan_endpoint(body: FilePathIn | None = None):
+        result = execute_tool("file_integrity_scan", {"path": (body.path if body else "")})
+        if not result.get("ok"):
+            raise HTTPException(400, result.get("error") or "Integrity scan failed.")
+        return result["data"]
+
+    @app.post("/api/system/integrity/baseline", dependencies=[Depends(auth)])
+    def integrity_baseline_endpoint(body: FilePathIn | None = None):
+        result = execute_tool("capture_file_baseline", {"path": (body.path if body else "")})
+        if result.get("approval_required"):
+            return {"approval_required": True, "approval_id": result["data"]["approval_id"], "preview": result["data"]["preview"]}
+        if not result.get("ok"):
+            raise HTTPException(400, result.get("error") or "Baseline could not be captured.")
+        return result["data"]
+
+    @app.post("/api/system/scan-codebase", dependencies=[Depends(auth)])
+    def codebase_scan_endpoint(body: FilePathIn | None = None):
+        result = execute_tool("scan_codebase", {"path": (body.path if body else "")})
+        if not result.get("ok"):
+            raise HTTPException(400, result.get("error") or "Codebase scan failed.")
+        return result["data"]
+
+    @app.get("/api/home/status", dependencies=[Depends(auth)])
+    def home_status_endpoint():
+        return tool_data(execute_tool("home_status", {}))
+
+    @app.get("/api/home/entities", dependencies=[Depends(auth)])
+    def home_entities_endpoint(domain: str = "", q: str = "", limit: int = 100):
+        return tool_data(execute_tool("list_home_entities", {"domain": domain, "query": q, "limit": limit}))
+
+    @app.get("/api/home/services", dependencies=[Depends(auth)])
+    def home_services_endpoint(domain: str = ""):
+        return tool_data(execute_tool("home_services", {"domain": domain}))
+
+    @app.post("/api/home/service", dependencies=[Depends(auth)])
+    def home_service_endpoint(body: HomeServiceIn):
+        result = execute_tool("call_home_service", body.model_dump())
+        if result.get("approval_required"):
+            return {"approval_required": True, "approval_id": result["data"]["approval_id"], "preview": result["data"]["preview"]}
+        if not result.get("ok"):
+            raise HTTPException(400, result.get("error") or "Home Assistant service call failed.")
+        return result["data"]
+
+    @app.get("/api/browser/status", dependencies=[Depends(auth)])
+    def browser_status_endpoint():
+        return tool_data(execute_tool("browser_status", {}))
+
+    @app.post("/api/browser/snapshot", dependencies=[Depends(auth)])
+    def browser_snapshot_endpoint(body: UrlIn):
+        return tool_data(execute_tool("browser_snapshot", {"url": body.url.strip()}))
+
+    @app.post("/api/browser/interact", dependencies=[Depends(auth)])
+    def browser_interact_endpoint(body: dict[str, Any]):
+        result = execute_tool("browser_interact", body)
+        if result.get("approval_required"):
+            return {"approval_required": True, "approval_id": result["data"]["approval_id"], "preview": result["data"]["preview"]}
+        if not result.get("ok"):
+            raise HTTPException(400, result.get("error") or "Browser interaction failed.")
+        return result["data"]
+
+    @app.post("/api/browser/screenshot", dependencies=[Depends(auth)])
+    def browser_screenshot_endpoint(body: dict[str, Any]):
+        result = execute_tool("browser_screenshot", body)
+        if result.get("approval_required"):
+            return {"approval_required": True, "approval_id": result["data"]["approval_id"], "preview": result["data"]["preview"]}
+        if not result.get("ok"):
+            raise HTTPException(400, result.get("error") or "Browser screenshot failed.")
+        return result["data"]
+
+    @app.post("/api/analytics/forecast", dependencies=[Depends(auth)])
+    def analytics_forecast_endpoint(body: dict[str, Any]):
+        return tool_data(execute_tool("forecast_csv", body))
 
     @app.post("/api/voice/wakeword", dependencies=[Depends(auth)])
     async def voice_wakeword(audio: UploadFile = File(...)):

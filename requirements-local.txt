@@ -6,3 +6,9 @@ pytest==9.2.0
 mcp==2.4.1
 trafilatura==2.4.0
 openwakeword==0.6.0
+# Mission Control extras: process/disk system monitoring (BSD-3) and the
+# Playwright python package for browser automation. The browser binaries are
+# a separate download: run `python -m playwright install chromium` locally;
+# until then browser tools report plainly that no browser is installed.
+psutil==7.2.2
+playwright==1.66.1

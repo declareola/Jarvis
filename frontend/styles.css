@@ -117,6 +117,8 @@ textarea { flex: 1; resize: none; max-height: 180px; min-height: 44px; line-heig
 .voice-btn.active { background: rgba(252,129,129,.16); border-color: rgba(252,129,129,.5); color: var(--red); }
 .voice-btn.on { background: var(--accent-dim); border-color: var(--accent); color: var(--accent); }
 .voice-status { color: var(--accent); }
+.progress { height: 8px; background: var(--panel-2); border-radius: 99px; overflow: hidden; }
+.progress > div { height: 100%; background: var(--accent); }
 .briefing-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; }
 .briefing-grid h4 { margin: 0 0 8px; font-size: 13px; letter-spacing: .04em; }
 .briefing-grid ul { margin: 0; padding-left: 18px; font-size: 13px; line-height: 1.55; }

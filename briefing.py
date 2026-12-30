@@ -91,6 +91,57 @@ def build_briefing(now: datetime | None = None, calendar_days: int = 7) -> dict[
         (stale if age > STALE_DAYS else active).append(entry)
     stale.sort(key=lambda item: -item["days_since_update"])
 
+    # Mission Control registers: tasks, missions, equipment and automation.
+    all_tasks = db.list_tasks(limit=200)
+    open_tasks = [t for t in all_tasks if t["status"] in {"open", "in_progress"}]
+    overdue_tasks: list[dict[str, Any]] = []
+    tasks_due_today: list[dict[str, Any]] = []
+    upcoming_tasks: list[dict[str, Any]] = []
+    for task in open_tasks:
+        if not task.get("due_at"):
+            continue
+        due = parse_utc(task["due_at"])
+        item = {**task, "due_lagos": format_lagos(task["due_at"])}
+        if due < moment:
+            overdue_tasks.append(item)
+        elif day_start <= due < day_end:
+            tasks_due_today.append(item)
+        elif due > moment:
+            upcoming_tasks.append(item)
+    upcoming_tasks.sort(key=lambda t: t["due_at"])
+
+    missions = db.list_missions(limit=100)
+    active_missions: list[dict[str, Any]] = []
+    blocked_missions: list[dict[str, Any]] = []
+    for mission in missions:
+        if mission["status"] != "active":
+            continue
+        detail = db.get_mission(mission["id"]) or mission
+        next_step = next((s for s in detail.get("steps", []) if s["status"] in {"pending", "in_progress"}), None)
+        item = {"id": mission["id"], "title": mission["title"], "specialist": mission["specialist"],
+                "progress": detail.get("progress"), "next_step": next_step}
+        active_missions.append(item)
+        if (detail.get("progress") or {}).get("blocked_steps"):
+            blocked_missions.append(item)
+    if overdue_tasks:
+        notes.append(f"{len(overdue_tasks)} task(s) are overdue. See Mission Control.")
+    if blocked_missions:
+        notes.append(f"{len(blocked_missions)} active mission(s) have blocked steps.")
+
+    assets = db.list_assets(limit=200)
+    maintenance_due = [
+        {**a, "maintenance_due_lagos": format_lagos(a["maintenance_due_at"])}
+        for a in assets if a.get("maintenance_due_at") and parse_utc(a["maintenance_due_at"]) <= moment and a["status"] != "maintenance"
+    ]
+    offline_assets = [a for a in assets if a["status"] == "offline"]
+    if maintenance_due:
+        notes.append(f"Maintenance is due on {len(maintenance_due)} equipment item(s): {', '.join(a['name'] for a in maintenance_due[:3])}.")
+
+    recent_runs = db.list_workflow_runs(limit=20)
+    failed_runs = [r for r in recent_runs if r["status"] == "failed"]
+    if failed_runs:
+        notes.append(f"{len(failed_runs)} recent workflow run(s) failed. See Mission Control.")
+
     calendar: dict[str, Any] = {"configured": CONFIG.calendar_configured, "source": CONFIG.calendar_source, "today": [], "upcoming": [], "error": None}
     if CONFIG.calendar_configured:
         try:
@@ -125,7 +176,7 @@ def build_briefing(now: datetime | None = None, calendar_days: int = 7) -> dict[
     else:
         notes.append("Email is not configured. Set GOOGLE_ACCESS_TOKEN for Gmail, or the JARVIS_IMAP_* settings.")
 
-    recommended = _recommend(priorities, projects, due_now, stale)
+    recommended = _recommend(priorities, projects, due_now, stale, overdue_tasks, blocked_missions)
     if recommended:
         notes.append(f"Suggested next step (from the register; verify before relying): {recommended}")
 
@@ -140,6 +191,26 @@ def build_briefing(now: datetime | None = None, calendar_days: int = 7) -> dict[
         "stale_projects": stale,
         "active_projects": active[:10],
         "project_count": len(projects),
+        "tasks": {
+            "stats": db.task_stats(),
+            "overdue": overdue_tasks[:10],
+            "due_today": tasks_due_today[:10],
+            "upcoming": upcoming_tasks[:5],
+        },
+        "missions": {
+            "active": active_missions[:10],
+            "blocked": blocked_missions[:10],
+            "blocked_step_count": sum(int((m.get("progress") or {}).get("blocked_steps") or 0) for m in active_missions),
+        },
+        "equipment": {
+            "total": len(assets),
+            "offline": offline_assets[:10],
+            "maintenance_due": maintenance_due[:10],
+        },
+        "automation": {
+            "enabled_workflows": sum(1 for w in db.list_workflows(limit=200) if w.get("enabled")),
+            "recent_failed_runs": len(failed_runs),
+        },
         "calendar": calendar,
         "email": email_section,
         "recommended_next": recommended,
@@ -152,9 +223,16 @@ def _recommend(
     projects: list[dict[str, Any]],
     due_now: list[dict[str, Any]],
     stale: list[dict[str, Any]],
+    overdue_tasks: list[dict[str, Any]] | None = None,
+    blocked_missions: list[dict[str, Any]] | None = None,
 ) -> str:
     if due_now:
         return f"Handle the due reminder: {due_now[0]['text']}."
+    if overdue_tasks:
+        return f"Clear the overdue task: {overdue_tasks[0]['title']}."
+    if blocked_missions:
+        blocked = blocked_missions[0]
+        return f"Unblock mission '{blocked['title']}': {((blocked.get('progress') or {}).get('blocked_steps') or 0)} step(s) blocked."
     if priorities:
         top = priorities[0]
         project_name = top.get("project_name") or ""

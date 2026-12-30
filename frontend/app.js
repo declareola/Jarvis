@@ -88,6 +88,9 @@
       'Email send': integ.email_send ? `Configured (${status.email_provider || ''})` : 'Not configured',
       'Voice': `Browser speech on · Server transcription ${voice.server_transcription ? 'installed' : 'not installed'} · Piper ${voice.server_speech ? 'configured' : 'not configured'} · Wake word ${voice.wakeword && voice.wakeword.available ? 'ready' : 'browser only'}`,
       'MCP servers': (status.mcp_servers || []).length ? status.mcp_servers.join(', ') : 'None configured',
+      'Home Assistant': status.home_assistant_configured ? 'Configured' : 'Not configured',
+      'Browser automation': status.browser ? (status.browser.available ? 'Ready' : status.browser.detail) : 'Unknown',
+      'Mission Control': status.mission_control ? `${status.mission_control.tasks?.open || 0} open task(s), ${status.mission_control.missions?.active || 0} active mission(s), ${status.mission_control.assets?.total || 0} equipment asset(s)` : 'Unknown',
       'Document index': status.documents ? `${status.documents.files} file(s), ${status.documents.chunks} chunk(s)` : 'Unknown',
       'Embedding model': status.embed_model || '—',
       'Daily briefing time': status.briefing_time || '07:00',
@@ -116,6 +119,7 @@
     if (btn.dataset.view === 'files') refreshFiles();
     if (btn.dataset.view === 'projects') refreshDecisions();
     if (btn.dataset.view === 'settings') { refreshBackups(); refreshMcp(); }
+    if (btn.dataset.view === 'mission') refreshMissionControl();
   });
 
   // ---- Chat ----
@@ -671,6 +675,14 @@
           <div class="card"><h4>Stale projects (check before relying)</h4>
             ${briefingList(b.stale_projects, p => `<li><strong>${esc(p.name)}</strong> — ${esc(p.status)}, ${p.days_since_update}d since update; next: ${esc(p.next_action || 'none')}</li>`)}
             <div class="item-meta">Fresh projects: ${esc((b.active_projects || []).map(p => p.name).join(', ') || 'none')} (${esc(b.project_count || 0)} total)</div></div>
+          <div class="card"><h4>Tasks</h4>
+            ${briefingList([...(b.tasks?.overdue || []), ...(b.tasks?.due_today || [])], t => `<li>${esc(t.title)} — due ${esc(t.due_lagos || t.due_at)}</li>`)}</div>
+          <div class="card"><h4>Missions</h4>
+            ${briefingList(b.missions?.active, m => `<li><strong>${esc(m.title)}</strong> — ${esc(m.progress?.done_steps ?? 0)}/${esc(m.progress?.total_steps ?? 0)} steps${m.next_step ? '; next: ' + esc(m.next_step.title) : ''}</li>`)}
+            ${b.missions?.blocked_step_count ? `<div class="briefing-note">${esc(b.missions.blocked_step_count)} blocked step(s) need Sir's attention.</div>` : ''}</div>
+          <div class="card"><h4>Equipment &amp; automation</h4>
+            ${briefingList(b.equipment?.maintenance_due, a => `<li>Maintenance due: ${esc(a.name)}</li>`)}
+            <div class="item-meta">${esc(b.equipment?.total ?? 0)} asset(s) · ${esc(b.equipment?.offline?.length ?? 0)} offline · ${esc(b.automation?.enabled_workflows ?? 0)} workflow(s) enabled${b.automation?.recent_failed_runs ? ' · ' + esc(b.automation.recent_failed_runs) + ' recent failed run(s)' : ''}</div></div>
           <div class="card"><h4>Calendar today</h4>
             ${cal.configured ? (cal.error ? `<div class="error">${esc(cal.error)}</div>` : briefingList(cal.today, ev => `<li>${esc(ev.title)} — ${esc(ev.start_lagos)}</li>`) + `<div class="item-meta">Next up: ${esc((cal.upcoming || []).slice(0,3).map(e => e.title).join('; ') || 'none')}</div>`) : '<div class="muted">Not configured. Set JARVIS_CALENDAR_ICS_URL, JARVIS_CALENDAR_ICS_FILE, or GOOGLE_ACCESS_TOKEN.</div>'}</div>
           <div class="card"><h4>Recent email</h4>
@@ -856,6 +868,396 @@
         box.classList.remove('hidden');
       } catch (err) { toast(err.message); }
     }
+  });
+
+  // ---- Mission Control ----
+  function localIso(id) {
+    const v = $(id)?.value;
+    if (!v) return null;
+    const d = new Date(v);
+    return isNaN(d) ? null : d.toISOString();
+  }
+  function mcCard(title, value, sub) {
+    return `<div class="card"><h4>${esc(title)}</h4><div style="font-size:24px;font-weight:650">${esc(value)}</div><div class="item-meta">${esc(sub || '')}</div></div>`;
+  }
+  function showApprovalPreview(box, d, after) {
+    if (!d || !d.approval_required) return false;
+    const p = d.preview || {};
+    box.innerHTML = `<div><strong>${esc(p.action || 'Approval required')}: ${esc(p.target || '')}</strong></div><pre>${esc(p.content || '')}</pre>
+      <div class="muted">${esc(p.note || '')}</div>
+      <div class="form-row" style="margin-top:10px"><button class="btn danger small" data-approve="0">Cancel</button><button class="btn primary small" data-approve="1">Approve</button></div>`;
+    box.classList.remove('hidden');
+    const decide = async (approve) => {
+      try {
+        const result = await api(`/api/approvals/${d.approval_id}/decision`, { method: 'POST', body: { approve } });
+        box.classList.add('hidden');
+        toast(result.cancelled ? 'Cancelled. Nothing was changed.' : (result.result?.ok ? 'Approved and completed, Sir.' : 'Action failed: ' + (result.result?.error || 'unknown error')));
+        await refreshApprovals();
+        if (after) await after();
+      } catch (err) { toast(err.message); }
+    };
+    box.querySelector('[data-approve="0"]').onclick = () => decide(false);
+    box.querySelector('[data-approve="1"]').onclick = () => decide(true);
+    box.querySelector('[data-approve="0"]').focus();
+    return true;
+  }
+  function renderMissionSteps(missionId, steps) {
+    const box = document.querySelector(`[data-mission-steps="${CSS.escape(missionId)}"]`);
+    if (!box) return;
+    const statuses = ['pending', 'in_progress', 'done', 'blocked', 'skipped'];
+    box.innerHTML = (steps || []).map(s => `
+      <div class="form-row" style="margin:6px 0">
+        <span style="flex:1">${esc(s.title)} <span class="tag">${esc(s.specialist || 'general')}</span></span>
+        <select data-step-status="${esc(s.id)}" data-mission="${esc(missionId)}">${statuses.map(st => `<option value="${st}" ${st === s.status ? 'selected' : ''}>${st.replace('_', ' ')}</option>`).join('')}</select>
+      </div>`).join('')
+      + `<form class="form-row mc-step-form" data-mission="${esc(missionId)}" style="margin-top:8px">
+           <input class="mc-step-title" placeholder="New step title" required>
+           <select class="mc-step-specialist"><option value="general">JARVIS</option><option value="operations">Operations</option><option value="security">Security</option><option value="intelligence">Intelligence</option><option value="research">Researcher</option><option value="tech">Tech Builder</option><option value="business">Business</option><option value="author">Author</option></select>
+           <button class="btn small" type="submit">Add step</button>
+         </form>`;
+  }
+  async function refreshMissionControl() {
+    try {
+      const [d, contacts] = await Promise.all([api('/api/mission-control'), api('/api/contacts')]);
+      const o = d.overview || {};
+      $('#mc-overview').innerHTML = [
+        mcCard('Open tasks', o.tasks?.open ?? 0, `${o.tasks?.overdue ?? 0} overdue · ${o.tasks?.due_next_7_days ?? 0} due in 7 days`),
+        mcCard('Active missions', o.missions?.active ?? 0, `${o.missions?.blocked_steps ?? 0} blocked step(s)`),
+        mcCard('Equipment', o.assets?.total ?? 0, `${o.assets?.online ?? 0} online · ${o.assets?.offline ?? 0} offline · ${(o.assets?.maintenance_due || []).length} maintenance due`),
+        mcCard('Workflows enabled', o.workflows?.enabled ?? 0, `${o.workflows?.recent_failed_runs ?? 0} of last 20 runs failed`),
+        mcCard('Research reports', o.research_reports ?? 0, `${o.knowledge_links ?? 0} knowledge links`),
+        mcCard('Integrity baselines', o.file_snapshots ?? 0, 'files under watch'),
+      ].join('');
+      const badge = $('#badge-mission');
+      if (badge) badge.textContent = (o.tasks?.overdue || o.missions?.blocked_steps) ? `${(o.tasks?.overdue || 0) + (o.missions?.blocked_steps || 0)}` : '';
+      const focus = d.executive_plan?.focus_now || [];
+      $('#mc-focus-list').innerHTML = focus.length ? focus.map(f => `
+        <div class="item"><div class="item-main"><div class="item-title"><span class="tag ${f.urgency === 'high' ? 'warn' : ''}">${esc(f.kind)}</span>${esc(f.title)}</div>
+        <div class="item-meta">${esc(f.detail)}</div></div></div>`).join('') : '<div class="empty">Nothing pressing in the registers right now, Sir.</div>';
+
+      const tasks = d.tasks || [];
+      $('#task-list').innerHTML = tasks.length ? tasks.map(t => `
+        <div class="item"><div class="item-main">
+          <div class="item-title"><span class="tag">${esc(t.status.replace('_', ' '))}</span><span class="tag">${esc(t.priority)}</span>${esc(t.title)}${t.project_name ? ` <span class="tag">${esc(t.project_name)}</span>` : ''}</div>
+          <div class="item-meta">${esc(t.details || '')}${t.due_at ? ' · Due ' + esc(t.due_at) : ''}</div></div>
+          <div class="item-actions">${t.status !== 'done' ? `<button class="btn small" data-task-complete="${esc(t.id)}">Complete</button>` : ''}<button class="btn small danger" data-task-delete="${esc(t.id)}">Delete</button></div></div>`).join('')
+        : '<div class="empty">No tasks yet. Add the first deadline above.</div>';
+
+      const missions = d.missions || [];
+      $('#mission-list').innerHTML = missions.length ? missions.map(m => {
+        const p = m.progress || {};
+        return `<div class="item"><div class="item-main">
+          <div class="item-title"><span class="tag">${esc(m.status)}</span>${esc(m.title)}</div>
+          <div class="item-meta">${esc(m.objective || '')} · ${esc(m.specialist || 'general')}${m.project_name ? ' · ' + esc(m.project_name) : ''} · ${p.done_steps ?? 0}/${p.total_steps ?? 0} steps (${p.percent ?? 0}%)${p.blocked_steps ? ' · ' + p.blocked_steps + ' blocked' : ''}</div>
+          <div class="progress" style="margin-top:8px"><div style="width:${esc(p.percent ?? 0)}%"></div></div>
+          <div data-mission-steps="${esc(m.id)}" style="margin-top:8px"></div>
+          </div><div class="item-actions"><button class="btn small" data-mission-load="${esc(m.id)}">Steps</button>${m.status === 'active' ? `<button class="btn small" data-mission-pause="${esc(m.id)}">Pause</button>` : ''}<button class="btn small danger" data-mission-delete="${esc(m.id)}">Delete</button></div></div>`;
+      }).join('') : '<div class="empty">No missions yet. Create one and JARVIS will draft the step plan.</div>';
+
+      const workflows = d.workflows || [];
+      $('#workflow-list').innerHTML = workflows.length ? workflows.map(w => {
+        const def = w.definition || {};
+        return `<div class="item"><div class="item-main">
+          <div class="item-title"><span class="tag ${w.enabled ? '' : 'warn'}">${w.enabled ? 'enabled' : 'disabled'}</span>${esc(w.name)}</div>
+          <div class="item-meta">${esc(w.description || '')} · ${(def.steps || []).length} step(s)${def.schedule ? ' · schedule ' + esc(def.schedule) : ''}${w.next_run_at ? ' · next ' + esc(w.next_run_at) : ''}</div>
+          <pre>${esc((def.steps || []).map((s, i) => `${i + 1}. ${s.label || s.tool} [${s.tool}]`).join('\n'))}</pre></div>
+          <div class="item-actions"><button class="btn small primary" data-workflow-run="${esc(w.name)}">Run</button><button class="btn small danger" data-workflow-delete="${esc(w.name)}">Delete</button></div></div>`;
+      }).join('') : '<div class="empty">No workflows yet. Create one above; approval shows every step first.</div>';
+      const runs = d.recent_runs || [];
+      $('#workflow-runs').innerHTML = runs.length ? '<h4>Recent runs</h4>' + runs.slice(0, 8).map(r => `<div class="item"><div class="item-main"><div class="item-title"><span class="tag ${r.status === 'completed' ? '' : 'warn'}">${esc(r.status)}</span>${esc(r.workflow_id)}</div><div class="item-meta">Started ${esc(r.started_at || '')}</div></div></div>`).join('') : '';
+
+      const assets = d.assets || [];
+      $('#asset-list').innerHTML = assets.length ? assets.map(a => `
+        <div class="item"><div class="item-main">
+          <div class="item-title"><span class="tag">${esc(a.status)}</span><span class="tag">${esc(a.kind)}</span>${esc(a.name)}</div>
+          <div class="item-meta">${esc(a.location || 'No location recorded')}${a.maintenance_due_at ? ' · Maintenance due ' + esc(a.maintenance_due_at) : ''}</div>
+          <pre>${esc(JSON.stringify(a.telemetry || {}, null, 2))}</pre></div>
+          <div class="item-actions"><button class="btn small danger" data-asset-delete="${esc(a.id)}">Remove</button></div></div>`).join('')
+        : '<div class="empty">No equipment registered yet. Register computers, robots, vehicles, appliances and sensors here.</div>';
+      const target = $('#asset-event-target');
+      const prev = target.value;
+      target.innerHTML = '<option value="">Select equipment…</option>' + assets.map(a => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('');
+      target.value = prev;
+
+      const contactRows = contacts.contacts || [];
+      $('#contact-list').innerHTML = contactRows.length ? contactRows.map(c => `
+        <div class="item"><div class="item-main"><div class="item-title">${esc(c.name)}${c.organization ? ` <span class="tag">${esc(c.organization)}</span>` : ''}</div>
+        <div class="item-meta">${esc(c.email || '')} ${esc(c.phone || '')} ${esc(c.notes || '')}</div></div>
+        <div class="item-actions"><button class="btn small danger" data-contact-delete="${esc(c.id)}">Delete</button></div></div>`).join('')
+        : '<div class="empty">No contacts yet.</div>';
+
+      const reports = d.research_reports || [];
+      $('#research-list').innerHTML = reports.length ? reports.slice(0, 10).map(r => `
+        <div class="item"><div class="item-main"><div class="item-title">${esc(r.title)}</div><div class="item-meta">${esc(r.created_at || '')}</div></div>
+        <div class="item-actions"><button class="btn small" data-report-load="${esc(r.id)}">Open</button></div></div>`).join('') : '<div class="empty">No research reports saved yet.</div>';
+
+      const risks = d.risks?.risks || [];
+      $('#mc-risks').innerHTML = risks.length ? risks.map(r => `
+        <div class="item"><div class="item-main"><div class="item-title"><span class="tag warn">${esc(r.category)}</span>${esc(r.title)}</div>
+        <div class="item-meta">${esc(r.evidence)} Mitigation: ${esc(r.mitigation)}</div></div></div>`).join('')
+        : '<div class="empty">No risks derived from the registers right now.</div>';
+    } catch (err) {
+      $('#mc-overview').innerHTML = `<div class="empty">Mission Control could not be loaded: ${esc(err.message)}</div>`;
+    }
+  }
+  $('#mc-refresh').addEventListener('click', refreshMissionControl);
+
+  $('#task-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      await api('/api/tasks', { method: 'POST', body: {
+        title: $('#task-title').value.trim(), details: $('#task-details').value.trim(),
+        project_id: $('#task-project').value.trim(), due_at: localIso('#task-due'), priority: $('#task-priority').value,
+      }});
+      e.target.reset();
+      toast('Task added, Sir.');
+      refreshMissionControl(); refreshBriefing();
+    } catch (err) { toast(err.message); }
+  });
+  $('#task-list').addEventListener('click', async (e) => {
+    const complete = e.target.closest('[data-task-complete]');
+    const del = e.target.closest('[data-task-delete]');
+    try {
+      if (complete) { await api('/api/tasks/' + complete.dataset.taskComplete, { method: 'PATCH', body: { status: 'done' } }); toast('Task completed, Sir.'); }
+      else if (del) { await api('/api/tasks/' + del.dataset.taskDelete, { method: 'DELETE' }); toast('Task deleted.'); }
+      else return;
+      refreshMissionControl(); refreshBriefing();
+    } catch (err) { toast(err.message); }
+  });
+
+  $('#mission-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      await api('/api/missions', { method: 'POST', body: {
+        title: $('#mission-title').value.trim(), objective: $('#mission-objective').value.trim(),
+        specialist: $('#mission-specialist').value, project_id: $('#mission-project').value.trim(),
+      }});
+      e.target.reset();
+      toast('Mission created with a step plan, Sir. Open Steps to track it.');
+      refreshMissionControl();
+    } catch (err) { toast(err.message); }
+  });
+  $('#mission-list').addEventListener('click', async (e) => {
+    const load = e.target.closest('[data-mission-load]');
+    const pause = e.target.closest('[data-mission-pause]');
+    const del = e.target.closest('[data-mission-delete]');
+    try {
+      if (load) {
+        const d = await api('/api/missions/' + load.dataset.missionLoad);
+        renderMissionSteps(load.dataset.missionLoad, (d.mission || {}).steps || []);
+      } else if (pause) {
+        await api('/api/missions/' + pause.dataset.missionPause, { method: 'PATCH', body: { status: 'paused' } });
+        toast('Mission paused.');
+        refreshMissionControl();
+      } else if (del) {
+        await api('/api/missions/' + del.dataset.missionDelete, { method: 'DELETE' });
+        toast('Mission deleted.');
+        refreshMissionControl();
+      }
+    } catch (err) { toast(err.message); }
+  });
+  $('#mission-list').addEventListener('change', async (e) => {
+    const select = e.target.closest('[data-step-status]');
+    if (!select) return;
+    try {
+      await api(`/api/missions/${select.dataset.mission}/steps/${select.dataset.stepStatus}`, { method: 'PATCH', body: { status: select.value } });
+      toast('Step updated.');
+      refreshMissionControl();
+    } catch (err) { toast(err.message); }
+  });
+  $('#mission-list').addEventListener('submit', async (e) => {
+    const form = e.target.closest('.mc-step-form');
+    if (!form) return;
+    e.preventDefault();
+    try {
+      await api(`/api/missions/${form.dataset.mission}/steps`, { method: 'POST', body: {
+        title: form.querySelector('.mc-step-title').value.trim(), specialist: form.querySelector('.mc-step-specialist').value, detail: '',
+      }});
+      toast('Step added.');
+      refreshMissionControl();
+    } catch (err) { toast(err.message); }
+  });
+
+  $('#workflow-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    let definition;
+    try { definition = JSON.parse($('#workflow-def').value); }
+    catch { toast('Workflow definition is not valid JSON.'); return; }
+    try {
+      const d = await api('/api/workflows', { method: 'POST', body: {
+        name: $('#workflow-name').value.trim(), description: $('#workflow-desc').value.trim(), definition,
+      }});
+      if (!showApprovalPreview($('#workflow-preview'), d, refreshMissionControl)) {
+        toast('Workflow created, Sir.');
+        refreshMissionControl();
+      }
+      await refreshApprovals();
+    } catch (err) { toast(err.message); }
+  });
+  $('#workflow-list').addEventListener('click', async (e) => {
+    const run = e.target.closest('[data-workflow-run]');
+    const del = e.target.closest('[data-workflow-delete]');
+    try {
+      if (run) {
+        const d = await api('/api/workflows/' + encodeURIComponent(run.dataset.workflowRun) + '/run', { method: 'POST' });
+        if (!showApprovalPreview($('#workflow-preview'), d, refreshMissionControl)) toast('Workflow finished, Sir.');
+      } else if (del) {
+        const d = await api('/api/workflows/' + encodeURIComponent(del.dataset.workflowDelete), { method: 'DELETE' });
+        if (!showApprovalPreview($('#workflow-preview'), d, refreshMissionControl)) toast('Workflow deleted.');
+      } else return;
+      await refreshApprovals();
+    } catch (err) { toast(err.message); }
+  });
+
+  $('#asset-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      await api('/api/assets', { method: 'POST', body: {
+        name: $('#asset-name').value.trim(), kind: $('#asset-kind').value, location: $('#asset-location').value.trim(),
+        status: $('#asset-status').value, telemetry: {}, maintenance_due_at: localIso('#asset-due'), notes: '',
+      }});
+      e.target.reset();
+      toast('Equipment registered, Sir.');
+      refreshMissionControl(); refreshBriefing();
+    } catch (err) { toast(err.message); }
+  });
+  $('#asset-list').addEventListener('click', async (e) => {
+    const del = e.target.closest('[data-asset-delete]');
+    if (!del) return;
+    try { await api('/api/assets/' + del.dataset.assetDelete, { method: 'DELETE' }); toast('Equipment removed from the register.'); refreshMissionControl(); }
+    catch (err) { toast(err.message); }
+  });
+  $('#asset-event-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const target = $('#asset-event-target').value;
+    if (!target) { toast('Select equipment first.'); return; }
+    try {
+      await api(`/api/assets/${target}/events`, { method: 'POST', body: {
+        event_type: 'update', message: $('#asset-event-message').value.trim(), data: {}, telemetry: null,
+        status: $('#asset-event-status').value || null,
+      }});
+      $('#asset-event-message').value = '';
+      toast('Equipment event recorded.');
+      refreshMissionControl();
+    } catch (err) { toast(err.message); }
+  });
+
+  $('#contact-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      await api('/api/contacts', { method: 'POST', body: {
+        name: $('#contact-name').value.trim(), email: $('#contact-email').value.trim(), phone: $('#contact-phone').value.trim(),
+        organization: $('#contact-org').value.trim(), notes: $('#contact-notes').value.trim(),
+      }});
+      e.target.reset();
+      toast('Contact added, Sir.');
+      refreshMissionControl();
+    } catch (err) { toast(err.message); }
+  });
+  $('#contact-list').addEventListener('click', async (e) => {
+    const del = e.target.closest('[data-contact-delete]');
+    if (!del) return;
+    try { await api('/api/contacts/' + del.dataset.contactDelete, { method: 'DELETE' }); toast('Contact deleted.'); refreshMissionControl(); }
+    catch (err) { toast(err.message); }
+  });
+
+  function renderResearch(content) {
+    const findings = (content.findings || []).map(f => `<li>${esc(f.text)} <span class="item-meta">${esc(f.citation || '')}</span></li>`).join('');
+    const gaps = (content.gaps || []).map(g => `<li>${esc(g)}</li>`).join('');
+    return `<div class="card"><div class="item-title">${esc(content.question || 'Research')}</div>
+      <div class="item-meta">${content.source_count ?? 0} source(s) · ${esc(content.generated_at || '')}</div>
+      <h4>Findings</h4>${findings ? '<ul>' + findings + '</ul>' : '<div class="muted">No findings were supported by the sources.</div>'}
+      ${gaps ? '<h4>Gaps</h4><ul>' + gaps + '</ul>' : ''}</div>`;
+  }
+  $('#research-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const box = $('#research-result');
+    box.innerHTML = '<div class="muted">Researching across local records and the web…</div>';
+    try {
+      const d = await api('/api/research', { method: 'POST', body: { question: $('#research-q').value.trim(), max_sources: 5, fetch_pages: 3 } });
+      box.innerHTML = renderResearch(d.report_content || {});
+      refreshMissionControl();
+    } catch (err) { box.innerHTML = `<div class="error">${esc(err.message)}</div>`; }
+  });
+  $('#research-list').addEventListener('click', async (e) => {
+    const btn = e.target.closest('[data-report-load]');
+    if (!btn) return;
+    try {
+      const d = await api('/api/research/' + btn.dataset.reportLoad);
+      $('#research-result').innerHTML = renderResearch((d.report || {}).content || {});
+    } catch (err) { toast(err.message); }
+  });
+
+  async function refreshSystemIntelligence() {
+    const box = $('#mc-system-output');
+    box.innerHTML = '<div class="muted">Checking host, security posture and self-diagnostics…</div>';
+    try {
+      const [sys, audit, diag] = await Promise.all([
+        api('/api/system/status?top=5'), api('/api/security/audit'), api('/api/system/diagnostics'),
+      ]);
+      const s = sys.system || {}; const a = audit.audit || {}; const g = diag.diagnostics || {};
+      const findings = (a.findings || []).map(f => `<li><strong>${esc(f.name)}</strong> (${esc(f.status)}): ${esc(f.detail)}</li>`).join('');
+      const backlog = (g.improvement_backlog || []).slice(0, 5).map(i => `<li><strong>${esc(i.priority)}</strong>: ${esc(i.title)} — ${esc(i.evidence)}</li>`).join('');
+      const pkgs = Object.entries(g.packages || {}).map(([k, v]) => `<span class="tag ${v ? '' : 'warn'}">${esc(k)}: ${v ? 'installed' : 'missing'}</span>`).join(' ');
+      box.innerHTML = `
+        <div class="briefing-grid">
+          ${mcCard('CPU', s.cpu?.percent != null ? s.cpu.percent + '%' : '—', `${s.cpu?.logical || 0} logical core(s)`)}
+          ${mcCard('Memory used', s.memory?.percent_used != null ? s.memory.percent_used + '%' : '—', s.os ? `${esc(s.os.system)} · Python ${esc(s.os.python)}` : '')}
+          ${mcCard('Security posture', a.posture || 'unknown', `${a.summary?.ok ?? 0} ok · ${a.summary?.warn ?? 0} warn · ${a.summary?.fail ?? 0} fail`)}
+          ${mcCard('Database', g.database?.ok ? 'Healthy' : 'Check needed', `${g.tool_log?.failures_sampled ?? 0} failure-like log entries sampled`)}
+        </div>
+        <div style="margin-top:10px">${pkgs}</div>
+        ${findings ? '<h4>Findings</h4><ul>' + findings + '</ul>' : '<div class="muted" style="margin-top:8px">No security findings, Sir.</div>'}
+        ${backlog ? '<h4>Improvement backlog</h4><ul>' + backlog + '</ul>' : ''}`;
+    } catch (err) { box.innerHTML = `<div class="error">${esc(err.message)}</div>`; }
+  }
+  $('#mc-system-refresh').addEventListener('click', refreshSystemIntelligence);
+
+  async function refreshHome() {
+    const box = $('#home-output');
+    box.innerHTML = '<div class="muted">Checking Home Assistant…</div>';
+    try {
+      const st = await api('/api/home/status');
+      if (!st.configured) { box.innerHTML = `<div class="muted">${esc(st.detail)}</div>`; return; }
+      if (!st.reachable) { box.innerHTML = `<div class="error">Configured at ${esc(st.url)} but unreachable: ${esc(st.detail)}</div>`; return; }
+      const d = await api('/api/home/entities?limit=30');
+      const rows = (d.entities || []).map(en => `<div class="item"><div class="item-main"><div class="item-title">${esc(en.entity_id)}</div><div class="item-meta">State: ${esc(en.state)}${en.friendly_name ? ' · ' + esc(en.friendly_name) : ''}${en.unit ? ' · ' + esc(en.unit) : ''}</div></div></div>`).join('');
+      box.innerHTML = `<div class="muted">${esc(st.detail)} · ${esc(d.count ?? 0)} entities shown</div><div class="list" style="margin-top:10px">${rows || '<div class="empty">No entities matched.</div>'}</div>`;
+    } catch (err) { box.innerHTML = `<div class="error">${esc(err.message)}</div>`; }
+  }
+  $('#home-refresh').addEventListener('click', refreshHome);
+  $('#home-service-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    let data = {};
+    const raw = $('#home-data').value.trim();
+    if (raw) { try { data = JSON.parse(raw); } catch { toast('Service data is not valid JSON.'); return; } }
+    try {
+      const d = await api('/api/home/service', { method: 'POST', body: {
+        domain: $('#home-domain').value.trim(), service: $('#home-service').value.trim(),
+        entity_id: $('#home-entity').value.trim(), data,
+      }});
+      if (!showApprovalPreview($('#home-preview'), d, refreshHome)) toast('Home Assistant call completed.');
+      await refreshApprovals();
+    } catch (err) { toast(err.message); }
+  });
+
+  async function refreshBrowserStatus() {
+    try {
+      const st = await api('/api/browser/status');
+      $('#browser-output').innerHTML = `<div class="muted">${st.available ? 'Browser automation ready, Sir.' : esc(st.detail)}</div>`;
+      return st;
+    } catch (err) { $('#browser-output').innerHTML = `<div class="error">${esc(err.message)}</div>`; }
+  }
+  $('#browser-refresh').addEventListener('click', refreshBrowserStatus);
+  $('#browser-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const box = $('#browser-output');
+    box.innerHTML = '<div class="muted">Opening the page in Chromium…</div>';
+    try {
+      const d = await api('/api/browser/snapshot', { method: 'POST', body: { url: $('#browser-url').value.trim() } });
+      const links = (d.links || []).slice(0, 15).map(l => `<li>${esc(l.text || l.href)} — ${esc(l.href)}</li>`).join('');
+      box.innerHTML = `<div class="item-title">${esc(d.title || d.url)}</div><pre>${esc((d.text || '').slice(0, 4000))}</pre>${links ? '<h4>Links</h4><ul>' + links + '</ul>' : ''}`;
+    } catch (err) { box.innerHTML = `<div class="error">${esc(err.message)}</div>`; }
   });
 
   // ---- Backups ----
