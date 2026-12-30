@@ -6,6 +6,8 @@
 | read_file | 1 | path | No, approved folders only |
 | write_file | 1 | path, content | Yes |
 | set_reminder | 1 | text, time | Confirm time |
+| update_reminder (internal API only) | 1 | reminder id, fields | Yes |
+| delete_reminder (internal API only) | 1 | reminder id | Yes |
 | save_memory | 1 | category, content | No, but shown to Sir |
 | update_project | 1 | project, fields | Yes |
 | get_calendar | 2 | date range | No |
@@ -18,7 +20,7 @@
 ## Contract for every tool
 
 - Returns `ok`, `data` and `error`.
-- Has a timeout.
+- Has a timeout budget. External HTTP calls use hard HTTP timeouts. Local mutating handlers run synchronously so a write cannot continue after the response; an over-budget real result carries a warning.
 - Rejects unknown or missing inputs.
 - Writes a log entry with the real result.
 - A failure is reported to Sir, never filled in by the model.

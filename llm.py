@@ -35,10 +35,48 @@ def _normalise_calls(raw: Any) -> list[dict[str, Any]]:
     return calls
 
 
+def _ollama_history(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Convert the provider-neutral history to Ollama's tool message shape."""
+    history: list[dict[str, Any]] = []
+    for message in messages:
+        role = message.get("role")
+        if role == "assistant" and message.get("tool_calls"):
+            calls = []
+            for index, call in enumerate(message["tool_calls"]):
+                function = call.get("function") or {}
+                calls.append(
+                    {
+                        "id": call.get("id") or f"call_{index}",
+                        "function": {
+                            "name": function.get("name", ""),
+                            "arguments": function.get("arguments", {}),
+                        },
+                    }
+                )
+            history.append(
+                {
+                    "role": "assistant",
+                    "content": message.get("content", ""),
+                    "tool_calls": calls,
+                }
+            )
+        elif role == "tool":
+            history.append(
+                {
+                    "role": "tool",
+                    "content": message.get("content", ""),
+                    "tool_name": message.get("tool_name") or message.get("name") or "unknown",
+                }
+            )
+        else:
+            history.append({"role": role, "content": message.get("content", "")})
+    return history
+
+
 def _ollama_stream(messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> Iterator[dict[str, Any]]:
     payload: dict[str, Any] = {
         "model": CONFIG.model,
-        "messages": messages,
+        "messages": _ollama_history(messages),
         "stream": True,
         "options": {"temperature": 0.3, "num_ctx": 16384},
     }
@@ -48,8 +86,9 @@ def _ollama_stream(messages: list[dict[str, Any]], tools: list[dict[str, Any]]) 
         with httpx.Client(timeout=httpx.Timeout(CONFIG.request_timeout, connect=5.0)) as client:
             with client.stream("POST", f"{CONFIG.ollama_url}/api/chat", json=payload) as resp:
                 if resp.status_code >= 400:
-                    body = resp.read().decode("utf-8", errors="replace")[:500]
-                    raise LLMError(f"Ollama returned {resp.status_code}: {body}")
+                    # Provider response bodies can contain request data or keys.
+                    # Report the status without copying that body into chat/logs.
+                    raise LLMError(f"Ollama returned HTTP {resp.status_code}. Check the server and model configuration.")
                 for line in resp.iter_lines():
                     if not line.strip():
                         continue
@@ -70,7 +109,7 @@ def _ollama_stream(messages: list[dict[str, Any]], tools: list[dict[str, Any]]) 
         raise
     except httpx.HTTPError as exc:
         raise LLMError(
-            f"Cannot reach Ollama at {CONFIG.ollama_url} ({exc.__class__.__name__}). "
+            f"Cannot reach Ollama ({exc.__class__.__name__}). "
             "Start Ollama and pull the model, or configure JARVIS_LLM_BASE_URL for a hosted model."
         ) from exc
     except (ValueError, TypeError, AttributeError) as exc:
@@ -106,8 +145,7 @@ def _openai_stream(messages: list[dict[str, Any]], tools: list[dict[str, Any]]) 
                 "POST", f"{CONFIG.llm_base_url}/chat/completions", json=payload, headers=headers
             ) as resp:
                 if resp.status_code >= 400:
-                    body = resp.read().decode("utf-8", errors="replace")
-                    raise LLMError(f"Model API returned {resp.status_code}: {body[:500]}")
+                    raise LLMError(f"Model API returned HTTP {resp.status_code}. Check the hosted model configuration.")
                 for line in resp.iter_lines():
                     if not line.startswith("data:"):
                         continue

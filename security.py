@@ -45,7 +45,9 @@ def utc_iso(dt: datetime | None = None) -> str:
     d = dt or utc_now()
     if d.tzinfo is None:
         d = d.replace(tzinfo=timezone.utc)
-    return d.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+    # Fixed-width microseconds keep ISO timestamps lexicographically ordered
+    # in SQLite, including exact-second values versus fractional values.
+    return d.astimezone(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
 
 
 def parse_utc(value: str) -> datetime:
@@ -138,7 +140,13 @@ def resolve_approved_path(raw_path: str, must_exist: bool = False) -> Path:
 
 def verify_token(request: Request) -> str:
     token = request.headers.get("X-Jarvis-Token") or request.cookies.get("jarvis_token")
-    if not token or not CONFIG.session_token or not hmac.compare_digest(token, CONFIG.session_token):
+    if not token or not CONFIG.session_token:
+        raise HTTPException(status_code=401, detail="Invalid or missing session token.")
+    try:
+        valid = hmac.compare_digest(token.encode("utf-8"), CONFIG.session_token.encode("utf-8"))
+    except (TypeError, ValueError):
+        valid = False
+    if not valid:
         raise HTTPException(status_code=401, detail="Invalid or missing session token.")
     return token
 
@@ -168,18 +176,20 @@ def check_origin(request: Request) -> None:
     if parsed.scheme not in {"http", "https"} or not parsed.netloc:
         raise HTTPException(status_code=403, detail="Request origin is not allowed.")
 
-    host = request.headers.get("x-forwarded-host") or request.headers.get("host") or ""
-    if parsed.netloc.lower() == host.lower():
-        return
-
     origin_host, origin_port = _host_port(origin)
+    host = request.headers.get("host") or ""
     request_host, request_port = _host_port(host)
-    if (
-        CONFIG.mode != "cloud"
-        and origin_host in LOOPBACK_HOSTS
-        and request_host in LOOPBACK_HOSTS
-        and origin_port == request_port
-    ):
+
+    if CONFIG.mode == "local":
+        # Never trust Host or X-Forwarded-Host here: a DNS-rebinding page can
+        # otherwise make an arbitrary origin look like JARVIS itself.
+        if origin_host in LOOPBACK_HOSTS and origin_port == request_port:
+            return
+    elif origin_host and parsed.netloc.lower() == host.lower():
+        # Cloud deployments sit behind a reverse proxy, so the browser's own
+        # origin is the expected same-origin request.
+        return
+    elif origin in CONFIG.allowed_origins:
         return
     raise HTTPException(status_code=403, detail="Request origin is not allowed.")
 

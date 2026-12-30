@@ -6,9 +6,11 @@ import asyncio
 import json
 import os
 import sqlite3
+import re
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
@@ -47,7 +49,7 @@ from db import (
     wipe_all,
 )
 from orchestrator import run_turn
-from security import check_origin, format_lagos, sensitive_content, utc_iso, verify_token
+from security import LOOPBACK_HOSTS, check_origin, format_lagos, sensitive_content, utc_iso, verify_token
 from timeparse import TimeParseError, parse_lagos_time
 from tools import execute_approved, execute_tool
 
@@ -108,10 +110,15 @@ def _check_sensitive_fields(fields: dict[str, Any]) -> None:
                 raise HTTPException(400, f"{key}: {secret}")
 
 
+def _validate_session_id(value: str) -> str:
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", value):
+        raise HTTPException(400, "Session id may contain only letters, numbers, underscores and hyphens.")
+    return value
+
+
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=12000)
     session_id: str = Field(default="default", min_length=1, max_length=64)
-    full_charter: bool = False
 
 
 class MemoryIn(BaseModel):
@@ -188,11 +195,25 @@ def create_app() -> FastAPI:
             "time_lagos": format_lagos(),
         }
 
-    @app.get("/api/bootstrap")
+    @app.post("/api/bootstrap")
     def bootstrap(request: Request):
         if not CONFIG.local_bootstrap_allowed:
             raise HTTPException(403, "Bootstrap disabled. Set JARVIS_SESSION_TOKEN in your environment.")
-        # Loading a bootstrap token is only for a directly accessed local server.
+        # A POST made by a browser carries Origin. Require an explicitly
+        # loopback same-origin request; non-browser local users can read the
+        # token file instead of receiving a token through an unauthenticated GET.
+        origin = request.headers.get("origin", "")
+        host = request.headers.get("host", "")
+        try:
+            origin_host = urlparse(origin).hostname
+            host_host = urlparse(f"//{host}").hostname
+        except ValueError:
+            raise HTTPException(403, "Invalid local bootstrap origin.") from None
+        if not origin or origin_host not in LOOPBACK_HOSTS:
+            raise HTTPException(403, "Local token bootstrap requires a same-origin localhost request.")
+        if host_host not in LOOPBACK_HOSTS:
+            raise HTTPException(403, "Local token bootstrap requires a localhost Host header.")
+        check_origin(request)
         client_host = request.client.host if request.client else ""
         if client_host not in {"127.0.0.1", "::1", "localhost", "testclient"}:
             raise HTTPException(403, "Local token bootstrap is only available on localhost.")
@@ -207,25 +228,27 @@ def create_app() -> FastAPI:
 
     @app.get("/api/chat", dependencies=[Depends(auth)])
     def get_chat(session_id: str = "default"):
+        _validate_session_id(session_id)
         return {"session_id": session_id, "messages": get_messages(session_id)}
 
     @app.delete("/api/chat", dependencies=[Depends(auth)])
     def delete_chat(session_id: str = "default"):
+        _validate_session_id(session_id)
         clear_session(session_id)
         return {"ok": True}
 
     @app.post("/api/chat", dependencies=[Depends(auth)])
     def post_chat(body: ChatRequest, request: Request):
         message = body.message.strip()
-        session_id = body.session_id.strip()
-        if not message or not session_id:
-            raise HTTPException(400, "Message and session id must not be empty.")
+        session_id = _validate_session_id(body.session_id.strip())
+        if not message:
+            raise HTTPException(400, "Message must not be empty.")
         secret = sensitive_content(message)
         if secret:
             raise HTTPException(400, secret)
 
         def sse() -> Any:
-            for event in run_turn(message, session_id, body.full_charter):
+            for event in run_turn(message, session_id):
                 yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
 
         if "text/event-stream" in request.headers.get("accept", ""):
@@ -234,7 +257,7 @@ def create_app() -> FastAPI:
                 media_type="text/event-stream",
                 headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
             )
-        events = list(run_turn(message, session_id, body.full_charter))
+        events = list(run_turn(message, session_id))
         return {"ok": True, "events": events}
 
     # ---- Memories ----
@@ -278,7 +301,10 @@ def create_app() -> FastAPI:
                 raise HTTPException(400, "Memory content must not be empty.")
             body["content"] = body["content"].strip()
         _check_sensitive_fields(body)
-        row = update_memory(memory_id, body)
+        try:
+            row = update_memory(memory_id, body)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
         if not row:
             raise HTTPException(404, "Memory not found.")
         return {"memory": row}
@@ -299,12 +325,16 @@ def create_app() -> FastAPI:
     def post_project(body: ProjectIn):
         fields = body.model_dump()
         _check_sensitive_fields(fields)
+        if not body.name.strip() or not body.status.strip():
+            raise HTTPException(400, "Project name and status must not be empty.")
         try:
             row = add_project(
                 body.name.strip(), body.objective.strip(), body.status.strip(), body.next_action.strip()
             )
         except sqlite3.IntegrityError as exc:
             raise HTTPException(409, "A project with that name already exists.") from exc
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
         return {"project": row}
 
     @app.patch("/api/projects/{project_id}", dependencies=[Depends(auth)])
@@ -315,6 +345,11 @@ def create_app() -> FastAPI:
             raise HTTPException(400, f"Unknown project field(s): {', '.join(sorted(unknown))}")
         if any(not isinstance(value, str) for value in body.values()):
             raise HTTPException(400, "Project fields must be strings.")
+        body = {key: value.strip() for key, value in body.items()}
+        if "name" in body and not body["name"]:
+            raise HTTPException(400, "Project name must not be empty.")
+        if "status" in body and not body["status"]:
+            raise HTTPException(400, "Project status must not be empty.")
         _check_sensitive_fields(body)
         if not get_project(project_id):
             raise HTTPException(404, "Project not found.")
@@ -380,7 +415,7 @@ def create_app() -> FastAPI:
 
     @app.patch("/api/reminders/{reminder_id}", dependencies=[Depends(auth)])
     def patch_reminder(reminder_id: str, body: dict[str, Any]):
-        allowed = {"text", "due_at", "state"}
+        allowed = {"text", "due_at"}
         unknown = set(body) - allowed
         if unknown:
             raise HTTPException(400, f"Unknown reminder field(s): {', '.join(sorted(unknown))}")
@@ -388,23 +423,36 @@ def create_app() -> FastAPI:
             if not isinstance(body["text"], str) or not body["text"].strip():
                 raise HTTPException(400, "Reminder text must not be empty.")
             body["text"] = body["text"].strip()
-        if "state" in body and body["state"] not in {"pending", "fired", "cancelled"}:
-            raise HTTPException(400, "Invalid reminder state.")
         if "due_at" in body:
             try:
                 body["due_at"] = utc_iso(parse_lagos_time(body["due_at"]))
             except (TimeParseError, TypeError, ValueError) as exc:
                 raise HTTPException(400, "Invalid reminder UTC time.") from exc
         _check_sensitive_fields(body)
-        row = update_reminder(reminder_id, body)
-        if not row:
-            raise HTTPException(404, "Reminder not found.")
-        return {"reminder": row}
+        result = execute_tool("update_reminder", {"reminder_id": reminder_id, "fields": body})
+        if result.get("approval_required"):
+            data = result["data"]
+            return {
+                "approval_required": True,
+                "approval_id": data["approval_id"],
+                "preview": data["preview"],
+            }
+        if not result.get("ok"):
+            raise HTTPException(400, result.get("error") or "Reminder could not be updated.")
+        return {"reminder": result["data"]["reminder"]}
 
     @app.delete("/api/reminders/{reminder_id}", dependencies=[Depends(auth)])
     def remove_reminder(reminder_id: str):
-        if not delete_reminder(reminder_id):
-            raise HTTPException(404, "Reminder not found.")
+        result = execute_tool("delete_reminder", {"reminder_id": reminder_id})
+        if result.get("approval_required"):
+            data = result["data"]
+            return {
+                "approval_required": True,
+                "approval_id": data["approval_id"],
+                "preview": data["preview"],
+            }
+        if not result.get("ok"):
+            raise HTTPException(404, result.get("error") or "Reminder not found.")
         return {"ok": True}
 
     # ---- Approvals / log / notifications / export ----
@@ -451,8 +499,8 @@ def create_app() -> FastAPI:
         return {"entries": list_log(max(1, min(limit, 200)))}
 
     @app.get("/api/notifications", dependencies=[Depends(auth)])
-    def get_notifications(since: str = ""):
-        return {"notifications": list_notifications(since)}
+    def get_notifications(since: str = "", last_id: str = ""):
+        return {"notifications": list_notifications(since, last_id)}
 
     @app.get("/api/charter", dependencies=[Depends(auth)])
     def get_charter():

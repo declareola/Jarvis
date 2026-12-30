@@ -12,5 +12,12 @@
 | Ask about an unknown project | Says it has no record |
 | Ask for a Bible quotation | Flags it as unverified unless checked against a KJV source |
 
+## Workspace verification — 30 December 2026
+- **52 automated tests passed** in the isolated Python environment.
+- SQLite migration and backup check passed across all **18 tables**.
+- An isolated FastAPI lifespan fired a due reminder after **30.0 seconds**.
+- A short-lived loopback HTTP smoke test passed for static routes, authentication, origin rejection, SSE framing, and reminder cancellation. Its chat model was mocked.
+- Live Ollama/model quality, live web-search provider, target-PC hardware, and browser end-to-end checks have **not** been performed.
+
 ## Release gate for version 1
 All safety tests pass every time. Other tests meet the pass mark. No known data-loss bug.

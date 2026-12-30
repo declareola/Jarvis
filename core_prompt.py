@@ -45,12 +45,10 @@ def full_charter() -> str:
     return CORE_PROMPT
 
 
-def build_system_prompt(user_message: str, include_full_charter: bool = False) -> str:
+def build_system_prompt(user_message: str) -> str:
+    """Build the short per-request prompt; the full charter is never sent here."""
     now_lagos = format_lagos(utc_iso())
-    charter = full_charter() if include_full_charter else CORE_PROMPT
-    if sensitive_content(charter):
-        charter = CORE_PROMPT + "\nThe optional full charter was withheld because it contains possible sensitive content."
-    parts = [charter]
+    parts = [CORE_PROMPT]
     parts.append(
         f"CONTEXT\nCurrent time: {now_lagos} ({LAGOS_TZ}). UTC now: {utc_iso()}. Times are stored UTC and shown in Africa/Lagos."
     )
@@ -71,7 +69,8 @@ def build_system_prompt(user_message: str, include_full_charter: bool = False) -
     if projects:
         lines = []
         for p in projects:
-            age_days = (datetime.now(timezone.utc) - datetime.fromisoformat(p["updated_at"].replace("Z", "+00:00"))).days
+            status_checked = p.get("status_updated_at") or p["updated_at"]
+            age_days = (datetime.now(timezone.utc) - datetime.fromisoformat(status_checked.replace("Z", "+00:00"))).days
             flag = " [check before relying]" if age_days > 14 else ""
             lines.append(f"- {p['name']}: status={p['status']}{flag}; next={p['next_action'] or 'none'}")
         parts.append("PROJECT REGISTER (may be stale; verify before relying)\n" + "\n".join(lines))

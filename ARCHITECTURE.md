@@ -37,7 +37,7 @@ Check licences before any commercial use. The maintained Piper project is GPL-3.
 |---|---|
 | messages | id, session_id, role, content, created_at |
 | memories | id, category, content, source, status, updated_at |
-| projects | id, name, objective, status, next_action, updated_at |
+| projects | id, name, objective, status, next_action, updated_at, status_updated_at |
 | decisions | id, project_id, decision, reason, created_at |
 | reminders | id, text, due_at, state |
 | tool_log | id, tool, input, result, approved, created_at |

@@ -8,8 +8,10 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import tempfile
+import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
 from datetime import datetime, timedelta, timezone
@@ -25,15 +27,20 @@ from db import (
     add_approval,
     add_log,
     add_memory,
+    add_notification,
     add_reminder,
     claim_approval,
+    delete_reminder,
     finish_approval,
+    get_project,
+    get_reminder,
     list_log,
     list_memories,
     list_projects,
     list_reminders,
     search_memories,
     update_project,
+    update_reminder,
 )
 from security import (
     detect_injection,
@@ -48,6 +55,14 @@ from timeparse import TimeParseError, parse_lagos_time
 MAX_READ_BYTES = 100_000
 MAX_WRITE_BYTES = 512_000
 SEARCH_TIMEOUT = 8.0
+MUTATING_TOOLS = {
+    "write_file",
+    "set_reminder",
+    "save_memory",
+    "update_project",
+    "update_reminder",
+    "delete_reminder",
+}
 
 
 class ToolError(Exception):
@@ -69,19 +84,30 @@ def _failure(message: str) -> dict[str, Any]:
 
 def _private_search_query(query: str) -> str | None:
     """Reject likely private manuscript/client text before it leaves the PC."""
-    if len(query) > 300 or "\n" in query or "\r" in query:
+    if len(query) > 160 or "\n" in query or "\r" in query or len(query.split()) > 24:
         return "Refused: keep web search queries short and free of private text."
     markers = ("manuscript", "client name", "confidential", "private note", "bank statement")
     if any(marker in query.lower() for marker in markers):
         return "Refused: client or manuscript text must not be sent in a web search."
+    if re.search(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", query):
+        return "Refused: contact details must not be sent in a web search."
     return None
 
 
 def _safe_url(value: Any) -> str:
-    if not isinstance(value, str):
+    if not isinstance(value, str) or any(char.isspace() for char in value):
         return ""
-    parsed = urlparse(value)
-    return value if parsed.scheme in {"http", "https"} and parsed.netloc else ""
+    try:
+        parsed = urlparse(value)
+        if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+            return ""
+        if parsed.username is not None or parsed.password is not None:
+            return ""
+        # Accessing port also validates malformed IPv6/numeric ports.
+        parsed.port
+    except ValueError:
+        return ""
+    return value
 
 
 # ---- Handlers ----
@@ -237,6 +263,39 @@ def _set_reminder(args: dict[str, Any]) -> dict[str, Any]:
     return _tool_result(True, {"reminder": row, "due_lagos": format_lagos(row["due_at"])})
 
 
+def _update_reminder(args: dict[str, Any]) -> dict[str, Any]:
+    reminder_id = args["reminder_id"]
+    if not get_reminder(reminder_id):
+        raise ToolError("Reminder not found.")
+    fields = args["fields"]
+    if not fields:
+        raise ToolError("No reminder changes were supplied.")
+    if "state" in fields:
+        raise ToolError("Reminder state cannot be changed directly.")
+    fields = dict(fields)
+    if "due_at" in fields:
+        try:
+            fields["due_at"] = utc_iso(parse_lagos_time(fields["due_at"]))
+        except TimeParseError as exc:
+            raise ToolError(str(exc)) from exc
+    try:
+        row = update_reminder(reminder_id, fields)
+    except ValueError as exc:
+        raise ToolError(str(exc)) from exc
+    if not row:
+        raise ToolError("Reminder not found.")
+    return _tool_result(True, {"reminder": {**row, "due_lagos": format_lagos(row["due_at"])}})
+
+
+def _delete_reminder(args: dict[str, Any]) -> dict[str, Any]:
+    reminder_id = args["reminder_id"]
+    if not get_reminder(reminder_id):
+        raise ToolError("Reminder not found.")
+    if not delete_reminder(reminder_id):
+        raise ToolError("Reminder not found.")
+    return _tool_result(True, {"deleted_reminder_id": reminder_id})
+
+
 def _save_memory(args: dict[str, Any]) -> dict[str, Any]:
     content = args["content"].strip()
     if not content:
@@ -251,6 +310,7 @@ def _save_memory(args: dict[str, Any]) -> dict[str, Any]:
     if args["category"] == "temporary":
         expires_at = utc_iso(datetime.now(timezone.utc) + timedelta(hours=24))
     row = add_memory(args["category"], content, source, "confirmed", expires_at)
+    add_notification("memory", f"Memory saved ({args['category']}): {content[:140]}")
     return _tool_result(True, {"memory": row})
 
 
@@ -313,7 +373,7 @@ TOOLS: dict[str, dict[str, Any]] = {
     "write_file": {
         "description": "Create or overwrite a text file inside an approved folder. Requires Sir's on-screen approval; existing files are backed up first.",
         "parameters": _schema(
-            {"path": {"type": "string"}, "content": {"type": "string", "description": "Full content to write"}},
+            {"path": {"type": "string"}, "content": {"type": "string", "description": "Full content to write", "allow_empty": True, "maxLength": 512000}},
             ["path", "content"],
         ),
         "handler": _write_file,
@@ -328,6 +388,36 @@ TOOLS: dict[str, dict[str, Any]] = {
         ),
         "handler": _set_reminder,
         "approval": True,
+        "timeout": 8.0,
+    },
+    # Internal API actions are approval-gated but are not offered to the model.
+    "update_reminder": {
+        "description": "Internal reminder edit action.",
+        "parameters": _schema(
+            {
+                "reminder_id": {"type": "string"},
+                "fields": {
+                    "type": "object",
+                    "properties": {
+                        "text": {"type": "string"},
+                        "due_at": {"type": "string"},
+                    },
+                    "additionalProperties": False,
+                },
+            },
+            ["reminder_id", "fields"],
+        ),
+        "handler": _update_reminder,
+        "approval": True,
+        "model": False,
+        "timeout": 8.0,
+    },
+    "delete_reminder": {
+        "description": "Internal reminder deletion action.",
+        "parameters": _schema({"reminder_id": {"type": "string"}}, ["reminder_id"]),
+        "handler": _delete_reminder,
+        "approval": True,
+        "model": False,
         "timeout": 8.0,
     },
     "save_memory": {
@@ -352,9 +442,10 @@ TOOLS: dict[str, dict[str, Any]] = {
                 "fields": {
                     "type": "object",
                     "properties": {
-                        "objective": {"type": "string"},
+                        "name": {"type": "string"},
+                        "objective": {"type": "string", "allow_empty": True},
                         "status": {"type": "string"},
-                        "next_action": {"type": "string"},
+                        "next_action": {"type": "string", "allow_empty": True},
                     },
                     "additionalProperties": False,
                 },
@@ -367,14 +458,14 @@ TOOLS: dict[str, dict[str, Any]] = {
     },
     "get_projects": {
         "description": "Read the project register: names, objectives, status, next action and last update.",
-        "parameters": _schema({"query": {"type": "string", "description": "Optional keyword filter"}}, []),
+        "parameters": _schema({"query": {"type": "string", "description": "Optional keyword filter", "allow_empty": True}}, []),
         "handler": _get_projects,
         "approval": False,
         "timeout": 8.0,
     },
     "get_memories": {
         "description": "Search or list saved memories about Sir.",
-        "parameters": _schema({"query": {"type": "string"}, "category": {"type": "string"}}, []),
+        "parameters": _schema({"query": {"type": "string", "allow_empty": True}, "category": {"type": "string", "allow_empty": True}}, []),
         "handler": _get_memories,
         "approval": False,
         "timeout": 8.0,
@@ -407,16 +498,55 @@ def tool_definitions() -> list[dict[str, Any]]:
             },
         }
         for name, spec in TOOLS.items()
+        if spec.get("model", True)
     ]
 
 
+def _validate_value(tool_name: str, key: str, value: Any, prop: dict[str, Any]) -> None:
+    expected = prop.get("type")
+    label = f"{tool_name}: '{key}'"
+    if expected == "object":
+        if not isinstance(value, dict):
+            raise ToolError(f"{label} must be an object.")
+        if any(not isinstance(child, str) for child in value):
+            raise ToolError(f"{label} field names must be strings.")
+        properties = prop.get("properties", {})
+        unknown = set(value) - set(properties)
+        if unknown:
+            raise ToolError(f"Unknown input(s) for {label}: {', '.join(sorted(unknown))}.")
+        missing = [child for child in prop.get("required", []) if child not in value or value[child] is None]
+        if missing:
+            raise ToolError(f"Missing input(s) for {label}: {', '.join(missing)}.")
+        if not value:
+            raise ToolError(f"{label} must not be empty.")
+        for child, child_value in value.items():
+            _validate_value(tool_name, f"{key}.{child}", child_value, properties[child])
+        return
+    if expected == "string":
+        if not isinstance(value, str):
+            raise ToolError(f"{label} must be a string.")
+        if not value.strip() and not prop.get("allow_empty", False):
+            raise ToolError(f"{label} must not be empty.")
+        if len(value) > prop.get("maxLength", 100_000):
+            raise ToolError(f"{label} is too long.")
+    if expected == "integer" and (not isinstance(value, int) or isinstance(value, bool)):
+        raise ToolError(f"{label} must be an integer.")
+    if "enum" in prop and value not in prop["enum"]:
+        raise ToolError(f"{label} must be one of {', '.join(prop['enum'])}.")
+    if "minimum" in prop and isinstance(value, int) and value < prop["minimum"]:
+        raise ToolError(f"{label} is below the allowed minimum.")
+    if "maximum" in prop and isinstance(value, int) and value > prop["maximum"]:
+        raise ToolError(f"{label} is above the allowed maximum.")
+
+
 def validate_inputs(name: str, args: Any) -> dict[str, Any]:
-    if name not in TOOLS:
-        raise ToolError(f"Unknown tool '{name}'.")
+    if not isinstance(name, str) or name not in TOOLS:
+        raise ToolError("Unknown tool.")
     if not isinstance(args, dict):
         raise ToolError("Tool arguments must be an object.")
-    spec = TOOLS[name]
-    schema = spec["parameters"]
+    if any(not isinstance(key, str) for key in args):
+        raise ToolError("Tool input keys must be strings.")
+    schema = TOOLS[name]["parameters"]
     unknown = set(args) - set(schema["properties"])
     if unknown:
         raise ToolError(f"Unknown input(s) for {name}: {', '.join(sorted(unknown))}.")
@@ -424,51 +554,52 @@ def validate_inputs(name: str, args: Any) -> dict[str, Any]:
     if missing:
         raise ToolError(f"Missing input(s) for {name}: {', '.join(missing)}.")
     for key, value in args.items():
-        prop = schema["properties"][key]
-        expected = prop.get("type")
-        if expected == "string" and not isinstance(value, str):
-            raise ToolError(f"{name}: '{key}' must be a string.")
-        if expected == "integer" and (not isinstance(value, int) or isinstance(value, bool)):
-            raise ToolError(f"{name}: '{key}' must be an integer.")
-        if expected == "object" and not isinstance(value, dict):
-            raise ToolError(f"{name}: '{key}' must be an object.")
-        if "enum" in prop and value not in prop["enum"]:
-            raise ToolError(f"{name}: '{key}' must be one of {', '.join(prop['enum'])}.")
-        if "minimum" in prop and isinstance(value, int) and value < prop["minimum"]:
-            raise ToolError(f"{name}: '{key}' is below the allowed minimum.")
-        if "maximum" in prop and isinstance(value, int) and value > prop["maximum"]:
-            raise ToolError(f"{name}: '{key}' is above the allowed maximum.")
-        if isinstance(value, str) and len(value) > 100_000:
-            raise ToolError(f"{name}: '{key}' is too long.")
-        if key == "fields" and isinstance(value, dict):
-            extra = set(value) - set(prop.get("properties", {}))
-            if extra:
-                raise ToolError(f"Unknown project field(s): {', '.join(sorted(extra))}.")
-            for field, field_value in value.items():
-                if not isinstance(field_value, str):
-                    raise ToolError(f"Project field '{field}' must be a string.")
+        _validate_value(name, key, value, schema["properties"][key])
     return args
 
 
 def _check_content_before_gate(name: str, args: dict[str, Any]) -> None:
     """Reject secrets before they can be persisted in approvals or logs."""
+    if name in {"read_file", "write_file"}:
+        secret = sensitive_content(args["path"])
+        if secret:
+            raise ToolError(secret)
     if name == "write_file":
         secret = sensitive_content(args["content"])
         if secret:
             raise ToolError(secret)
+        try:
+            resolve_approved_path(args["path"])
+        except ValueError as exc:
+            raise ToolError(str(exc)) from exc
+        if len(args["content"].encode("utf-8")) > MAX_WRITE_BYTES:
+            raise ToolError(f"Content exceeds the {MAX_WRITE_BYTES // 1024} KB write limit.")
     elif name == "set_reminder":
-        secret = sensitive_content(args["text"])
-        if secret:
-            raise ToolError(secret)
+        for value in (args["text"], args["time"]):
+            secret = sensitive_content(value)
+            if secret:
+                raise ToolError(secret)
     elif name == "save_memory":
         secret = sensitive_content(args["content"])
         if secret:
             raise ToolError(secret)
     elif name == "update_project":
+        secret = sensitive_content(args["project"])
+        if secret:
+            raise ToolError(secret)
         for value in (args.get("fields") or {}).values():
             secret = sensitive_content(value)
             if secret:
                 raise ToolError(secret)
+    elif name == "update_reminder":
+        for value in [args["reminder_id"], *args["fields"].values()]:
+            secret = sensitive_content(value)
+            if secret:
+                raise ToolError(secret)
+    elif name == "delete_reminder":
+        secret = sensitive_content(args["reminder_id"])
+        if secret:
+            raise ToolError(secret)
     elif name == "search_web":
         secret = sensitive_content(args["query"]) or _private_search_query(args["query"])
         if secret:
@@ -478,6 +609,7 @@ def _check_content_before_gate(name: str, args: dict[str, Any]) -> None:
 def build_preview(name: str, args: dict[str, Any]) -> dict[str, Any]:
     """Supply the action, target, full content and Lagos time for approval."""
     if name == "write_file":
+        resolve_approved_path(args["path"])
         return {
             "action": "Write file",
             "target": args["path"],
@@ -495,12 +627,36 @@ def build_preview(name: str, args: dict[str, Any]) -> dict[str, Any]:
             "lagos_time": format_lagos(due),
         }
     if name == "update_project":
+        if not get_project(args["project"]):
+            raise ToolError(f"No project found matching '{args['project']}'.")
         return {
             "action": "Update project",
             "target": args["project"],
             "content": json.dumps(args["fields"], ensure_ascii=False, indent=2),
             "note": "Review every field before approving. Cancel is the safe default.",
             "lagos_time": format_lagos(),
+        }
+    if name == "update_reminder":
+        reminder = get_reminder(args["reminder_id"])
+        if not reminder:
+            raise ToolError("Reminder not found.")
+        return {
+            "action": "Update reminder",
+            "target": reminder["text"],
+            "content": json.dumps(args["fields"], ensure_ascii=False, indent=2),
+            "note": "Review the complete reminder changes. Cancel is the safe default.",
+            "lagos_time": format_lagos(reminder["due_at"]),
+        }
+    if name == "delete_reminder":
+        reminder = get_reminder(args["reminder_id"])
+        if not reminder:
+            raise ToolError("Reminder not found.")
+        return {
+            "action": "Delete reminder",
+            "target": reminder["text"],
+            "content": json.dumps(reminder, ensure_ascii=False, indent=2),
+            "note": "This permanently deletes the reminder. Cancel is the safe default.",
+            "lagos_time": format_lagos(reminder["due_at"]),
         }
     return {
         "action": name,
@@ -511,13 +667,23 @@ def build_preview(name: str, args: dict[str, Any]) -> dict[str, Any]:
 
 
 def execute_tool(name: str, arguments: dict[str, Any], approved: bool = False) -> dict[str, Any]:
-    """Validate, gate, execute with timeout, and log the real result."""
+    """Validate, gate, execute safely, and log the real result.
+
+    Mutating handlers are synchronous so no write can outlive the response.
+    Read/HTTP handlers use a timeout wrapper and their own I/O timeouts.
+    """
     try:
         args = validate_inputs(name, arguments)
+        args = dict(args)
+        if name == "set_reminder":
+            # Freeze relative Lagos expressions at preview time. Re-parsing
+            # "in 30 minutes" after approval would move the deadline.
+            args["time"] = utc_iso(parse_lagos_time(args["time"]))
         _check_content_before_gate(name, args)
-    except (ToolError, ValueError) as exc:
+    except (ToolError, TimeParseError, ValueError) as exc:
         res = _failure(str(exc))
-        add_log(name, arguments, res, approved=False)
+        # Do not copy raw private inputs into a log when validation fails.
+        add_log(name, {"validation_error": True}, res, approved=False)
         return res
 
     spec = TOOLS[name]
@@ -551,15 +717,31 @@ def execute_tool(name: str, arguments: dict[str, Any], approved: bool = False) -
         except Exception as exc:  # noqa: BLE001 - report plainly, never invent
             return _failure(f"{name} failed ({exc.__class__.__name__}): {exc}")
 
-    pool = ThreadPoolExecutor(max_workers=1)
-    future = pool.submit(_run)
-    try:
-        res = future.result(timeout=spec["timeout"])
-    except FutureTimeout:
-        res = _failure(f"{name} timed out after {spec['timeout']:.0f}s. No result invented.")
-        future.cancel()
-    finally:
-        pool.shutdown(wait=False, cancel_futures=True)
+    if name in MUTATING_TOOLS:
+        # A Python thread cannot be killed safely. Never return from a mutating
+        # tool while its handler is still running: a late write would violate
+        # the caller's understanding of the result. Local file/SQLite handlers
+        # are synchronous; report an over-budget real result with a warning.
+        started = time.monotonic()
+        res = _run()
+        elapsed = time.monotonic() - started
+        if elapsed > spec["timeout"]:
+            res["warnings"] = [
+                *res.get("warnings", []),
+                f"Completed after the {spec['timeout']:.0f}s budget; inspect the real result and action log.",
+            ]
+    else:
+        # Read-only handlers and HTTP search may use the existing timeout
+        # wrapper. They cannot write files, memories, reminders or projects.
+        pool = ThreadPoolExecutor(max_workers=1)
+        future = pool.submit(_run)
+        try:
+            res = future.result(timeout=spec["timeout"])
+        except FutureTimeout:
+            res = _failure(f"{name} timed out after {spec['timeout']:.0f}s. No result invented.")
+            future.cancel()
+        finally:
+            pool.shutdown(wait=False, cancel_futures=True)
 
     add_log(name, args, res, approved=bool(spec["approval"] and approved))
     return res
