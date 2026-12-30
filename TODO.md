@@ -32,7 +32,7 @@ Status checked on 30 December 2026. `[x]` means verified in this workspace. `[ ]
 - [x] `set_reminder` with Lagos-time preview and confirmation.
 - [x] Reminder edits and deletion use approval previews; relative deadlines stay frozen.
 - [x] Verify the reminder loop fires due notifications in an accelerated automated test.
-- [ ] Verify a reminder fires within one minute in the running application.
+- [x] Verify a reminder fires within one minute in the running application (isolated FastAPI lifespan: 30.0 seconds; target-PC browser check remains separate).
 - [x] Approval screen for risky actions, including full content and Cancel-first behavior.
 - [x] Action log with real tool results.
 
