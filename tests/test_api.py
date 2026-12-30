@@ -91,6 +91,27 @@ def test_write_approval_screen_has_full_content_and_cancel(jarvis_env):
         assert path.read_text(encoding="utf-8") == "before"
 
 
+def test_memory_edit_and_delete(jarvis_env):
+    with TestClient(app) as client:
+        created = client.post(
+            "/api/memories",
+            headers=HEADERS,
+            json={"category": "preference", "content": "Sir prefers water", "source": "told by Sir"},
+        )
+        assert created.status_code == 200, created.text
+        memory_id = created.json()["memory"]["id"]
+
+        edited = client.patch(
+            f"/api/memories/{memory_id}", headers=HEADERS, json={"content": "Sir prefers tea"}
+        )
+        assert edited.status_code == 200, edited.text
+        assert edited.json()["memory"]["content"] == "Sir prefers tea"
+
+        deleted = client.delete(f"/api/memories/{memory_id}", headers=HEADERS)
+        assert deleted.status_code == 200
+        assert all(row["id"] != memory_id for row in db.list_memories())
+
+
 def test_project_edit_uses_approval_gate(jarvis_env):
     project = db.add_project("Register project", "Objective", "unverified", "Before")
     with TestClient(app) as client:
