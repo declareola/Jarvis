@@ -93,13 +93,13 @@ def test_relative_reminder_deadline_is_frozen_in_approval(jarvis_env, monkeypatc
     assert result["approval_required"] is True
     approval_id = result["data"]["approval_id"]
     stored_input = json.loads(db.get_approval(approval_id)["input"])
-    assert stored_input["time"] == "2026-12-30T17:00:00Z"
+    assert stored_input["time"] == "2026-12-30T17:00:00.000000Z"
 
     monkeypatch.setattr(tools, "parse_lagos_time", original_parser)
     db.resolve_approval(approval_id, True)
     completed = tools.execute_approved(approval_id)
     assert completed["ok"] is True
-    assert db.list_reminders()[0]["due_at"] == "2026-12-30T17:00:00Z"
+    assert db.list_reminders()[0]["due_at"] == "2026-12-30T17:00:00.000000Z"
 
 
 def test_reminder_loop_fires_due_notification_with_accelerated_clock(monkeypatch, jarvis_env):

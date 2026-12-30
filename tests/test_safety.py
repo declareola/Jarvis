@@ -319,7 +319,7 @@ def test_storage_validation_and_utc_normalization(jarvis_env):
 
     reminder = db.add_reminder("  Take a break  ", "2026-12-30T18:00:00+01:00")
     assert reminder["text"] == "Take a break"
-    assert reminder["due_at"] == "2026-12-30T17:00:00Z"
+    assert reminder["due_at"] == "2026-12-30T17:00:00.000000Z"
 
 
 def test_memory_category_changes_keep_expiry_correct(jarvis_env):
@@ -363,6 +363,25 @@ def test_notification_cursor_handles_identical_timestamps(jarvis_env):
         conn.execute("UPDATE notifications SET id='0', created_at=? WHERE id=?", (timestamp, third["id"]))
     page = db.list_notifications(since=timestamp, last_id="a")
     assert [row["message"] for row in page] == ["third"]
+
+
+def test_timestamp_migration_restores_chronological_order(jarvis_env):
+    later = db.add_notification("test", "later fractional")
+    earlier = db.add_notification("test", "earlier exact second")
+    with db.connect() as conn:
+        conn.execute("PRAGMA user_version=0")
+        conn.execute(
+            "UPDATE notifications SET created_at=? WHERE id=?",
+            ("2026-12-30T00:00:00.100000Z", later["id"]),
+        )
+        conn.execute(
+            "UPDATE notifications SET created_at=? WHERE id=?",
+            ("2026-12-30T00:00:00Z", earlier["id"]),
+        )
+    db.init_db(seed_if_empty=False)
+    rows = db.list_notifications(since="2026-12-29T00:00:00.000000Z")
+    assert [row["message"] for row in rows] == ["earlier exact second", "later fractional"]
+    assert rows[0]["created_at"] == "2026-12-30T00:00:00.000000Z"
 
 
 def test_core_prompt_contains_safety_and_bible_rules(jarvis_env):

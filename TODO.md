@@ -37,7 +37,7 @@ Status checked on 30 December 2026. `[x]` means verified in this workspace. `[ ]
 - [x] Action log with real tool results.
 
 ## M3: Prove it
-- [ ] Run all tests in TESTING.md. The 50 automated tests pass, but model- and provider-dependent checks remain.
+- [ ] Run all tests in TESTING.md. The 51 automated tests pass, but model- and provider-dependent checks remain.
 - [x] Back up the database and restore it once. Verified against a temporary copy; all 18 tables matched.
 - [ ] Use daily for one week and log failures.
 - [ ] Fix the top five failures from that daily-use log.

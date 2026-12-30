@@ -173,6 +173,43 @@ END;
 """
 
 
+TIMESTAMP_COLUMNS = {
+    "messages": ("created_at",),
+    "memories": ("updated_at", "expires_at"),
+    "projects": ("updated_at", "status_updated_at"),
+    "decisions": ("created_at",),
+    "reminders": ("due_at", "created_at"),
+    "tool_log": ("created_at",),
+    "approvals": ("created_at", "resolved_at"),
+    "notifications": ("created_at",),
+}
+
+
+def _normalize_stored_timestamps(conn: sqlite3.Connection) -> None:
+    """One-time migration to fixed-width UTC ISO timestamps."""
+    for table, columns in TIMESTAMP_COLUMNS.items():
+        selected = ", ".join(columns)
+        rows = conn.execute(f"SELECT rowid AS _rowid, {selected} FROM {table}").fetchall()
+        for row in rows:
+            changes: dict[str, str] = {}
+            for column in columns:
+                value = row[column]
+                if value is None:
+                    continue
+                try:
+                    normalized = utc_iso(parse_utc(value))
+                except (TypeError, ValueError, OverflowError):
+                    continue
+                if normalized != value:
+                    changes[column] = normalized
+            if changes:
+                assignments = ", ".join(f"{column}=?" for column in changes)
+                conn.execute(
+                    f"UPDATE {table} SET {assignments} WHERE rowid=?",
+                    (*changes.values(), row["_rowid"]),
+                )
+
+
 def init_db(seed_if_empty: bool = True) -> None:
     with connect() as conn:
         conn.executescript(SCHEMA)
@@ -180,6 +217,9 @@ def init_db(seed_if_empty: bool = True) -> None:
         if "status_updated_at" not in project_columns:
             conn.execute("ALTER TABLE projects ADD COLUMN status_updated_at TEXT")
         conn.execute("UPDATE projects SET status_updated_at=updated_at WHERE status_updated_at IS NULL")
+        if conn.execute("PRAGMA user_version").fetchone()[0] < 1:
+            _normalize_stored_timestamps(conn)
+            conn.execute("PRAGMA user_version=1")
         if seed_if_empty:
             count = conn.execute("SELECT COUNT(*) FROM projects").fetchone()[0]
             if count == 0:

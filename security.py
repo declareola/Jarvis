@@ -45,7 +45,9 @@ def utc_iso(dt: datetime | None = None) -> str:
     d = dt or utc_now()
     if d.tzinfo is None:
         d = d.replace(tzinfo=timezone.utc)
-    return d.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+    # Fixed-width microseconds keep ISO timestamps lexicographically ordered
+    # in SQLite, including exact-second values versus fractional values.
+    return d.astimezone(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
 
 
 def parse_utc(value: str) -> datetime:
