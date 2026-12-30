@@ -41,6 +41,11 @@ Check licences before any commercial use. The maintained Piper project is GPL-3.
 | decisions | id, project_id, decision, reason, created_at |
 | reminders | id, text, due_at, state |
 | tool_log | id, tool, input, result, approved, created_at |
+| priorities | id, position (1-3 unique), title, project_id, updated_at |
+| email_drafts | id, to_addr, subject, body, status (draft/sent), created_at, updated_at |
+
+Backups are dated SQLite files under `data/backups/` (online backup API);
+deleted files move to `data/trash/` instead of being erased.
 
 ## Rules
 

@@ -113,6 +113,17 @@ textarea { flex: 1; resize: none; max-height: 180px; min-height: 44px; line-heig
 .empty { color: var(--muted); font-size: 13px; padding: 24px 0; text-align: center; }
 .toast { position: fixed; bottom: 24px; right: 24px; padding: 12px 16px; background: var(--panel-2); border: 1px solid var(--accent); border-radius: 10px; font-size: 13px; z-index: 50; box-shadow: 0 12px 30px rgba(0,0,0,.4); }
 
+.inline-select { padding: 6px 9px; font-size: 12px; }
+.voice-btn.active { background: rgba(252,129,129,.16); border-color: rgba(252,129,129,.5); color: var(--red); }
+.voice-btn.on { background: var(--accent-dim); border-color: var(--accent); color: var(--accent); }
+.voice-status { color: var(--accent); }
+.briefing-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; }
+.briefing-grid h4 { margin: 0 0 8px; font-size: 13px; letter-spacing: .04em; }
+.briefing-grid ul { margin: 0; padding-left: 18px; font-size: 13px; line-height: 1.55; }
+.briefing-note { font-size: 12px; color: var(--amber); margin-top: 10px; }
+.file-row { cursor: pointer; }
+.file-row:hover { border-color: var(--accent); }
+
 @media (max-width: 780px) {
   .shell { flex-direction: column; }
   .sidebar { width: 100%; height: auto; flex-direction: row; align-items: center; padding: 10px; gap: 10px; }

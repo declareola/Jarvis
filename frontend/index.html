@@ -28,9 +28,12 @@
       </div>
       <nav class="nav" id="nav">
         <button class="nav-item active" data-view="chat"><span>Chat</span></button>
+        <button class="nav-item" data-view="briefing"><span>Briefing</span></button>
         <button class="nav-item" data-view="memory"><span>Memory</span><em id="badge-memory"></em></button>
         <button class="nav-item" data-view="projects"><span>Projects</span></button>
         <button class="nav-item" data-view="reminders"><span>Reminders</span></button>
+        <button class="nav-item" data-view="email"><span>Email</span><em id="badge-email"></em></button>
+        <button class="nav-item" data-view="files"><span>Files</span></button>
         <button class="nav-item" data-view="approvals"><span>Approvals</span><em id="badge-approvals" class="hot"></em></button>
         <button class="nav-item" data-view="log"><span>Action log</span></button>
         <button class="nav-item" data-view="settings"><span>Settings</span></button>
@@ -47,6 +50,19 @@
         <header class="topbar">
           <div><h2>Good to see you, Sir.</h2><p class="muted" id="chat-sub">Everything is local unless you ask for a web search.</p></div>
           <div class="topbar-actions">
+            <label class="toggle"><span>Specialist</span>
+              <select id="specialist-select" class="inline-select">
+                <option value="general">JARVIS</option>
+                <option value="auto">Auto</option>
+                <option value="author">Author &amp; Editor</option>
+                <option value="tech">Tech Builder</option>
+                <option value="prime_time">Prime Time World</option>
+                <option value="business">Business Builder</option>
+                <option value="bible">Bible Study</option>
+                <option value="research">Researcher</option>
+              </select>
+            </label>
+            <label class="toggle"><input type="checkbox" id="read-aloud"><span>Read replies aloud</span></label>
             <label class="toggle"><input type="checkbox" id="full-charter"><span>Full charter</span></label>
             <button class="btn ghost" id="new-chat">New chat</button>
           </div>
@@ -56,11 +72,34 @@
           <div class="composer">
             <div id="approval-banner" class="approval-banner hidden"></div>
             <form id="chat-form" class="composer-form">
+              <button class="btn ghost voice-btn" id="mic-btn" type="button" title="Push-to-talk voice input">Voice input</button>
+              <button class="btn ghost voice-btn" id="wake-btn" type="button" title="Listen for &quot;Hey JARVIS&quot;, then speak your command">Wake word: Off</button>
               <textarea id="chat-input" rows="1" placeholder="Ask JARVIS, Sir…" required></textarea>
               <button class="btn primary" id="send-btn" type="submit">Send</button>
             </form>
-            <div class="hint">Enter to send · Shift+Enter for a new line · Write and delete actions require your approval</div>
+            <div class="hint">Enter to send · Shift+Enter for a new line · Voice input fills and sends your words; write, send and delete actions still require your on-screen approval</div>
+            <div id="voice-status" class="hint voice-status hidden"></div>
           </div>
+        </div>
+      </section>
+
+      <!-- BRIEFING -->
+      <section id="view-briefing" class="view">
+        <header class="topbar"><div><h2>Daily briefing</h2><p class="muted">Priorities, reminders, approvals, stale projects — plus calendar and email when configured.</p></div>
+          <div class="topbar-actions"><button class="btn" id="briefing-refresh">Refresh briefing</button></div></header>
+        <div class="panel-scroll">
+          <div class="card">
+            <h3>Top three priorities</h3>
+            <p class="muted">Set these once. JARVIS uses them for “What should I work on?” and the daily briefing.</p>
+            <form id="priority-form" class="form-row">
+              <select id="priority-position"><option value="1">1st</option><option value="2">2nd</option><option value="3">3rd</option></select>
+              <input id="priority-title" placeholder="Priority title, e.g. Finish AfriScope PRD draft" required>
+              <input id="priority-project" placeholder="Linked project name (optional)">
+              <button class="btn primary" type="submit">Set priority</button>
+            </form>
+            <div id="priority-list" class="list" style="margin-top:12px"></div>
+          </div>
+          <div id="briefing-body"><div class="empty">Loading briefing…</div></div>
         </div>
       </section>
 
@@ -94,6 +133,17 @@
           </form>
           <input id="project-search" class="search" placeholder="Search projects…">
           <div id="project-list" class="list"></div>
+          <div class="card" style="margin-top:18px">
+            <h3>Decisions</h3>
+            <p class="muted">Recorded decisions per project, newest first.</p>
+            <form id="decision-form" class="form-row">
+              <input id="decision-project" placeholder="Project name" required>
+              <input id="decision-text" placeholder="Decision taken" required>
+              <input id="decision-reason" placeholder="Reason (optional)">
+              <button class="btn primary" type="submit">Record decision</button>
+            </form>
+            <div id="decision-list" class="list" style="margin-top:12px"></div>
+          </div>
         </div>
       </section>
 
@@ -108,6 +158,45 @@
           </form>
           <div id="reminder-preview" class="card preview hidden"></div>
           <div id="reminder-list" class="list"></div>
+        </div>
+      </section>
+
+      <!-- EMAIL -->
+      <section id="view-email" class="view">
+        <header class="topbar"><div><h2>Email</h2><p class="muted">Read when a mailbox is configured. Drafts save locally; sending always needs approval.</p></div></header>
+        <div class="panel-scroll">
+          <form id="email-search-form" class="card form-row">
+            <input id="email-query" placeholder="Search inbox (optional keywords)">
+            <button class="btn primary" type="submit">Load inbox</button>
+          </form>
+          <div id="email-status" class="muted"></div>
+          <div id="email-list" class="list"></div>
+          <div class="card">
+            <h3>New draft</h3>
+            <form id="draft-form">
+              <div class="form-row">
+                <input id="draft-to" type="email" placeholder="To" required>
+                <input id="draft-subject" placeholder="Subject">
+              </div>
+              <textarea id="draft-body" rows="5" placeholder="Write the email…" required style="width:100%;margin-top:10px"></textarea>
+              <div class="form-row" style="margin-top:10px"><button class="btn primary" type="submit">Save draft</button></div>
+            </form>
+            <div id="draft-send-preview" class="card preview hidden" style="margin-top:12px"></div>
+          </div>
+          <h3>Drafts</h3>
+          <div id="draft-list" class="list"></div>
+        </div>
+      </section>
+
+      <!-- FILES -->
+      <section id="view-files" class="view">
+        <header class="topbar"><div><h2>Approved folders</h2><p class="muted">Files JARVIS may read. Writes and deletes need your approval.</p></div>
+          <div class="topbar-actions"><button class="btn ghost" id="files-up">Up one folder</button><button class="btn" id="files-refresh">Refresh</button></div></header>
+        <div class="panel-scroll">
+          <div class="muted" id="files-current"></div>
+          <div id="files-list" class="list"></div>
+          <div id="file-preview" class="card preview hidden"></div>
+          <div id="file-delete-preview" class="card preview hidden"></div>
         </div>
       </section>
 
@@ -128,6 +217,10 @@
         <header class="topbar"><div><h2>Settings</h2><p class="muted">Your data stays local and is easy to export or delete.</p></div></header>
         <div class="panel-scroll">
           <div class="card"><h3>System</h3><div id="settings-status" class="kv"></div></div>
+          <div class="card"><h3>Backup &amp; restore</h3><p class="muted">Take a dated database backup, or restore one. Restoring replaces the current database, so export or back up first.</p>
+            <button class="btn" id="backup-btn">Back up now</button>
+            <div id="backup-list" class="list" style="margin-top:12px"></div>
+          </div>
           <div class="card"><h3>Export</h3><p class="muted">Download everything JARVIS has stored as JSON.</p><button class="btn" id="export-btn">Export data</button></div>
           <div class="card danger-zone"><h3>Delete all data</h3><p class="muted">Permanently removes messages, memories, projects, decisions, reminders, approvals, logs and notifications.</p>
             <div class="form-row"><input id="wipe-phrase" placeholder="Type DELETE ALL DATA"><button class="btn danger" id="wipe-btn">Delete everything</button></div>

@@ -36,6 +36,12 @@ JARVIS is the local-first MVP described in `PRD.md`: streaming text chat, persis
 - `JARVIS_OLLAMA_URL` defaults to `http://127.0.0.1:11434` and is used only by the backend.
 - For a hosted OpenAI-compatible model, set `JARVIS_LLM_BASE_URL`, `JARVIS_LLM_MODEL`, and optionally `JARVIS_LLM_API_KEY` in `.env` or the hosting secret store.
 - Web search uses either a self-hosted `JARVIS_SEARXNG_URL` or `BRAVE_SEARCH_API_KEY`. Without one, search returns a plain configuration error and never invents sources.
+- Calendar (read) uses a private ICS feed (`JARVIS_CALENDAR_ICS_URL`), a local `.ics` export (`JARVIS_CALENDAR_ICS_FILE`), or the Google Calendar API (`GOOGLE_ACCESS_TOKEN`). Unconfigured calendar and email are reported plainly in the briefing and in chat; they are never invented.
+- Email: Gmail API with `GOOGLE_ACCESS_TOKEN`, or `JARVIS_IMAP_*` for reading and `JARVIS_SMTP_*` for sending. Drafts save locally; sending always goes through the approval gate with the full text shown.
+- Voice: the UI uses the browser Web Speech API (push-to-talk, "Hey JARVIS" wake word in Chrome/Edge, read-aloud replies). Server adapters are optional extras: install `requirements-voice.txt` for faster-whisper transcription, and set `JARVIS_PIPER_BINARY` + `JARVIS_PIPER_VOICE` for local Piper speech. Spoken requests land in the same approval gate as typed ones.
+- Daily briefing (`JARVIS_BRIEFING_TIME`, default 07:00 Lagos): the Briefing view shows Sir's top-three priorities, due reminders, pending approvals, stale projects, and configured calendar/email. The background loop posts a once-a-day notification when the time passes.
+- Specialists: pick JARVIS, Author & Editor, Tech Builder, Prime Time World, Business Builder, Bible Study, or Researcher per chat (or Auto). A specialist changes the working prompt only; every safety gate stays the same.
+- Backups: Settings can create a dated SQLite backup and restore one (restore asks you to type `RESTORE BACKUP`).
 - Times are stored as UTC ISO timestamps and displayed in `Africa/Lagos` (WAT).
 - Passwords, ID numbers, and card or bank numbers are rejected before memory, reminder, project, search, or approval records are created. Do not put client or manuscript text in web search queries.
 
@@ -45,7 +51,7 @@ JARVIS is the local-first MVP described in `PRD.md`: streaming text chat, persis
 python -m pytest -q
 ```
 
-The automated suite covers restart-safe memory, path traversal and symlink refusal, approval cancellation and execution, backups, real tool-result logging, failed searches, injection-like tool output, UTC/Lagos reminder conversion, reminder firing, token/origin checks, export, and wipe. Model-specific quality checks from `TESTING.md` still require the configured Ollama model and a search provider; they are not replaced by mocks.
+The automated suite (44 tests) covers restart-safe memory, path traversal and symlink refusal, approval cancellation and execution, backups and restore, real tool-result logging, failed searches, injection-like tool output, UTC/Lagos reminder conversion, reminder firing, token/origin checks, export, and wipe — plus ICS calendar parsing and recurrence, the email draft-to-approved-send flow, file listing and trash deletion, priorities, the daily briefing, specialists, and honest voice-adapter failures. Model-specific quality checks from `TESTING.md` still require the configured Ollama model and a search provider; they are not replaced by mocks. Run `python scripts/check_model.py` for the M0 timing check (first words within 5 seconds), and open `/api/health` for a dependency report.
 
 ## Vercel
 
@@ -62,4 +68,6 @@ Vercel's `/tmp` filesystem is ephemeral and is not a durable multi-instance data
 
 ## Scope
 
-Voice, calendar, email, wake word, smart-home control, arbitrary terminal commands, and specialist sub-agents are intentionally not included in this MVP.
+Built: streaming chat with specialists, persistent memory, project register with decisions, top-three priorities, daily briefing, web search with sources, approved-folder file browse/read/write/delete (to trash), Lagos reminders, Google/ICS calendar read, email read/draft/send behind approval, browser voice input/output with optional local Whisper/Piper adapters, wake word in Chromium browsers, backup/restore, export and wipe.
+
+Still intentionally out of scope: smart-home control, mouse/keyboard control, arbitrary terminal commands, automatic social posting, and multiple user accounts. Specialist "agents" are prompt profiles under the one orchestrator (ARCHITECTURE.md: no sub-agents in this design); wake word uses the browser Speech API rather than a server openWakeWord model, which is listed as an optional future adapter in `voice.py`'s notes.

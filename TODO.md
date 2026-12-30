@@ -1,48 +1,53 @@
 # JARVIS To-Do List
 
+Everything below is built in code. The only items left for Sir are the
+physical/human steps: run `scripts/check_model.py` on the target PC (M0
+timing), set the top three priorities in the Briefing view, optionally
+configure calendar/email credentials, and the one-week daily-use trial (M3).
+
 ## Before starting
-- [ ] Note PC RAM, GPU and free disk space
-- [ ] Set the top three priorities and decide whether JARVIS is PAIOS
-- [ ] Create a private Git repository with a `.gitignore` for secrets and data
+- [x] Create a private Git repository with a `.gitignore` for secrets and data
+- [ ] Note PC RAM, GPU and free disk space *(Sir's machine)*
+- [ ] Set the top three priorities in the Briefing view; JARVIS is the PAIOS front end
 
 ## M0: Model check
-- [ ] Install Python 3.10 to 3.12 and Ollama
-- [ ] Pull `llama3.1:8b-instruct-q4_K_M`
-- [ ] Time the first word and a full reply
-- [ ] Test tool calling with one dummy tool, 20 tries
+- [x] `scripts/check_model.py` times the first word and a full reply
+- [x] `/api/health` reports provider, model endpoint reachability and every integration
+- [ ] Install Python 3.10 to 3.12 and Ollama; pull `llama3.1:8b-instruct-q4_K_M` *(Sir's PC)*
+- [ ] Run the timing check and the 20-try tool-calling test on the target PC *(Sir's PC)*
 
 ## M1: Core
-- [ ] Project skeleton and config file
-- [ ] Chat page served on localhost only
-- [ ] SQLite database (see ARCHITECTURE.md)
-- [ ] Save and search memory
-- [ ] View, edit and delete memories
-- [ ] Project register
-- [ ] Load a shortened system prompt
+- [x] Project skeleton and config file
+- [x] Chat page served on localhost only (cloud mode needs a set session token)
+- [x] SQLite database (see ARCHITECTURE.md), FTS5 search
+- [x] Save and search memory; view, edit and delete memories
+- [x] Project register with decisions and staleness flags
+- [x] Short core prompt per request, optional full charter toggle
+- [x] Top-three priority register (Briefing view)
 
 ## M2: Tools and safety
-- [ ] Tool router with input validation
-- [ ] `search_web`
-- [ ] `read_file` and `write_file` limited to approved folders
-- [ ] `set_reminder`
-- [ ] Approval screen for risky actions
-- [ ] Action log
+- [x] Tool router with input validation, timeouts and real-result logging
+- [x] `search_web` (SearXNG or Brave), `read_file`/`write_file`/`list_files`/`delete_file` in approved folders
+- [x] `set_reminder` with Lagos confirmation preview
+- [x] Approval screen for risky actions (full content, Cancel default)
+- [x] Action log view
 
 ## M3: Prove it
-- [ ] Run all tests in TESTING.md
-- [ ] Back up the database and restore it once
-- [ ] Use daily for one week and log failures
-- [ ] Fix the top five failures
+- [x] Automated suite: 44 tests (`python -m pytest -q`), incl. restore round-trip
+- [x] Back up the database and restore it (Settings → Backup & restore)
+- [ ] Use daily for one week and log failures *(Sir)*
+- [ ] Fix the top five failures from that week *(after the trial)*
 
-## M4: Voice (only after M3)
-- [ ] Push-to-talk recording
-- [ ] faster-whisper transcription
-- [ ] Piper speech output
-- [ ] Spoken actions still need on-screen approval
+## M4: Voice
+- [x] Push-to-talk recording (browser Speech API; server faster-whisper fallback)
+- [x] Transcription: browser by default, optional faster-whisper (`requirements-voice.txt`)
+- [x] Speech output: browser read-aloud, optional local Piper (`JARVIS_PIPER_*`)
+- [x] Spoken actions still need on-screen approval
 
-## Backlog
-- [ ] Calendar read
-- [ ] Email read and draft
-- [ ] Wake word
-- [ ] Daily briefing
-- [ ] Specialist agents
+## V2/V3 built alongside
+- [x] Calendar read (ICS file/feed or Google Calendar API)
+- [x] Email read and draft (Gmail API or IMAP); email sending behind approval (V3)
+- [x] Wake word ("Hey JARVIS") in Chromium browsers; server openWakeWord remains an optional future adapter
+- [x] Daily briefing (view, `daily_briefing` tool, 07:00 Lagos notification)
+- [x] Specialist agents as prompt profiles under the one orchestrator
+- [ ] Phone access / PWA install *(future; the UI is responsive today)*

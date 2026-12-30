@@ -10,8 +10,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from config import CONFIG, LAGOS_TZ
-from db import list_projects, search_memories
+from db import list_priorities, list_projects, search_memories
 from security import format_lagos, sensitive_content, utc_iso
+from specialists import specialist_addendum, suggest_specialist
 
 ROOT = Path(__file__).resolve().parent
 
@@ -45,12 +46,28 @@ def full_charter() -> str:
     return CORE_PROMPT
 
 
-def build_system_prompt(user_message: str, include_full_charter: bool = False) -> str:
+def build_system_prompt(user_message: str, include_full_charter: bool = False, specialist: str = "general") -> str:
     now_lagos = format_lagos(utc_iso())
     charter = full_charter() if include_full_charter else CORE_PROMPT
     if sensitive_content(charter):
         charter = CORE_PROMPT + "\nThe optional full charter was withheld because it contains possible sensitive content."
     parts = [charter]
+
+    resolved_specialist = suggest_specialist(user_message) if (specialist or "").strip().lower() == "auto" else specialist
+    addendum = specialist_addendum(resolved_specialist)
+    if addendum:
+        parts.append(addendum)
+
+    try:
+        priorities = [p for p in list_priorities() if not sensitive_content(p["title"])]
+    except Exception:  # noqa: BLE001 - priorities are context, never a reason to fail the turn
+        priorities = []
+    if priorities:
+        lines = []
+        for priority in priorities:
+            suffix = f" (project: {priority['project_name']})" if priority.get("project_name") else ""
+            lines.append(f"{priority['position']}. {priority['title']}{suffix}")
+        parts.append("SIR'S TOP THREE PRIORITIES (confirmed register, most important first)\n" + "\n".join(lines))
     parts.append(
         f"CONTEXT\nCurrent time: {now_lagos} ({LAGOS_TZ}). UTC now: {utc_iso()}. Times are stored UTC and shown in Africa/Lagos."
     )

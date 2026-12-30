@@ -127,6 +127,26 @@ CREATE TABLE IF NOT EXISTS notifications (
     created_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS priorities (
+    id TEXT PRIMARY KEY,
+    position INTEGER NOT NULL UNIQUE CHECK (position BETWEEN 1 AND 3),
+    title TEXT NOT NULL,
+    project_id TEXT REFERENCES projects(id) ON DELETE SET NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS email_drafts (
+    id TEXT PRIMARY KEY,
+    to_addr TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    body TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'draft',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_email_drafts_status ON email_drafts(status, updated_at);
+CREATE INDEX IF NOT EXISTS idx_priorities_position ON priorities(position);
+
 CREATE VIRTUAL TABLE IF NOT EXISTS memories_fts USING fts5(content, category, content='memories', content_rowid='rowid');
 CREATE TRIGGER IF NOT EXISTS memories_ai AFTER INSERT ON memories BEGIN
   INSERT INTO memories_fts(rowid, content, category) VALUES (new.rowid, new.content, new.category);
@@ -630,11 +650,246 @@ def list_notifications(since: str = "", limit: int = 50) -> list[dict[str, Any]]
 
 def export_all() -> dict[str, Any]:
     with connect() as conn:
-        tables = ["messages", "memories", "projects", "decisions", "reminders", "tool_log", "approvals", "notifications"]
+        tables = ["messages", "memories", "projects", "decisions", "reminders", "tool_log", "approvals", "notifications", "priorities", "email_drafts"]
         return {t: rows_to_dicts(conn.execute(f"SELECT * FROM {t}").fetchall()) for t in tables}
 
 
 def wipe_all() -> None:
     with connect() as conn:
-        for table in ["messages", "memories", "projects", "decisions", "reminders", "tool_log", "approvals", "notifications"]:
+        for table in ["messages", "memories", "projects", "decisions", "reminders", "tool_log", "approvals", "notifications", "priorities", "email_drafts"]:
             conn.execute(f"DELETE FROM {table}")
+
+
+def notification_exists(kind: str, created_prefix: str) -> bool:
+    """True when a notification of this kind was already created on that date (UTC prefix)."""
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT 1 FROM notifications WHERE kind=? AND created_at LIKE ? LIMIT 1",
+            (kind, created_prefix + "%"),
+        ).fetchone()
+    return row is not None
+
+
+# ---- Priorities (Sir's top three) ----
+
+def list_priorities() -> list[dict[str, Any]]:
+    with connect() as conn:
+        rows = conn.execute(
+            """SELECT pr.*, p.name AS project_name FROM priorities pr
+               LEFT JOIN projects p ON p.id = pr.project_id
+               ORDER BY pr.position ASC"""
+        ).fetchall()
+    return rows_to_dicts(rows)
+
+
+def set_priority(position: int, title: str, project_id: str = "") -> dict[str, Any]:
+    _refuse_sensitive(title)
+    if position not in (1, 2, 3):
+        raise ValueError("Priority position must be 1, 2 or 3.")
+    title = title.strip()
+    if not title:
+        raise ValueError("Priority title must not be empty.")
+    linked = project_id.strip() or None
+    now = utc_iso()
+    with connect() as conn:
+        if linked is not None:
+            exists = conn.execute("SELECT id FROM projects WHERE id=?", (linked,)).fetchone()
+            if not exists:
+                raise ValueError("Priority project not found.")
+        existing = conn.execute("SELECT id FROM priorities WHERE position=?", (position,)).fetchone()
+        if existing:
+            conn.execute(
+                "UPDATE priorities SET title=?, project_id=?, updated_at=? WHERE id=?",
+                (title, linked, now, existing["id"]),
+            )
+            row_id = existing["id"]
+        else:
+            row_id = new_id()
+            conn.execute(
+                "INSERT INTO priorities(id,position,title,project_id,updated_at) VALUES (?,?,?,?,?)",
+                (row_id, position, title, linked, now),
+            )
+        row = conn.execute(
+            """SELECT pr.*, p.name AS project_name FROM priorities pr
+               LEFT JOIN projects p ON p.id = pr.project_id WHERE pr.id=?""",
+            (row_id,),
+        ).fetchone()
+    return dict(row)
+
+
+def delete_priority(priority_id: str) -> bool:
+    with connect() as conn:
+        cur = conn.execute("DELETE FROM priorities WHERE id=?", (priority_id,))
+    return bool(cur.rowcount)
+
+
+# ---- Email drafts (read/draft in V2; sending always needs approval) ----
+
+def add_draft(to_addr: str, subject: str, body: str) -> dict[str, Any]:
+    _refuse_sensitive({"to": to_addr, "subject": subject, "body": body})
+    now = utc_iso()
+    row = {
+        "id": new_id(),
+        "to_addr": to_addr.strip(),
+        "subject": subject.strip(),
+        "body": body,
+        "status": "draft",
+        "created_at": now,
+        "updated_at": now,
+    }
+    with connect() as conn:
+        conn.execute(
+            """INSERT INTO email_drafts(id,to_addr,subject,body,status,created_at,updated_at)
+               VALUES (:id,:to_addr,:subject,:body,:status,:created_at,:updated_at)""",
+            row,
+        )
+    return row
+
+
+def get_draft(draft_id: str) -> dict[str, Any] | None:
+    with connect() as conn:
+        row = conn.execute("SELECT * FROM email_drafts WHERE id=?", (draft_id,)).fetchone()
+    return dict(row) if row else None
+
+
+def list_drafts(status: str = "") -> list[dict[str, Any]]:
+    with connect() as conn:
+        if status:
+            rows = conn.execute(
+                "SELECT * FROM email_drafts WHERE status=? ORDER BY updated_at DESC", (status,)
+            ).fetchall()
+        else:
+            rows = conn.execute("SELECT * FROM email_drafts ORDER BY updated_at DESC").fetchall()
+    return rows_to_dicts(rows)
+
+
+def update_draft(draft_id: str, fields: dict[str, Any]) -> dict[str, Any] | None:
+    _refuse_sensitive(fields)
+    allowed = {"to_addr", "subject", "body", "status"}
+    fields = {k: v for k, v in fields.items() if k in allowed}
+    if not fields:
+        return get_draft(draft_id)
+    fields["updated_at"] = utc_iso()
+    sets = ", ".join(f"{k}=:{k}" for k in fields)
+    with connect() as conn:
+        cur = conn.execute(f"UPDATE email_drafts SET {sets} WHERE id=:id", {**fields, "id": draft_id})
+        if not cur.rowcount:
+            return None
+        row = conn.execute("SELECT * FROM email_drafts WHERE id=?", (draft_id,)).fetchone()
+    return dict(row) if row else None
+
+
+def delete_draft(draft_id: str) -> bool:
+    with connect() as conn:
+        cur = conn.execute("DELETE FROM email_drafts WHERE id=?", (draft_id,))
+    return bool(cur.rowcount)
+
+
+def set_draft_status(draft_id: str, status: str) -> dict[str, Any] | None:
+    return update_draft(draft_id, {"status": status})
+
+
+# ---- Backup & restore (M3: back up, restore once, prove it) ----
+
+BACKUP_PREFIX = "jarvis-backup-"
+
+
+def _backups_dir() -> Any:
+    folder = CONFIG.data_dir / "backups"
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
+
+
+def backup_db() -> dict[str, Any]:
+    """Take a consistent online backup of the SQLite database."""
+    import datetime as _dt
+
+    stamp = _dt.datetime.now(_dt.timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+    name = f"{BACKUP_PREFIX}{stamp}.db"
+    dest = _backups_dir() / name
+    suffix = 1
+    while dest.exists():
+        suffix += 1
+        name = f"{BACKUP_PREFIX}{stamp}-{suffix}.db"
+        dest = _backups_dir() / name
+    src = sqlite3.connect(str(CONFIG.db_path), timeout=15)
+    try:
+        dst = sqlite3.connect(str(dest), timeout=15)
+        try:
+            with dst:
+                src.backup(dst)
+        finally:
+            dst.close()
+    finally:
+        src.close()
+    return {"name": name, "size": dest.stat().st_size, "created_at": utc_iso()}
+
+
+def list_backups() -> list[dict[str, Any]]:
+    folder = _backups_dir()
+    out = []
+    for path in sorted(folder.glob(f"{BACKUP_PREFIX}*.db"), key=lambda p: p.name, reverse=True):
+        try:
+            stat = path.stat()
+            created = _dt_from_name(path.name) or utc_iso(_dt_from_mtime(stat.st_mtime))
+        except OSError:
+            continue
+        out.append({"name": path.name, "size": stat.st_size, "created_at": created})
+    return out
+
+
+def _dt_from_name(name: str) -> str | None:
+    import datetime as _dt
+
+    raw = name[len(BACKUP_PREFIX):-3] if name.startswith(BACKUP_PREFIX) and name.endswith(".db") else ""
+    raw = raw.split("-")[0]
+    try:
+        parsed = _dt.datetime.strptime(raw, "%Y%m%dT%H%M%S%fZ").replace(tzinfo=_dt.timezone.utc)
+    except ValueError:
+        return None
+    return utc_iso(parsed)
+
+
+def _dt_from_mtime(mtime: float) -> Any:
+    import datetime as _dt
+
+    return _dt.datetime.fromtimestamp(mtime, tz=_dt.timezone.utc)
+
+
+def restore_backup(name: str) -> dict[str, Any]:
+    """Restore a backup created by backup_db(). The name must be a plain backup filename."""
+    if not isinstance(name, str) or "/" in name or "\\" in name or ".." in name:
+        raise ValueError("Invalid backup name.")
+    if not (name.startswith(BACKUP_PREFIX) and name.endswith(".db")):
+        raise ValueError("That file is not a JARVIS backup.")
+    src = _backups_dir() / name
+    if not src.is_file():
+        raise ValueError("Backup not found.")
+    check = sqlite3.connect(f"file:{src}?mode=ro", uri=True, timeout=15)
+    try:
+        integrity = check.execute("PRAGMA integrity_check").fetchone()
+        if not integrity or integrity[0] != "ok":
+            raise ValueError("Backup failed its integrity check; nothing was restored.")
+        tables = {
+            row[0]
+            for row in check.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
+        }
+        required = {"memories", "projects", "reminders"}
+        if not required.issubset(tables):
+            raise ValueError("Backup is missing JARVIS tables; nothing was restored.")
+    finally:
+        check.close()
+    CONFIG.db_path.parent.mkdir(parents=True, exist_ok=True)
+    import shutil
+
+    tmp = CONFIG.db_path.with_suffix(".db.restore-tmp")
+    shutil.copy2(src, tmp)
+    # WAL sidecars belong to the old database file; remove them with the swap.
+    for sidecar in (CONFIG.db_path.with_name(CONFIG.db_path.name + "-wal"),
+                    CONFIG.db_path.with_name(CONFIG.db_path.name + "-shm")):
+        try:
+            sidecar.unlink(missing_ok=True)
+        except OSError:
+            pass
+    tmp.replace(CONFIG.db_path)
+    return {"restored": name, "size": CONFIG.db_path.stat().st_size}
