@@ -387,3 +387,82 @@ def test_weekly_intel_report_once_per_week(jarvis_env):
     assert manual["ok"] is True
     assert manual["data"]["product"]["product_type"] == "weekly_strategic_report"
     assert any("Verification backlog" in line for line in manual["data"]["lines"])
+
+
+# ---- Communication protocol (§1-§8, docs/COMMUNICATION_PROTOCOL.md) ----
+
+def test_communication_protocol_in_every_prompt(jarvis_env):
+    from core_prompt import build_system_prompt
+    from specialists import specialist_addendum
+
+    general = build_system_prompt("what is happening with the tender?")
+    assert "INVESTIGATIVE COMMUNICATION PROTOCOL" in general
+    assert "What is happening? Why does it matter? How should we respond?" in general
+    assert "Never present an inference as an established fact" in general
+    assert "follow-up questions" in general
+    # Even with the full charter toggled on, the protocol is appended.
+    chartered = build_system_prompt("hello", include_full_charter=True)
+    assert "INVESTIGATIVE COMMUNICATION PROTOCOL" in chartered
+    # Specialist prompts carry the short reminder tail; general does not need it twice.
+    assert "COMMUNICATION PROTOCOL REMINDER" in specialist_addendum("finance")
+    assert "COMMUNICATION PROTOCOL REMINDER" not in specialist_addendum("general")
+
+
+def test_dossier_protocol_structure(jarvis_env):
+    inv = _open(investigator_role="legal researcher")["investigation"]
+    _evidence(inv["id"], "Banks must raise minimum capital to NGN 500bn")
+    _evidence(inv["id"], "Rumoured merger talks between two banks",
+              classification="unverified", group="rumour-site", kind="secondary_reporting",
+              source_name="Rumour site")
+    result = execute_tool("build_dossier", {"id": inv["id"]})["data"]
+    dossier = result["dossier"]
+
+    www = dossier["what_why_how"]
+    assert set(www) == {"what", "why", "how"}
+    assert www["what"]["established"]  # the verified claim
+    assert "independent" in www["how"]["investigated"].lower()
+    assert www["how"]["verified"] == "not yet independently verified"
+
+    questions = dossier["follow_up_questions"]
+    assert any("second source family" in q for q in questions)
+    assert any("independent verifier" in q for q in questions)
+    assert len(questions) <= 5
+
+    recs = dossier["recommendations"]
+    assert recs and recs[0]["priority"] == "immediate"
+    for rec in recs:
+        assert {"action", "reason", "expected_outcome", "priority", "owner",
+                "information_required"} <= set(rec)
+    assert any("verification" in r["action"].lower() for r in recs)
+
+
+def test_export_contains_protocol_sections(jarvis_env):
+    inv = _open(investigator_role="legal researcher")["investigation"]
+    _evidence(inv["id"], "Banks must raise minimum capital to NGN 500bn")
+    product = execute_tool("build_dossier", {"id": inv["id"]})["data"]["product"]
+    exported = _approve(execute_tool("export_intel_product", {"id": product["id"]}))
+    assert exported["ok"] is True
+    from pathlib import Path
+
+    html = Path(exported["data"]["path"]).read_text(encoding="utf-8")
+    for section in ("What, why and how", "Findings explained", "Follow-up questions for Sir",
+                    "Recommendations", "Limitations"):
+        assert section in html, section
+
+
+def test_weekly_report_protocol_fields(jarvis_env):
+    inv = _open(title="Backlog probe", investigator_role="legal researcher")["investigation"]
+    db.update_investigation(inv["id"], {"status": "in_verification"})
+    report = intel.build_weekly_report()
+    assert any("verifies" in q for q in report["follow_up_questions"])
+    assert report["recommendations"] and report["recommendations"][0]["priority"] == "immediate"
+
+
+def test_briefing_recommended_actions(jarvis_env):
+    db.add_commitment("Send the retainer today", "Ada", due_at=_iso(-1))
+    data = briefing.build_briefing()
+    actions = data["recommended_actions"]
+    assert actions, "expected at least one structured recommendation"
+    assert any("retainer" in a["action"].lower() and a["priority"] == "immediate" for a in actions)
+    for action in actions:
+        assert {"action", "reason", "priority", "owner", "information_required"} <= set(action)

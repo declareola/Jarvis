@@ -396,6 +396,116 @@ def _assemble_dossier(investigation: dict[str, Any], product_type: str,
     if investigation["depth"] in {"full", "forensic"} and not data["contradictions"]:
         gaps.append("No contradiction evidence recorded yet — the §17.3 contradiction search is mandatory at this depth.")
     bureau = BUREAUS.get(investigation["bureau"], {})
+
+    # --- Communication protocol structure (docs/COMMUNICATION_PROTOCOL.md) ---
+    # Follow-up questions: only material gaps, derived from the ledger/gaps —
+    # never asking for what the registers already hold (§4).
+    follow_up_questions: list[str] = []
+    for finding in data["findings"]:
+        if not finding["corroborated"]:
+            follow_up_questions.append(
+                f"Can an independent second source family confirm: \"{finding['claim'][:90]}\"? "
+                "It rests on one family, so it cannot yet be treated as corroborated.")
+    for item in data["contradictions"][:2]:
+        follow_up_questions.append(
+            f"What evidence resolves this contradiction: \"{item['claim'][:90]}\" "
+            f"({item.get('source_name') or 'unsourced'})?")
+    for item in data["unresolved"][:3]:
+        follow_up_questions.append(
+            f"How should this be settled: \"{item['claim'][:90]}\" (currently {item['classification']})?")
+    if investigation["impact"] == "high" and not (investigation.get("conflict_of_interest") or "").strip():
+        follow_up_questions.append(
+            "What conflict-of-interest disclosure should be recorded before verification? "
+            "High-impact work requires it (§17.11).")
+    if not investigation.get("verification_verdict"):
+        follow_up_questions.append(
+            "Who is assigned as independent verifier (a role other than the investigator)? "
+            "Publication is blocked until then (§11).")
+    follow_up_questions = follow_up_questions[:5]
+
+    # Structured recommendations (§5): action / reason / expected outcome /
+    # priority / owner / information required — derived from gaps and status.
+    owner_default = investigation.get("investigator_role") or bureau.get("name", "bureau desk")
+    recommendations: list[dict[str, Any]] = []
+    if not investigation.get("verification_verdict"):
+        recommendations.append({
+            "action": "Complete independent verification by a role other than the investigator",
+            "reason": "Publication standard (§11): current findings are unverified by an independent role.",
+            "expected_outcome": "A pass / conditional / fail verdict with issues on record.",
+            "priority": "immediate", "owner": "fact-checker / editor desk",
+            "information_required": "Verifier role assignment."})
+    if data["single_group_claims"]:
+        recommendations.append({
+            "action": f"Seek independent confirmation for {len(data['single_group_claims'])} single-family claim(s)",
+            "reason": "Corroboration requires ≥2 independent source families (§17.1); these findings are single-source.",
+            "expected_outcome": "Upgraded (or honestly downgraded) confidence on the affected claims.",
+            "priority": "immediate", "owner": owner_default,
+            "information_required": "A second independent family per claim, or acceptance of single-source limits."})
+    if data["contradictions"]:
+        recommendations.append({
+            "action": "Address the contradiction evidence explicitly in the findings",
+            "reason": "Open contradictions cap confidence (§17.12) and may change the conclusion.",
+            "expected_outcome": "Findings that survive the strongest counter-evidence, or a revised conclusion.",
+            "priority": "immediate", "owner": owner_default,
+            "information_required": "Evidence resolving or outweighing the contradiction items."})
+    if investigation["depth"] in {"full", "forensic"} and not data["contradictions"]:
+        recommendations.append({
+            "action": "Run the contradiction search",
+            "reason": "Mandatory at full/forensic depth (§17.3): actively seek evidence against the preliminary conclusion.",
+            "expected_outcome": "Either counter-evidence on record (tested) or a defensible 'none found' statement.",
+            "priority": "immediate", "owner": owner_default,
+            "information_required": "Searches targeted at the preliminary conclusion, not only at supporting sources."})
+    if data["primary_source_share"] < 0.34 and data["evidence_total"] >= 3:
+        recommendations.append({
+            "action": "Replace secondary reporting with primary documents where findings rest on them",
+            "reason": "Primary-source preference (§17.2); primary share is below one third.",
+            "expected_outcome": "Findings traceable to official records, filings or original documents.",
+            "priority": "medium", "owner": owner_default,
+            "information_required": "Primary documents for the claims currently resting on reporting."})
+    if data["unresolved"]:
+        recommendations.append({
+            "action": f"Resolve {len(data['unresolved'])} unverified/unknown item(s) before relying on them",
+            "reason": "Unverified material cannot support findings; it caps confidence while unresolved.",
+            "expected_outcome": "Each item classified with a real source, or explicitly carried as unknown.",
+            "priority": "medium", "owner": owner_default,
+            "information_required": f"Evidence for: \"{data['unresolved'][0]['claim'][:90]}\""})
+    if investigation.get("next_steps"):
+        recommendations.append({
+            "action": investigation["next_steps"],
+            "reason": "Recorded next step from the investigation register.",
+            "expected_outcome": "Progress recorded against the investigation objective.",
+            "priority": "medium", "owner": owner_default,
+            "information_required": "None recorded."})
+    _prio = {"immediate": 0, "medium": 1, "long_term": 2}
+    recommendations = sorted(recommendations, key=lambda r: _prio.get(r["priority"], 9))[:6]
+
+    what_why_how = {
+        "what": {
+            "happened": investigation["question"] or investigation["title"],
+            "central_issue": investigation["question"] or investigation["title"],
+            "established": [f["claim"] for f in data["findings"]],
+            "affected": investigation.get("subject_name") or investigation["title"],
+        },
+        "why": {
+            "explanation_evidence": [i["claim"] for i in items
+                                     if i["classification"] in {"verified_fact", "corroborated_fact"}][:10],
+            "consequences": {
+                "financial": [i["claim"] for i in items if i.get("source_kind") in PRIMARY_KINDS][:5],
+                "legal": [i["claim"] for i in items if i["source_kind"] == "primary_official"][:5],
+                "stakeholder": [i["claim"] for i in items if i["classification"] == "analytical_inference"][:5],
+            },
+            "contradictions_open": len(data["contradictions"]),
+        },
+        "how": {
+            "investigated": f"Depth: {investigation['depth']}; bureau: {bureau.get('name', investigation['bureau'])}; "
+                            f"{data['evidence_total']} evidence item(s) across {data['independent_groups_total']} independent source families.",
+            "verified": investigation["verification_verdict"] or "not yet independently verified",
+            "conclusions_basis": (f"{len(data['findings'])} finding(s); confidence {confidence['level']} — "
+                                  + "; ".join(confidence["reasons"][:3])),
+            "next": "See structured recommendations and follow-up questions.",
+        },
+    }
+
     dossier = {
         "title": title or f"Dossier: {investigation['title']}",
         "investigation_id": investigation_id,
@@ -445,8 +555,9 @@ def _assemble_dossier(investigation: dict[str, Any], product_type: str,
         "confidence_assessment": confidence,
         "unresolved_questions": [i["claim"] for i in data["unresolved"]],
         "strategic_implications": {"five_questions": list(FIVE_QUESTIONS)},
-        "recommendations": ([investigation["next_steps"]] if investigation.get("next_steps") else
-                            ["Analyst recommendations to be drafted from the findings above; nothing here is pre-decided."]),
+        "what_why_how": what_why_how,
+        "follow_up_questions": follow_up_questions,
+        "recommendations": recommendations,
         "further_investigation_requirements": gaps,
         "verification": {
             "status": investigation["verification_verdict"] or "not verified",
@@ -520,6 +631,28 @@ def export_intel_product(product_id: str) -> dict[str, Any]:
     corrections_html = "".join(
         f"<li>{_esc(c.get('at'))} — {_esc(c.get('correction'))} <em>({_esc(c.get('by_role') or 'editor')})</em></li>"
         for c in corrections if isinstance(c, dict)) or "<li>No corrections issued.</li>"
+    www = dossier.get("what_why_how") or {}
+    def _list_html(values: Any) -> str:
+        vals = [v for v in (values or []) if v]
+        return "".join(f"<li>{_esc(v)}</li>" for v in vals) or "<li>None recorded.</li>"
+    findings_explained_html = "".join(
+        "<li><strong>Establishes:</strong> " + _esc(f["claim"])
+        + f"<br><strong>Why it matters:</strong> rests on {_esc(f['independent_groups'])} independent "
+          f"source famil{'y' if f['independent_groups'] == 1 else 'ies'}"
+        + (" — corroborated." if f["corroborated"] else " — not yet corroborated.")
+        + "<br><strong>Limitations:</strong> " + _esc("Single-source; seek a second independent family before relying on it."
+                                                      if not f["corroborated"] else "None structural; keep sources cited.")
+        + "<br><strong>Action:</strong> " + _esc("May be relied on with sources cited." if f["corroborated"]
+                                                  else "Independent confirmation required before reliance.")
+        + "</li>"
+        for f in dossier.get("findings", [])) or "<li>None recorded.</li>"
+    followups_html = _list_html(dossier.get("follow_up_questions"))
+    recommendations_html = "".join(
+        f"<li><strong>[{_esc(r.get('priority', 'medium'))}] {_esc(r.get('action', ''))}</strong>"
+        f"<br>Reason: {_esc(r.get('reason', ''))}"
+        f"<br>Expected outcome: {_esc(r.get('expected_outcome', ''))}"
+        f"<br>Owner: {_esc(r.get('owner', '—'))} · Still required: {_esc(r.get('information_required', '—'))}</li>"
+        for r in (dossier.get("recommendations") or []) if isinstance(r, dict)) or "<li>None recorded.</li>"
     html_doc = f"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <title>{_esc(dossier['title'])}</title>
@@ -535,6 +668,18 @@ Confidence: {_esc(confidence.get('level', product['confidence']))} · Exported {
 <h2>Findings</h2><ul>{findings_html}</ul>
 <h2>Contradictions</h2><ul>{contradictions_html}</ul>
 <h2>Chronology</h2><ul>{chronology_html}</ul>
+<h2>What, why and how</h2>
+<p><strong>What happened / central issue:</strong> {_esc((www.get('what') or {}).get('happened') or '—')}<br>
+<strong>Established:</strong> {_esc('; '.join((www.get('what') or {}).get('established') or [])) or '—'}<br>
+<strong>Who or what is affected:</strong> {_esc((www.get('what') or {}).get('affected') or '—')}</p>
+<p><strong>Why it matters — evidence for the explanation:</strong> {_esc('; '.join((www.get('why') or {}).get('explanation_evidence') or [])) or '—'}<br>
+<strong>Contradictions open:</strong> {_esc((www.get('why') or {}).get('contradictions_open', 0))}</p>
+<p><strong>How JARVIS investigated:</strong> {_esc((www.get('how') or {}).get('investigated') or '—')}<br>
+<strong>How conclusions were reached:</strong> {_esc((www.get('how') or {}).get('conclusions_basis') or '—')}<br>
+<strong>Verification status:</strong> {_esc((www.get('how') or {}).get('verified') or '—')}</p>
+<h2>Findings explained — meaning, limits and action</h2><ul>{findings_explained_html}</ul>
+<h2>Follow-up questions for Sir</h2><ul>{followups_html}</ul>
+<h2>Recommendations</h2><ul>{recommendations_html}</ul>
 <h2>Confidence assessment</h2><ul>{''.join(f"<li>{_esc(r)}</li>" for r in confidence.get('reasons', [])) or '<li>No reasons recorded.</li>'}</ul>
 <h2>Unresolved questions</h2><ul>{unresolved_html}</ul>
 <h2>Further investigation requirements</h2><ul>{''.join(f"<li>{_esc(g)}</li>" for g in gaps) or '<li>None flagged.</li>'}</ul>
@@ -624,7 +769,39 @@ def build_weekly_report() -> dict[str, Any]:
     product = db.add_intel_product(
         title=title, product_type="weekly_strategic_report", investigation_id=None,
         confidence="unknown", summary=" ".join(lines))
+    # Communication protocol (§4/§5): material questions + structured actions.
+    follow_up_questions: list[str] = []
+    for item in dash["verification_backlog"][:3]:
+        follow_up_questions.append(
+            f"Who verifies \"{item['title'][:70]}\" independently? Its publication is blocked until then (§11).")
+    for topic in watch["overdue"][:2]:
+        follow_up_questions.append(
+            f"Has anything changed on \"{topic['topic'][:70]}\"? Its early-warning review is overdue.")
+    weekly_recommendations: list[dict[str, Any]] = []
+    if dash["verification_backlog"]:
+        weekly_recommendations.append({
+            "action": f"Clear the verification backlog ({len(dash['verification_backlog'])} investigation(s))",
+            "reason": "Independent verification gates publication (§11); backlog stalls finished work.",
+            "expected_outcome": "Backlog items pass/conditional/fail with issues on record.",
+            "priority": "immediate", "owner": "fact-checker / editor desk",
+            "information_required": "Verifier role assignments."})
+    if watch["overdue"]:
+        weekly_recommendations.append({
+            "action": f"Review {len(watch['overdue'])} overdue watch topic(s)",
+            "reason": "Early-warning indicators go stale; overdue reviews hide emerging risk (§10).",
+            "expected_outcome": "Each topic reviewed, re-dated or closed with reasons.",
+            "priority": "immediate", "owner": "Bureau of Geopolitical and Strategic Foresight",
+            "information_required": "Current source checks per topic."})
+    if dash["products_by_status"].get("verified"):
+        weekly_recommendations.append({
+            "action": f"Publish {dash['products_by_status']['verified']} verified product(s) awaiting approval",
+            "reason": "Verified work should reach its audience while it is still timely.",
+            "expected_outcome": "Products published with correction history intact.",
+            "priority": "medium", "owner": "Chief Intelligence Editor",
+            "information_required": "Sir's publication approval per product."})
     return {"product": product, "lines": lines,
+            "follow_up_questions": follow_up_questions[:5],
+            "recommendations": weekly_recommendations,
             "note": "Draft digest counted live from the registers; JARVIS expands it with analysis in chat. Publish requires the normal verification path for any investigation-backed claims."}
 
 

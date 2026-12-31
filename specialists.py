@@ -221,9 +221,25 @@ def suggest_specialist(message: str) -> str:
     return "general"
 
 
+# Sir's communication protocol binds every division (full text:
+# core_prompt.COMMUNICATION_PROTOCOL, filed at docs/COMMUNICATION_PROTOCOL.md).
+# This short tail keeps it in front of the specialist even in long sessions.
+PROTOCOL_TAIL = (
+    "\nCOMMUNICATION PROTOCOL REMINDER: explain each finding (what it establishes, why it matters, "
+    "how you arrived at it, limitations, action); distinguish fact/allegation/inference/unknown and "
+    "explain the confidence rating; ask Sir direct follow-up questions only where a specific gap could "
+    "change the conclusion; structure recommendations (action, reason, outcome, priority, owner, "
+    "information still required; immediate vs longer term); confess system errors plainly with impact, "
+    "fix and tests. Answer, in substance: What is happening? Why does it matter? How should we respond?"
+)
+
+
 def specialist_addendum(key: str | None) -> str:
     resolved = (key or "general").strip().lower()
     if resolved == "auto":
         resolved = "general"
     specialist = SPECIALISTS.get(resolved) or SPECIALISTS["general"]
-    return specialist["addendum"]
+    addendum = specialist["addendum"]
+    if resolved != "general":
+        addendum += PROTOCOL_TAIL
+    return addendum

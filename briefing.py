@@ -281,6 +281,35 @@ def build_briefing(now: datetime | None = None, calendar_days: int = 7) -> dict[
     except Exception:  # noqa: BLE001
         partner["proactive"] = {"total": 0, "critical": 0, "top": []}
 
+    # Communication protocol (§5): structured recommendations derived from the
+    # live alerts/registers — action, reason, priority, owner, info still
+    # required. Explanation in chat follows the same protocol.
+    recommended_actions: list[dict[str, Any]] = []
+    for alert in proactive_alerts[:2]:
+        recommended_actions.append({
+            "action": alert["title"], "reason": alert.get("detail") or "Act on the alert before it escalates.",
+            "priority": "immediate" if alert["priority"] == "critical" else "medium",
+            "owner": "Sir", "information_required": "None — sourced from live registers."})
+    for commitment in (partner.get("life", {}).get("overdue_commitments") or [])[:1]:
+        recommended_actions.append({
+            "action": f"Clear the overdue commitment: {commitment['title']}",
+            "reason": "Commitments to others are overdue; they carry reputational cost if left.",
+            "priority": "immediate", "owner": "Sir",
+            "information_required": commitment.get("person") and f"With {commitment['person']}." or "None recorded."})
+    if (partner.get("intel") or {}).get("verification_backlog"):
+        recommended_actions.append({
+            "action": f"Assign independent verification for {partner['intel']['verification_backlog']} investigation(s)",
+            "reason": "Publication is blocked until a different role verifies (§11 of the Institute protocol).",
+            "priority": "medium", "owner": "Chief Intelligence Editor",
+            "information_required": "Verifier role assignments."})
+    for budget in (partner.get("finance", {}).get("over_budget") or [])[:1]:
+        recommended_actions.append({
+            "action": f"Review the {budget['category']} budget ({budget.get('percent_used')}% used)",
+            "reason": "Category spend has exceeded its budget this period.",
+            "priority": "medium", "owner": "Sir",
+            "information_required": "Sir's decision: raise the budget or cut spend."})
+    recommended_actions = recommended_actions[:4]
+
     recommended = _recommend(priorities, projects, due_now, stale, overdue_tasks, blocked_missions,
                              news_section, partner.get("proactive", {}))
     if recommended:
@@ -322,6 +351,7 @@ def build_briefing(now: datetime | None = None, calendar_days: int = 7) -> dict[
         "calendar": calendar,
         "email": email_section,
         "recommended_next": recommended,
+        "recommended_actions": recommended_actions,
         "notes": notes,
     }
 
