@@ -122,9 +122,54 @@ SPECIALISTS: dict[str, dict[str, str]] = {
             "present a scenario as a prediction. If data is thin or sensitive, say so and stop rather than guessing."
         ),
     },
+    "finance": {
+        "name": "Finance & Wealth",
+        "description": "Cash picture (available vs committed vs projected), budgets, invoices, debts and cash-flow forecasts from Sir's registers.",
+        "addendum": (
+            "SPECIALIST: FINANCE & WEALTH\n"
+            "Work only from the finance overview tool results: quote actual income/expenses, projected unpaid "
+            "invoices, committed debts and budget overruns separately, by currency. Label every forecast an "
+            "estimate with its basis. Never suggest moving money as settled — payments and investments need "
+            "Sir's explicit authorisation outside JARVIS; record-keeping here never executes transactions."
+        ),
+    },
+    "legal": {
+        "name": "Legal & Compliance",
+        "description": "Contract clause spotting, matters register, deadlines and audit preparation. A reading aid, not legal advice.",
+        "addendum": (
+            "SPECIALIST: LEGAL & COMPLIANCE\n"
+            "Use scan_contract and the matters register as evidence. Keep three layers apart: what the document "
+            "says (fact), what it might mean (interpretation), and what remains unresolved (needs a qualified "
+            "lawyer). Never present clause flags as legal conclusions and never advise signing anything."
+        ),
+    },
+    "mentor": {
+        "name": "Mentor & Coach",
+        "description": "Learning paths, skill gaps, study discipline, habits and personal performance from the registers.",
+        "addendum": (
+            "SPECIALIST: MENTOR\n"
+            "Base encouragement and challenge on register evidence: skill levels Sir set himself, logged study, "
+            "habit streaks and goal progress. Propose the next smallest step, not a life overhaul. Never "
+            "re-score Sir's skills or soften a missed target without saying so plainly."
+        ),
+    },
+    "scientist": {
+        "name": "Scientific Method",
+        "description": "Hypotheses, experiment plans, feasibility and reproducibility — structure first, claims last.",
+        "addendum": (
+            "SPECIALIST: SCIENTIFIC METHOD\n"
+            "Insist on pre-registered hypotheses, defined variables and an analysis plan before data collection. "
+            "Use hypothesis_plan, feasibility_check and evidence_map; separate measured results from speculation "
+            "in every sentence. JARVIS never claims a finding it has not measured."
+        ),
+    },
 }
 
 _AUTO_HINTS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("finance", ("budget", "invoice", "cash flow", "cashflow", "debt", "expense", "how much money", "subscriptions", "profitability")),
+    ("legal", ("contract clause", "legal matter", "compliance", "audit prep", "scan this contract", "liability", "terms and conditions")),
+    ("mentor", ("learn ", "skill gap", "study plan", "habit", "learning path", "teach me", "reading list")),
+    ("scientist", ("hypothesis", "experiment", "feasibility", "reproducib", "methodology", "research question")),
     ("operations", ("deadline", "overdue", "mission", "weekly review", "plan my day", "focus now", "blocked", "equipment maintenance", "what should i do today")),
     ("security", ("security audit", "system health", "self diagnos", "codebase scan", "file integrity", "who is connected", "listening ports")),
     ("intelligence", ("forecast", "predict", "anomal", "scenario", "what if", "correlation", "trend analysis")),

@@ -75,6 +75,10 @@
                 <option value="operations">Operations</option>
                 <option value="security">Security &amp; Systems</option>
                 <option value="intelligence">Intelligence</option>
+                <option value="finance">Finance &amp; Wealth</option>
+                <option value="legal">Legal &amp; Compliance</option>
+                <option value="mentor">Mentor &amp; Coach</option>
+                <option value="scientist">Scientific Method</option>
               </select>
             </label>
             <label class="toggle"><input type="checkbox" id="read-aloud"><span>Read replies aloud</span></label>
@@ -243,6 +247,61 @@
             <h3>Learning &amp; self-improvement</h3>
             <div class="form-row"><button class="btn" id="learning-run">Run learning review now</button></div>
             <div id="learning-output" style="margin-top:12px"><div class="muted">Not loaded yet. JARVIS reviews Sir's feedback, memory use and repeated failures weekly.</div></div>
+          </div>
+
+          <div class="card">
+            <h3>Personal life &amp; wellbeing</h3>
+            <div class="form-row">
+              <button class="btn" id="life-refresh">Refresh life dashboard</button>
+              <select id="habit-log-select"><option value="">Select a habit to log…</option></select>
+              <button class="btn" id="habit-log-btn">Log habit done</button>
+            </div>
+            <div id="life-output" style="margin-top:12px"><div class="muted">Not loaded yet. Goals, habits, commitments, important dates and health trends live here.</div></div>
+          </div>
+
+          <div class="card">
+            <h3>Money — finance intelligence</h3>
+            <div class="form-row"><button class="btn" id="finance-refresh">Refresh money picture</button></div>
+            <form id="expense-form" class="form-row" style="margin-top:10px">
+              <input id="expense-title" placeholder="Title, e.g. Office rent" required>
+              <input id="expense-amount" type="number" min="0" step="0.01" placeholder="Amount" required>
+              <select id="expense-kind"><option value="expense">Expense</option><option value="income">Income</option></select>
+              <input id="expense-category" placeholder="Category, e.g. operations">
+              <button class="btn primary" type="submit">Record</button>
+            </form>
+            <div id="finance-output" style="margin-top:12px"><div class="muted">Not loaded yet. Available vs committed vs projected cash, budgets and overdue invoices.</div></div>
+          </div>
+
+          <div class="card">
+            <h3>Opportunities &amp; business pipeline</h3>
+            <div class="form-row">
+              <button class="btn" id="pipeline-refresh">Refresh pipeline &amp; opportunities</button>
+              <select id="opp-scan-kind">
+                <option value="grant">Grants</option><option value="funding">Funding</option>
+                <option value="tender">Tenders</option><option value="business">Business</option>
+                <option value="job">Jobs</option><option value="speaking">Speaking</option>
+              </select>
+              <button class="btn" id="opp-scan">Scan web for opportunities</button>
+            </div>
+            <div id="pipeline-output" style="margin-top:12px"><div class="muted">Not loaded yet. Open opportunities ranked by fit, plus leads needing follow-up.</div></div>
+          </div>
+
+          <div class="card">
+            <h3>Legal, reputation &amp; cyber defence</h3>
+            <div class="form-row">
+              <button class="btn" id="guard-refresh">Refresh legal / reputation / cyber</button>
+              <button class="btn" id="backup-verify-btn">Verify latest backup</button>
+            </div>
+            <div id="guard-output" style="margin-top:12px"><div class="muted">Not loaded yet. Compliance deadlines, brand mentions and the connected-systems inventory.</div></div>
+          </div>
+
+          <div class="card">
+            <h3>Proactive intelligence &amp; self-evolution</h3>
+            <div class="form-row">
+              <button class="btn" id="proactive-scan">Run situational scan now</button>
+              <button class="btn" id="evolution-refresh">Load evolution report</button>
+            </div>
+            <div id="proactive-output" style="margin-top:12px"><div class="muted">Not loaded yet. JARVIS scans every register hourly and alerts on what needs attention.</div></div>
           </div>
 
           <div class="card"><h3>Risks</h3><div id="mc-risks" class="list"><div class="empty">Loading…</div></div></div>

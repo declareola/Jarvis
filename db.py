@@ -309,6 +309,137 @@ CREATE TABLE IF NOT EXISTS learning_reviews (
     created_at TEXT NOT NULL
 );
 
+-- Operating-partner divisions (25-division build)
+CREATE TABLE IF NOT EXISTS life_goals (
+    id TEXT PRIMARY KEY, title TEXT NOT NULL, area TEXT NOT NULL DEFAULT 'personal',
+    horizon TEXT NOT NULL DEFAULT 'medium', target_date TEXT, progress REAL NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'active', notes TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS habits (
+    id TEXT PRIMARY KEY, name TEXT NOT NULL, cadence TEXT NOT NULL DEFAULT 'daily',
+    target_per_week INTEGER NOT NULL DEFAULT 7, archived INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL, updated_at TEXT
+);
+CREATE TABLE IF NOT EXISTS habit_logs (
+    id TEXT PRIMARY KEY, habit_id TEXT NOT NULL REFERENCES habits(id) ON DELETE CASCADE,
+    logged_at TEXT NOT NULL, note TEXT NOT NULL DEFAULT '',
+    created_at TEXT, updated_at TEXT
+);
+CREATE TABLE IF NOT EXISTS commitments (
+    id TEXT PRIMARY KEY, title TEXT NOT NULL, person TEXT NOT NULL DEFAULT '',
+    project_id TEXT, due_at TEXT, status TEXT NOT NULL DEFAULT 'open',
+    created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS important_dates (
+    id TEXT PRIMARY KEY, title TEXT NOT NULL, month INTEGER NOT NULL, day INTEGER NOT NULL,
+    recurrence TEXT NOT NULL DEFAULT 'yearly', person TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL, updated_at TEXT
+);
+CREATE TABLE IF NOT EXISTS expenses (
+    id TEXT PRIMARY KEY, title TEXT NOT NULL, amount REAL NOT NULL, currency TEXT NOT NULL DEFAULT 'NGN',
+    kind TEXT NOT NULL DEFAULT 'expense', category TEXT NOT NULL DEFAULT 'general',
+    spent_at TEXT NOT NULL, account TEXT NOT NULL DEFAULT '', subscription INTEGER NOT NULL DEFAULT 0,
+    renewal_at TEXT, notes TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_expenses_spent ON expenses(spent_at);
+CREATE TABLE IF NOT EXISTS budgets (
+    id TEXT PRIMARY KEY, category TEXT NOT NULL, period TEXT NOT NULL DEFAULT 'monthly',
+    amount REAL NOT NULL, currency TEXT NOT NULL DEFAULT 'NGN', created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS invoices (
+    id TEXT PRIMARY KEY, number TEXT NOT NULL UNIQUE, title TEXT NOT NULL, client TEXT NOT NULL DEFAULT '',
+    amount REAL NOT NULL, currency TEXT NOT NULL DEFAULT 'NGN', status TEXT NOT NULL DEFAULT 'draft',
+    issued_at TEXT, due_at TEXT, notes TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS debts (
+    id TEXT PRIMARY KEY, name TEXT NOT NULL, creditor TEXT NOT NULL DEFAULT '', amount REAL NOT NULL,
+    currency TEXT NOT NULL DEFAULT 'NGN', due_at TEXT, status TEXT NOT NULL DEFAULT 'open',
+    notes TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS opportunities (
+    id TEXT PRIMARY KEY, title TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'business',
+    description TEXT NOT NULL DEFAULT '', source_url TEXT NOT NULL DEFAULT '', deadline_at TEXT,
+    value_estimate REAL, currency TEXT NOT NULL DEFAULT 'NGN', score REAL NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'new', eligibility_notes TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS brands (
+    id TEXT PRIMARY KEY, name TEXT NOT NULL, handles TEXT NOT NULL DEFAULT '',
+    voice TEXT NOT NULL DEFAULT '', assets_notes TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'active',
+    created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS mentions (
+    id TEXT PRIMARY KEY, brand_id TEXT, title TEXT NOT NULL, url TEXT NOT NULL DEFAULT '',
+    source TEXT NOT NULL DEFAULT '', sentiment TEXT NOT NULL DEFAULT 'neutral',
+    flagged INTEGER NOT NULL DEFAULT 0, detected_at TEXT NOT NULL, updated_at TEXT,
+    created_at TEXT
+);
+CREATE TABLE IF NOT EXISTS negotiations (
+    id TEXT PRIMARY KEY, title TEXT NOT NULL, counterparty TEXT NOT NULL DEFAULT '',
+    our_position TEXT NOT NULL DEFAULT '', their_offer TEXT NOT NULL DEFAULT '',
+    leverage TEXT NOT NULL DEFAULT '', threshold_notes TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'preparing', outcome TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS legal_matters (
+    id TEXT PRIMARY KEY, title TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'contract',
+    counterparty TEXT NOT NULL DEFAULT '', deadline_at TEXT, status TEXT NOT NULL DEFAULT 'open',
+    risk_notes TEXT NOT NULL DEFAULT '', summary TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS skills (
+    id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, level INTEGER NOT NULL DEFAULT 0,
+    target INTEGER NOT NULL DEFAULT 3, notes TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL,
+    created_at TEXT
+);
+CREATE TABLE IF NOT EXISTS study_sessions (
+    id TEXT PRIMARY KEY, topic TEXT NOT NULL, minutes INTEGER NOT NULL DEFAULT 0,
+    logged_at TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '',
+    created_at TEXT, updated_at TEXT
+);
+CREATE TABLE IF NOT EXISTS reading_items (
+    id TEXT PRIMARY KEY, title TEXT NOT NULL, author TEXT NOT NULL DEFAULT '', url TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'want', created_at TEXT NOT NULL, updated_at TEXT
+);
+CREATE TABLE IF NOT EXISTS health_logs (
+    id TEXT PRIMARY KEY, kind TEXT NOT NULL, value REAL, unit TEXT NOT NULL DEFAULT '',
+    logged_at TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '',
+    created_at TEXT, updated_at TEXT
+);
+CREATE TABLE IF NOT EXISTS travel_trips (
+    id TEXT PRIMARY KEY, title TEXT NOT NULL, destination TEXT NOT NULL DEFAULT '',
+    starts_at TEXT, ends_at TEXT, budget_amount REAL, currency TEXT NOT NULL DEFAULT 'NGN',
+    status TEXT NOT NULL DEFAULT 'planning', notes TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS leads (
+    id TEXT PRIMARY KEY, name TEXT NOT NULL, organization TEXT NOT NULL DEFAULT '',
+    email TEXT NOT NULL DEFAULT '', stage TEXT NOT NULL DEFAULT 'new', value REAL,
+    currency TEXT NOT NULL DEFAULT 'NGN', source TEXT NOT NULL DEFAULT '',
+    last_contact_at TEXT, next_followup_at TEXT, notes TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS suppliers (
+    id TEXT PRIMARY KEY, name TEXT NOT NULL, contact TEXT NOT NULL DEFAULT '',
+    category TEXT NOT NULL DEFAULT '', rating INTEGER, notes TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS inventory_items (
+    id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'app',
+    notes TEXT NOT NULL DEFAULT '', review_due_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS content_items (
+    id TEXT PRIMARY KEY, title TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'post',
+    brand_id TEXT, stage TEXT NOT NULL DEFAULT 'idea', publish_at TEXT,
+    notes TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS decision_records (
+    id TEXT PRIMARY KEY, title TEXT NOT NULL, options TEXT NOT NULL DEFAULT '[]',
+    recommendation TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'open',
+    outcome TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS document_chunks (
     id TEXT PRIMARY KEY,
     path TEXT NOT NULL,
@@ -371,6 +502,22 @@ def _migrate(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE memories ADD COLUMN use_count INTEGER NOT NULL DEFAULT 0")
     if memory_columns and "last_used_at" not in memory_columns:
         conn.execute("ALTER TABLE memories ADD COLUMN last_used_at TEXT")
+    expense_columns = {row[1] for row in conn.execute("PRAGMA table_info(expenses)").fetchall()}
+    if expense_columns and "updated_at" not in expense_columns:
+        conn.execute("ALTER TABLE expenses ADD COLUMN updated_at TEXT")
+    for table in ("habits", "important_dates", "mentions", "reading_items"):
+        cols = {row[1] for row in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+        if cols and "updated_at" not in cols:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN updated_at TEXT")
+    for table, missing in (("habit_logs", ("created_at", "updated_at")),
+                           ("mentions", ("created_at",)),
+                           ("skills", ("created_at",)),
+                           ("study_sessions", ("created_at", "updated_at")),
+                           ("health_logs", ("created_at", "updated_at"))):
+        cols = {row[1] for row in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+        for column in missing:
+            if cols and column not in cols:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} TEXT")
 
 
 def init_db(seed_if_empty: bool = True) -> None:
@@ -886,7 +1033,12 @@ DATA_TABLES = [
     "mission_steps", "missions", "workflow_runs", "workflows", "contacts",
     "asset_events", "assets", "research_reports", "file_snapshots",
     "knowledge_links", "projects", "news_items", "security_events",
-    "feedback", "learning_reviews",
+    "feedback", "learning_reviews", "life_goals", "habits", "habit_logs",
+    "commitments", "important_dates", "expenses", "budgets", "invoices",
+    "debts", "opportunities", "brands", "mentions", "negotiations",
+    "legal_matters", "skills", "study_sessions", "reading_items",
+    "health_logs", "travel_trips", "leads", "suppliers", "inventory_items",
+    "content_items", "decision_records",
 ]
 
 
@@ -2004,6 +2156,40 @@ def knowledge_link_count() -> int:
         return int(conn.execute("SELECT COUNT(*) FROM knowledge_links").fetchone()[0])
 
 
+def _partner_counts(now: Any) -> dict[str, Any]:
+    """Counts across the operating-partner registers (best-effort per register)."""
+    def safe(fn, default):
+        try:
+            return fn()
+        except Exception:  # noqa: BLE001 - overview must never fail on one register
+            return default
+
+    overdue_commitments = safe(lambda: sum(
+        1 for c in list_commitments(status="open", limit=300)
+        if c.get("due_at") and parse_utc(c["due_at"]) < now), 0)
+    opportunities_open = safe(lambda: len([
+        o for o in list_opportunities(limit=300)
+        if o["status"] not in {"won", "lost", "dismissed"}]), 0)
+    leads_followup_due = safe(lambda: sum(
+        1 for lead in list_leads(limit=300)
+        if lead.get("next_followup_at") and parse_utc(lead["next_followup_at"]) <= now
+        and lead["stage"] not in {"won", "lost"}), 0)
+    return {
+        "life_goals_active": safe(lambda: len(list_life_goals(status="active", limit=200)), 0),
+        "commitments_overdue": overdue_commitments,
+        "opportunities_open": opportunities_open,
+        "overdue_invoices": safe(lambda: len(list_invoices(status="overdue", limit=200)), 0),
+        "open_debts": safe(lambda: len(list_debts(status="open", limit=200)), 0),
+        "leads_followup_due": leads_followup_due,
+        "legal_open_deadlines_14d": safe(lambda: sum(
+            1 for m in list_legal_matters(status="open", limit=200)
+            if m.get("deadline_at") and now - timedelta(days=1) <= parse_utc(m["deadline_at"]) <= now + timedelta(days=14)), 0),
+        "brands": safe(lambda: len(list_brands(limit=100)), 0),
+        "inventory_items": safe(lambda: len(list_inventory_items(limit=300)), 0),
+        "skills_tracked": safe(lambda: len(list_skills(limit=300)), 0),
+    }
+
+
 def executive_overview() -> dict[str, Any]:
     now = parse_utc(utc_iso())
     tasks = task_stats()
@@ -2035,6 +2221,7 @@ def executive_overview() -> dict[str, Any]:
         "research_reports": len(list_research_reports(limit=500)),
         "knowledge_links": knowledge_link_count(),
         "file_snapshots": len(list_file_snapshots()),
+        "partner": _partner_counts(now),
     }
 
 
@@ -2232,3 +2419,462 @@ def memory_usage_report(limit: int = 10) -> dict[str, Any]:
         "never_used_samples": rows_to_dicts(never_rows),
         "stale_candidates": rows_to_dicts(stale_rows),
     }
+
+
+# ---- Operating-partner registers (generic helpers) ----
+
+def _table_columns(conn: sqlite3.Connection, table: str) -> set[str]:
+    return {row[1] for row in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+
+
+def _reg_insert(table: str, row: dict[str, Any]) -> dict[str, Any]:
+    with connect() as conn:
+        stored = {k: v for k, v in row.items() if k in _table_columns(conn, table)}
+        cols = ", ".join(stored.keys())
+        marks = ", ".join(":" + k for k in stored.keys())
+        conn.execute(f"INSERT INTO {table}({cols}) VALUES ({marks})", stored)
+    return stored
+
+
+def _reg_list(table: str, order: str = "created_at DESC", limit: int = 100,
+              where: str = "", params: tuple = ()) -> list[dict[str, Any]]:
+    clause = f" WHERE {where}" if where else ""
+    with connect() as conn:
+        rows = conn.execute(
+            f"SELECT * FROM {table}{clause} ORDER BY {order} LIMIT ?", (*params, limit)).fetchall()
+    return rows_to_dicts(rows)
+
+
+def _reg_get(table: str, row_id: str) -> dict[str, Any] | None:
+    with connect() as conn:
+        row = conn.execute(f"SELECT * FROM {table} WHERE id=?", (row_id,)).fetchone()
+    return dict(row) if row else None
+
+
+def _reg_update(table: str, row_id: str, fields: dict[str, Any]) -> dict[str, Any] | None:
+    with connect() as conn:
+        known = _table_columns(conn, table)
+    clean = {k: v for k, v in fields.items() if v is not None and k in known}
+    if not clean:
+        return _reg_get(table, row_id)
+    sets = ", ".join(f"{k}=:{k}" for k in clean)
+    with connect() as conn:
+        conn.execute(f"UPDATE {table} SET {sets} WHERE id=:rid", {**clean, "rid": row_id})
+    return _reg_get(table, row_id)
+
+
+def _reg_delete(table: str, row_id: str) -> bool:
+    with connect() as conn:
+        cur = conn.execute(f"DELETE FROM {table} WHERE id=?", (row_id,))
+        return bool(cur.rowcount)
+
+
+def _stamp_new(row: dict[str, Any]) -> dict[str, Any]:
+    now = utc_iso()
+    row.setdefault("id", new_id())
+    row.setdefault("created_at", now)
+    if "updated_at" in row or True:
+        row.setdefault("updated_at", now)
+    return row
+
+
+# Life goals / habits / commitments / dates
+def add_life_goal(title: str, area: str = "personal", horizon: str = "medium",
+                  target_date: str | None = None, notes: str = "") -> dict[str, Any]:
+    _refuse_sensitive(title); _refuse_sensitive(notes)
+    return _reg_insert("life_goals", _stamp_new({
+        "title": title, "area": area, "horizon": horizon, "target_date": target_date,
+        "progress": 0.0, "status": "active", "notes": notes}))
+
+
+def list_life_goals(status: str = "", limit: int = 100) -> list[dict[str, Any]]:
+    return _reg_list("life_goals", where="status=?" if status else "", params=(status,) if status else ())
+
+
+def get_life_goal(goal_id: str) -> dict[str, Any] | None: return _reg_get("life_goals", goal_id)
+def update_life_goal(goal_id: str, fields: dict[str, Any]) -> dict[str, Any] | None:
+    fields["updated_at"] = utc_iso(); return _reg_update("life_goals", goal_id, fields)
+def delete_life_goal(goal_id: str) -> bool: return _reg_delete("life_goals", goal_id)
+
+
+def add_habit(name: str, cadence: str = "daily", target_per_week: int = 7) -> dict[str, Any]:
+    _refuse_sensitive(name)
+    return _reg_insert("habits", _stamp_new({"name": name, "cadence": cadence,
+                                              "target_per_week": int(target_per_week), "archived": 0}))
+
+
+def list_habits(limit: int = 100, include_archived: bool = False) -> list[dict[str, Any]]:
+    return _reg_list("habits", where="" if include_archived else "archived=0", limit=limit)
+
+
+def get_habit(habit_id: str) -> dict[str, Any] | None: return _reg_get("habits", habit_id)
+def update_habit(habit_id: str, fields: dict[str, Any]) -> dict[str, Any] | None:
+    return _reg_update("habits", habit_id, fields)
+def delete_habit(habit_id: str) -> bool: return _reg_delete("habits", habit_id)
+
+
+def log_habit(habit_id: str, logged_at: str | None = None, note: str = "") -> dict[str, Any]:
+    _refuse_sensitive(note)
+    return _reg_insert("habit_logs", {"id": new_id(), "habit_id": habit_id,
+                                      "logged_at": logged_at or utc_iso(), "note": note})
+
+
+def list_habit_logs(habit_id: str, limit: int = 365) -> list[dict[str, Any]]:
+    return _reg_list("habit_logs", order="logged_at DESC", limit=limit, where="habit_id=?", params=(habit_id,))
+
+
+def add_commitment(title: str, person: str = "", project_id: str | None = None,
+                   due_at: str | None = None) -> dict[str, Any]:
+    _refuse_sensitive(title); _refuse_sensitive(person)
+    return _reg_insert("commitments", _stamp_new({
+        "title": title, "person": person, "project_id": project_id, "due_at": due_at, "status": "open"}))
+
+
+def list_commitments(status: str = "", limit: int = 100) -> list[dict[str, Any]]:
+    return _reg_list("commitments", where="status=?" if status else "", params=(status,) if status else ())
+
+
+def get_commitment(cid: str) -> dict[str, Any] | None: return _reg_get("commitments", cid)
+def update_commitment(cid: str, fields: dict[str, Any]) -> dict[str, Any] | None:
+    fields["updated_at"] = utc_iso(); return _reg_update("commitments", cid, fields)
+def delete_commitment(cid: str) -> bool: return _reg_delete("commitments", cid)
+
+
+def add_important_date(title: str, month: int, day: int, recurrence: str = "yearly",
+                       person: str = "", notes: str = "") -> dict[str, Any]:
+    _refuse_sensitive(title); _refuse_sensitive(notes)
+    return _reg_insert("important_dates", _stamp_new({
+        "title": title, "month": int(month), "day": int(day), "recurrence": recurrence,
+        "person": person, "notes": notes}))
+
+
+def list_important_dates(limit: int = 100) -> list[dict[str, Any]]:
+    return _reg_list("important_dates", order="month, day", limit=limit)
+
+
+def get_important_date(did: str) -> dict[str, Any] | None: return _reg_get("important_dates", did)
+def delete_important_date(did: str) -> bool: return _reg_delete("important_dates", did)
+
+
+# Finance: expenses, budgets, invoices, debts
+def add_expense(title: str, amount: float, currency: str = "NGN", kind: str = "expense",
+                category: str = "general", spent_at: str | None = None, account: str = "",
+                subscription: bool = False, renewal_at: str | None = None, notes: str = "") -> dict[str, Any]:
+    _refuse_sensitive(title); _refuse_sensitive(notes)
+    return _reg_insert("expenses", _stamp_new({
+        "title": title, "amount": float(amount), "currency": currency, "kind": kind,
+        "category": category, "spent_at": spent_at or utc_iso(), "account": account,
+        "subscription": 1 if subscription else 0, "renewal_at": renewal_at, "notes": notes}))
+
+
+def list_expenses(limit: int = 200, kind: str = "", category: str = "", since: str = "") -> list[dict[str, Any]]:
+    clauses: list[str] = []; params: list[Any] = []
+    if kind: clauses.append("kind=?"); params.append(kind)
+    if category: clauses.append("category=?"); params.append(category)
+    if since: clauses.append("spent_at>=?"); params.append(since)
+    return _reg_list("expenses", order="spent_at DESC", limit=limit,
+                     where=" AND ".join(clauses), params=tuple(params))
+
+
+def get_expense(eid: str) -> dict[str, Any] | None: return _reg_get("expenses", eid)
+def update_expense(eid: str, fields: dict[str, Any]) -> dict[str, Any] | None:
+    fields["updated_at"] = utc_iso(); return _reg_update("expenses", eid, fields)
+def delete_expense(eid: str) -> bool: return _reg_delete("expenses", eid)
+
+
+def add_budget(category: str, amount: float, period: str = "monthly", currency: str = "NGN") -> dict[str, Any]:
+    return _reg_insert("budgets", _stamp_new({"category": category, "period": period,
+                                              "amount": float(amount), "currency": currency}))
+
+
+def list_budgets(limit: int = 100) -> list[dict[str, Any]]: return _reg_list("budgets", limit=limit)
+def update_budget(bid: str, fields: dict[str, Any]) -> dict[str, Any] | None:
+    fields["updated_at"] = utc_iso(); return _reg_update("budgets", bid, fields)
+def delete_budget(bid: str) -> bool: return _reg_delete("budgets", bid)
+
+
+def add_invoice(number: str, title: str, client: str = "", amount: float = 0.0, currency: str = "NGN",
+                status: str = "draft", issued_at: str | None = None, due_at: str | None = None,
+                notes: str = "") -> dict[str, Any]:
+    _refuse_sensitive(title); _refuse_sensitive(client); _refuse_sensitive(notes)
+    return _reg_insert("invoices", _stamp_new({
+        "number": number, "title": title, "client": client, "amount": float(amount),
+        "currency": currency, "status": status, "issued_at": issued_at, "due_at": due_at, "notes": notes}))
+
+
+def list_invoices(status: str = "", limit: int = 100) -> list[dict[str, Any]]:
+    return _reg_list("invoices", where="status=?" if status else "", params=(status,) if status else ())
+
+
+def get_invoice(iid: str) -> dict[str, Any] | None: return _reg_get("invoices", iid)
+def get_invoice_by_number(number: str) -> dict[str, Any] | None:
+    with connect() as conn:
+        row = conn.execute("SELECT * FROM invoices WHERE number=?", (number,)).fetchone()
+    return dict(row) if row else None
+def update_invoice(iid: str, fields: dict[str, Any]) -> dict[str, Any] | None:
+    fields["updated_at"] = utc_iso(); return _reg_update("invoices", iid, fields)
+def delete_invoice(iid: str) -> bool: return _reg_delete("invoices", iid)
+
+
+def add_debt(name: str, creditor: str = "", amount: float = 0.0, currency: str = "NGN",
+             due_at: str | None = None, notes: str = "") -> dict[str, Any]:
+    _refuse_sensitive(name); _refuse_sensitive(notes)
+    return _reg_insert("debts", _stamp_new({
+        "name": name, "creditor": creditor, "amount": float(amount), "currency": currency,
+        "due_at": due_at, "status": "open", "notes": notes}))
+
+
+def list_debts(status: str = "", limit: int = 100) -> list[dict[str, Any]]:
+    return _reg_list("debts", where="status=?" if status else "", params=(status,) if status else ())
+
+
+def update_debt(did: str, fields: dict[str, Any]) -> dict[str, Any] | None:
+    fields["updated_at"] = utc_iso(); return _reg_update("debts", did, fields)
+def delete_debt(did: str) -> bool: return _reg_delete("debts", did)
+
+
+# Opportunities
+def add_opportunity(title: str, kind: str = "business", description: str = "", source_url: str = "",
+                    deadline_at: str | None = None, value_estimate: float | None = None,
+                    currency: str = "NGN", score: float = 0.0, eligibility_notes: str = "") -> dict[str, Any]:
+    _refuse_sensitive(title); _refuse_sensitive(description); _refuse_sensitive(eligibility_notes)
+    return _reg_insert("opportunities", _stamp_new({
+        "title": title, "kind": kind, "description": description, "source_url": source_url,
+        "deadline_at": deadline_at, "value_estimate": value_estimate, "currency": currency,
+        "score": float(score), "status": "new", "eligibility_notes": eligibility_notes}))
+
+
+def list_opportunities(status: str = "", kind: str = "", limit: int = 100) -> list[dict[str, Any]]:
+    clauses: list[str] = []; params: list[Any] = []
+    if status: clauses.append("status=?"); params.append(status)
+    if kind: clauses.append("kind=?"); params.append(kind)
+    return _reg_list("opportunities", order="score DESC, created_at DESC", limit=limit,
+                     where=" AND ".join(clauses), params=tuple(params))
+
+
+def get_opportunity(oid: str) -> dict[str, Any] | None: return _reg_get("opportunities", oid)
+def update_opportunity(oid: str, fields: dict[str, Any]) -> dict[str, Any] | None:
+    fields["updated_at"] = utc_iso(); return _reg_update("opportunities", oid, fields)
+def delete_opportunity(oid: str) -> bool: return _reg_delete("opportunities", oid)
+
+
+# Brands & mentions
+def add_brand(name: str, handles: str = "", voice: str = "", assets_notes: str = "") -> dict[str, Any]:
+    _refuse_sensitive(name); _refuse_sensitive(handles)
+    return _reg_insert("brands", _stamp_new({"name": name, "handles": handles, "voice": voice,
+                                             "assets_notes": assets_notes, "status": "active"}))
+
+
+def list_brands(limit: int = 50) -> list[dict[str, Any]]: return _reg_list("brands", limit=limit)
+def get_brand(bid: str) -> dict[str, Any] | None: return _reg_get("brands", bid)
+def update_brand(bid: str, fields: dict[str, Any]) -> dict[str, Any] | None:
+    fields["updated_at"] = utc_iso(); return _reg_update("brands", bid, fields)
+def delete_brand(bid: str) -> bool: return _reg_delete("brands", bid)
+
+
+def add_mention(title: str, url: str = "", source: str = "", sentiment: str = "neutral",
+                brand_id: str | None = None, flagged: bool = False) -> dict[str, Any] | None:
+    try:
+        _refuse_sensitive(title)
+    except Exception:  # noqa: BLE001 - sensitive-looking headlines are skipped
+        return None
+    row = _stamp_new({"title": title, "url": url, "source": source, "sentiment": sentiment,
+                      "brand_id": brand_id, "flagged": 1 if flagged else 0})
+    row["detected_at"] = utc_iso()
+    return _reg_insert("mentions", row)
+
+
+def list_mentions(limit: int = 100, brand_id: str = "", flagged_only: bool = False) -> list[dict[str, Any]]:
+    clauses: list[str] = []; params: list[Any] = []
+    if brand_id: clauses.append("brand_id=?"); params.append(brand_id)
+    if flagged_only: clauses.append("flagged=1")
+    return _reg_list("mentions", order="detected_at DESC", limit=limit,
+                     where=" AND ".join(clauses), params=tuple(params))
+
+
+# Negotiations & legal
+def add_negotiation(title: str, counterparty: str = "", our_position: str = "", their_offer: str = "",
+                    leverage: str = "", threshold_notes: str = "") -> dict[str, Any]:
+    _refuse_sensitive(title); _refuse_sensitive(our_position); _refuse_sensitive(their_offer)
+    return _reg_insert("negotiations", _stamp_new({
+        "title": title, "counterparty": counterparty, "our_position": our_position,
+        "their_offer": their_offer, "leverage": leverage, "threshold_notes": threshold_notes,
+        "status": "preparing", "outcome": ""}))
+
+
+def list_negotiations(limit: int = 50) -> list[dict[str, Any]]: return _reg_list("negotiations", limit=limit)
+def get_negotiation(nid: str) -> dict[str, Any] | None: return _reg_get("negotiations", nid)
+def update_negotiation(nid: str, fields: dict[str, Any]) -> dict[str, Any] | None:
+    fields["updated_at"] = utc_iso(); return _reg_update("negotiations", nid, fields)
+def delete_negotiation(nid: str) -> bool: return _reg_delete("negotiations", nid)
+
+
+def add_legal_matter(title: str, kind: str = "contract", counterparty: str = "",
+                     deadline_at: str | None = None, risk_notes: str = "", summary: str = "") -> dict[str, Any]:
+    _refuse_sensitive(title); _refuse_sensitive(risk_notes); _refuse_sensitive(summary)
+    return _reg_insert("legal_matters", _stamp_new({
+        "title": title, "kind": kind, "counterparty": counterparty, "deadline_at": deadline_at,
+        "status": "open", "risk_notes": risk_notes, "summary": summary}))
+
+
+def list_legal_matters(status: str = "", limit: int = 100) -> list[dict[str, Any]]:
+    return _reg_list("legal_matters", where="status=?" if status else "", params=(status,) if status else ())
+
+
+def get_legal_matter(mid: str) -> dict[str, Any] | None: return _reg_get("legal_matters", mid)
+def update_legal_matter(mid: str, fields: dict[str, Any]) -> dict[str, Any] | None:
+    fields["updated_at"] = utc_iso(); return _reg_update("legal_matters", mid, fields)
+def delete_legal_matter(mid: str) -> bool: return _reg_delete("legal_matters", mid)
+
+
+# Education: skills, study, reading
+def upsert_skill(name: str, level: int, target: int, notes: str = "") -> dict[str, Any]:
+    _refuse_sensitive(name); _refuse_sensitive(notes)
+    existing = None
+    with connect() as conn:
+        row = conn.execute("SELECT * FROM skills WHERE name=?", (name,)).fetchone()
+        existing = dict(row) if row else None
+    if existing:
+        return _reg_update("skills", existing["id"], {"level": int(level), "target": int(target),
+                                                      "notes": notes, "updated_at": utc_iso()})  # type: ignore[return-value]
+    return _reg_insert("skills", {"id": new_id(), "name": name, "level": int(level),
+                                  "target": int(target), "notes": notes, "updated_at": utc_iso()})
+
+
+def list_skills(limit: int = 200) -> list[dict[str, Any]]:
+    return _reg_list("skills", order="level ASC", limit=limit)
+
+
+def add_study_session(topic: str, minutes: int, logged_at: str | None = None, notes: str = "") -> dict[str, Any]:
+    _refuse_sensitive(topic); _refuse_sensitive(notes)
+    return _reg_insert("study_sessions", {"id": new_id(), "topic": topic, "minutes": int(minutes),
+                                          "logged_at": logged_at or utc_iso(), "notes": notes})
+
+
+def list_study_sessions(limit: int = 100) -> list[dict[str, Any]]:
+    return _reg_list("study_sessions", order="logged_at DESC", limit=limit)
+
+
+def add_reading_item(title: str, author: str = "", url: str = "") -> dict[str, Any]:
+    _refuse_sensitive(title)
+    return _reg_insert("reading_items", _stamp_new({"title": title, "author": author, "url": url, "status": "want"}))
+
+
+def list_reading_items(status: str = "", limit: int = 200) -> list[dict[str, Any]]:
+    return _reg_list("reading_items", where="status=?" if status else "", params=(status,) if status else ())
+
+
+def update_reading_item(rid: str, fields: dict[str, Any]) -> dict[str, Any] | None:
+    return _reg_update("reading_items", rid, fields)
+def delete_reading_item(rid: str) -> bool: return _reg_delete("reading_items", rid)
+
+
+# Health & wellbeing (organised records only — never diagnosis)
+def add_health_log(kind: str, value: float | None = None, unit: str = "", logged_at: str | None = None,
+                   notes: str = "") -> dict[str, Any]:
+    _refuse_sensitive(notes)
+    return _reg_insert("health_logs", {"id": new_id(), "kind": kind, "value": value, "unit": unit,
+                                       "logged_at": logged_at or utc_iso(), "notes": notes})
+
+
+def list_health_logs(limit: int = 200, kind: str = "") -> list[dict[str, Any]]:
+    return _reg_list("health_logs", order="logged_at DESC", limit=limit,
+                     where="kind=?" if kind else "", params=(kind,) if kind else ())
+
+
+# Travel
+def add_trip(title: str, destination: str = "", starts_at: str | None = None, ends_at: str | None = None,
+             budget_amount: float | None = None, currency: str = "NGN", notes: str = "") -> dict[str, Any]:
+    _refuse_sensitive(title); _refuse_sensitive(notes)
+    return _reg_insert("travel_trips", _stamp_new({
+        "title": title, "destination": destination, "starts_at": starts_at, "ends_at": ends_at,
+        "budget_amount": budget_amount, "currency": currency, "status": "planning", "notes": notes}))
+
+
+def list_trips(status: str = "", limit: int = 50) -> list[dict[str, Any]]:
+    return _reg_list("travel_trips", where="status=?" if status else "", params=(status,) if status else ())
+
+
+def update_trip(tid: str, fields: dict[str, Any]) -> dict[str, Any] | None:
+    fields["updated_at"] = utc_iso(); return _reg_update("travel_trips", tid, fields)
+def delete_trip(tid: str) -> bool: return _reg_delete("travel_trips", tid)
+
+
+# Business: leads, suppliers, content, inventory, decisions
+def add_lead(name: str, organization: str = "", email: str = "", stage: str = "new",
+             value: float | None = None, currency: str = "NGN", source: str = "",
+             last_contact_at: str | None = None, next_followup_at: str | None = None,
+             notes: str = "") -> dict[str, Any]:
+    _refuse_sensitive(name); _refuse_sensitive(notes)
+    return _reg_insert("leads", _stamp_new({
+        "name": name, "organization": organization, "email": email, "stage": stage,
+        "value": value, "currency": currency, "source": source,
+        "last_contact_at": last_contact_at, "next_followup_at": next_followup_at, "notes": notes}))
+
+
+def list_leads(stage: str = "", limit: int = 200) -> list[dict[str, Any]]:
+    return _reg_list("leads", where="stage=?" if stage else "", params=(stage,) if stage else ())
+
+
+def get_lead(lid: str) -> dict[str, Any] | None: return _reg_get("leads", lid)
+def update_lead(lid: str, fields: dict[str, Any]) -> dict[str, Any] | None:
+    fields["updated_at"] = utc_iso(); return _reg_update("leads", lid, fields)
+def delete_lead(lid: str) -> bool: return _reg_delete("leads", lid)
+
+
+def add_supplier(name: str, contact: str = "", category: str = "", rating: int | None = None,
+                 notes: str = "") -> dict[str, Any]:
+    _refuse_sensitive(name); _refuse_sensitive(notes)
+    return _reg_insert("suppliers", _stamp_new({
+        "name": name, "contact": contact, "category": category, "rating": rating, "notes": notes}))
+
+
+def list_suppliers(limit: int = 100) -> list[dict[str, Any]]: return _reg_list("suppliers", limit=limit)
+def update_supplier(sid: str, fields: dict[str, Any]) -> dict[str, Any] | None:
+    fields["updated_at"] = utc_iso(); return _reg_update("suppliers", sid, fields)
+def delete_supplier(sid: str) -> bool: return _reg_delete("suppliers", sid)
+
+
+def add_content_item(title: str, kind: str = "post", brand_id: str | None = None, stage: str = "idea",
+                     publish_at: str | None = None, notes: str = "") -> dict[str, Any]:
+    _refuse_sensitive(title); _refuse_sensitive(notes)
+    return _reg_insert("content_items", _stamp_new({
+        "title": title, "kind": kind, "brand_id": brand_id, "stage": stage,
+        "publish_at": publish_at, "notes": notes}))
+
+
+def list_content_items(stage: str = "", limit: int = 200) -> list[dict[str, Any]]:
+    return _reg_list("content_items", where="stage=?" if stage else "", params=(stage,) if stage else ())
+
+
+def update_content_item(cid: str, fields: dict[str, Any]) -> dict[str, Any] | None:
+    fields["updated_at"] = utc_iso(); return _reg_update("content_items", cid, fields)
+def delete_content_item(cid: str) -> bool: return _reg_delete("content_items", cid)
+
+
+def add_inventory_item(name: str, kind: str = "app", notes: str = "", review_due_at: str | None = None) -> dict[str, Any]:
+    _refuse_sensitive(name); _refuse_sensitive(notes)
+    return _reg_insert("inventory_items", _stamp_new({
+        "name": name, "kind": kind, "notes": notes, "review_due_at": review_due_at}))
+
+
+def list_inventory_items(limit: int = 200) -> list[dict[str, Any]]: return _reg_list("inventory_items", limit=limit)
+def update_inventory_item(iid: str, fields: dict[str, Any]) -> dict[str, Any] | None:
+    fields["updated_at"] = utc_iso(); return _reg_update("inventory_items", iid, fields)
+def delete_inventory_item(iid: str) -> bool: return _reg_delete("inventory_items", iid)
+
+
+def add_decision_record(title: str, options_json: str, recommendation: str = "") -> dict[str, Any]:
+    _refuse_sensitive(title); _refuse_sensitive(recommendation)
+    return _reg_insert("decision_records", _stamp_new({
+        "title": title, "options": options_json, "recommendation": recommendation,
+        "status": "open", "outcome": ""}))
+
+
+def list_decision_records(limit: int = 50) -> list[dict[str, Any]]:
+    return _reg_list("decision_records", limit=limit)
+
+
+def update_decision_record(did: str, fields: dict[str, Any]) -> dict[str, Any] | None:
+    fields["updated_at"] = utc_iso(); return _reg_update("decision_records", did, fields)
+def delete_decision_record(did: str) -> bool: return _reg_delete("decision_records", did)

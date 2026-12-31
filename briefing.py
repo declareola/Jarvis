@@ -192,7 +192,79 @@ def build_briefing(now: datetime | None = None, calendar_days: int = 7) -> dict[
     elif not news_section.get("configured"):
         notes.append("Breaking-news monitoring is off. Set JARVIS_NEWS_FEEDS (or leave the defaults) and JARVIS_NEWS_ENABLED=1 to follow current headlines.")
 
-    recommended = _recommend(priorities, projects, due_now, stale, overdue_tasks, blocked_missions, news_section)
+    # Operating-partner registers: life, money, opportunities, business, legal.
+    partner: dict[str, Any] = {}
+    try:
+        import personal as personal_module
+
+        dash = personal_module.life_dashboard(moment)
+        partner["life"] = {
+            "overdue_commitments": dash["commitments"]["overdue"][:5],
+            "dates_next_14d": [d for d in dash["important_dates_next_30d"] if d["days_until"] <= 14][:5],
+            "conflicts": dash["conflicts"][:5],
+            "goals_without_progress": len(dash["goals"]["no_progress_yet"]),
+            "habits_below_target": [h["name"] for h in dash["habits"] if not h["target_met_this_week"]][:5],
+        }
+        if partner["life"]["overdue_commitments"]:
+            notes.append(f"{len(partner['life']['overdue_commitments'])} commitment(s) to others are overdue. See Mission Control.")
+    except Exception as exc:  # noqa: BLE001 - a partner register must not break the briefing
+        partner["life"] = {"error": f"Life register unavailable ({exc.__class__.__name__})"}
+    try:
+        import finance as finance_module
+
+        over_budgets = [b for b in finance_module.budget_status(moment) if b["over_budget"]]
+        partner["finance"] = {
+            "over_budget": over_budgets[:5],
+            "overdue_invoices": [i for i in db.list_invoices(status="overdue", limit=20)][:5],
+            "subscriptions_due_7d": finance_module.subscriptions_due(7, moment)[:5],
+            "open_debts_total": len([d for d in db.list_debts(limit=200) if d["status"] == "open"]),
+        }
+        if over_budgets:
+            notes.append(f"{len(over_budgets)} budget categor(ies) exceeded this period: {', '.join(b['category'] for b in over_budgets[:3])}.")
+        if partner["finance"]["overdue_invoices"]:
+            notes.append(f"{len(partner['finance']['overdue_invoices'])} overdue invoice(s) need follow-up.")
+    except Exception as exc:  # noqa: BLE001
+        partner["finance"] = {"error": f"Finance register unavailable ({exc.__class__.__name__})"}
+    try:
+        import opportunities as opportunities_module
+
+        closing = opportunities_module.deadline_alerts(14, moment)
+        partner["opportunities_closing_14d"] = closing[:5]
+        if closing:
+            notes.append(f"{len(closing)} opportunit(ies) close within 14 days — nearest: {closing[0]['title']}.")
+    except Exception as exc:  # noqa: BLE001
+        partner["opportunities_closing_14d"] = []
+        partner["opportunities_error"] = f"Opportunities unavailable ({exc.__class__.__name__})"
+    try:
+        import business as business_module
+
+        pipeline = business_module.pipeline_report(moment)
+        partner["business"] = {"followups_due": pipeline["followups_due"][:5],
+                               "stale_leads": len(pipeline["stale_leads_14d"])}
+    except Exception:  # noqa: BLE001
+        partner["business"] = {}
+    try:
+        import legal as legal_module
+
+        partner["legal_due_14d"] = legal_module.compliance_alerts(14, moment)[:5]
+    except Exception:  # noqa: BLE001
+        partner["legal_due_14d"] = []
+    proactive_alerts: list[dict[str, Any]] = []
+    try:
+        import proactive as proactive_module
+
+        proactive_alerts = proactive_module.collect_alerts(moment)
+        critical = [a for a in proactive_alerts if a["priority"] == "critical"]
+        if critical:
+            notes.append(f"{len(critical)} critical proactive alert(s): first — {critical[0]['title']}.")
+        partner["proactive"] = {"total": len(proactive_alerts),
+                                "critical": len(critical),
+                                "top": proactive_alerts[:5]}
+    except Exception:  # noqa: BLE001
+        partner["proactive"] = {"total": 0, "critical": 0, "top": []}
+
+    recommended = _recommend(priorities, projects, due_now, stale, overdue_tasks, blocked_missions,
+                             news_section, partner.get("proactive", {}))
     if recommended:
         notes.append(f"Suggested next step (from the register; verify before relying): {recommended}")
 
@@ -228,6 +300,7 @@ def build_briefing(now: datetime | None = None, calendar_days: int = 7) -> dict[
             "recent_failed_runs": len(failed_runs),
         },
         "news": news_section,
+        "partner": partner,
         "calendar": calendar,
         "email": email_section,
         "recommended_next": recommended,
@@ -243,7 +316,11 @@ def _recommend(
     overdue_tasks: list[dict[str, Any]] | None = None,
     blocked_missions: list[dict[str, Any]] | None = None,
     news_section: dict[str, Any] | None = None,
+    proactive_summary: dict[str, Any] | None = None,
 ) -> str:
+    if proactive_summary and proactive_summary.get("critical"):
+        top = (proactive_summary.get("top") or [{}])[0]
+        return f"Handle the critical alert first: {top.get('title', 'proactive alert')}."
     if news_section and news_section.get("has_breaking"):
         first = news_section["breaking"][0]
         return f"Review the breaking news first: {first['title']} ({first.get('source', '')})."

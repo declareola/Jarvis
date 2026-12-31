@@ -1569,6 +1569,839 @@ def _record_learning(args: dict[str, Any]) -> dict[str, Any]:
     return _tool_result(True, result)
 
 
+# ---- Operating-partner divisions (25-division build) ----
+
+def _db_call(fn, *a, **kw):
+    try:
+        return fn(*a, **kw)
+    except ValueError as exc:
+        raise ToolError(str(exc)) from exc
+
+
+def _require_found(row, what):
+    if not row:
+        raise ToolError(f"{what} not found.")
+    return row
+
+
+def _life_dashboard(_args):
+    import personal
+
+    return _tool_result(True, personal.life_dashboard())
+
+
+def _personal_performance(_args):
+    import personal
+
+    return _tool_result(True, personal.performance_assessment())
+
+
+def _create_life_goal(args):
+    import db
+
+    goal = _db_call(db.add_life_goal, args["title"], args.get("area", "personal"),
+                    args.get("horizon", "medium"), args.get("target_date") or None, args.get("notes", ""))
+    return _tool_result(True, {"goal": goal})
+
+
+def _list_life_goals(args):
+    import db
+
+    return _tool_result(True, {"goals": db.list_life_goals(status=str(args.get("status", "")))})
+
+
+def _update_life_goal(args):
+    import db
+
+    fields = {k: args[k] for k in ("title", "area", "horizon", "target_date", "progress", "status", "notes") if k in args}
+    return _tool_result(True, {"goal": _require_found(db.update_life_goal(args["id"], fields), "Life goal")})
+
+
+def _delete_life_goal(args):
+    import db
+
+    _require_found(db.get_life_goal(args["id"]), "Life goal")
+    db.delete_life_goal(args["id"])
+    return _tool_result(True, {"deleted": args["id"]})
+
+
+def _create_habit(args):
+    import db
+
+    return _tool_result(True, {"habit": _db_call(db.add_habit, args["name"], args.get("cadence", "daily"),
+                                                  int(args.get("target_per_week", 7)))})
+
+
+def _list_habits(_args):
+    import personal
+
+    stats = [personal.habit_stats(h) for h in __import__("db").list_habits(limit=200)]
+    return _tool_result(True, {"habits": stats})
+
+
+def _log_habit(args):
+    import db
+
+    _require_found(db.get_habit(args["habit_id"]), "Habit")
+    _db_call(db.log_habit, args["habit_id"], args.get("logged_at") or None, args.get("note", ""))
+    return _tool_result(True, {"habit": personal_stats(args["habit_id"])})
+
+
+def personal_stats(habit_id):
+    import personal
+
+    import db
+
+    return personal.habit_stats(_require_found(db.get_habit(habit_id), "Habit"))
+
+
+def _delete_habit(args):
+    import db
+
+    _require_found(db.get_habit(args["id"]), "Habit")
+    db.delete_habit(args["id"])
+    return _tool_result(True, {"deleted": args["id"]})
+
+
+def _create_commitment(args):
+    import db
+
+    return _tool_result(True, {"commitment": _db_call(db.add_commitment, args["title"], args.get("person", ""),
+                                                       args.get("project_id") or None, args.get("due_at") or None)})
+
+
+def _list_commitments(args):
+    import db
+
+    return _tool_result(True, {"commitments": db.list_commitments(status=str(args.get("status", "")))})
+
+
+def _update_commitment(args):
+    import db
+
+    fields = {k: args[k] for k in ("title", "person", "project_id", "due_at", "status") if k in args}
+    return _tool_result(True, {"commitment": _require_found(db.update_commitment(args["id"], fields), "Commitment")})
+
+
+def _delete_commitment(args):
+    import db
+
+    _require_found(db.get_commitment(args["id"]), "Commitment")
+    db.delete_commitment(args["id"])
+    return _tool_result(True, {"deleted": args["id"]})
+
+
+def _create_important_date(args):
+    import db
+
+    return _tool_result(True, {"date": _db_call(db.add_important_date, args["title"], int(args["month"]), int(args["day"]),
+                                                  args.get("recurrence", "yearly"), args.get("person", ""), args.get("notes", ""))})
+
+
+def _list_important_dates(args):
+    import personal
+
+    days = int(args.get("within_days", 365))
+    return _tool_result(True, {"dates": personal.upcoming_dates(days)})
+
+
+def _delete_important_date(args):
+    import db
+
+    _require_found(db.get_important_date(args["id"]), "Important date")
+    db.delete_important_date(args["id"])
+    return _tool_result(True, {"deleted": args["id"]})
+
+
+def _record_expense(args):
+    import db
+
+    entry = _db_call(db.add_expense, args["title"], float(args["amount"]), args.get("currency", "NGN"),
+                     args.get("kind", "expense"), args.get("category", "general"),
+                     args.get("spent_at") or None, args.get("account", ""),
+                     bool(args.get("subscription")), args.get("renewal_at") or None, args.get("notes", ""))
+    return _tool_result(True, {"expense": entry})
+
+
+def _list_expenses(args):
+    import db
+
+    return _tool_result(True, {"expenses": db.list_expenses(limit=int(args.get("limit", 100)),
+                                                             kind=str(args.get("kind", "")),
+                                                             category=str(args.get("category", "")))})
+
+
+def _delete_expense(args):
+    import db
+
+    _require_found(db.get_expense(args["id"]), "Expense entry")
+    db.delete_expense(args["id"])
+    return _tool_result(True, {"deleted": args["id"]})
+
+
+def _finance_overview(_args):
+    import finance
+
+    picture = finance.cash_picture()
+    return _tool_result(True, {**picture, "budgets": finance.budget_status(),
+                               "anomalies": finance.anomalies(),
+                               "subscriptions_due_14d": finance.subscriptions_due(14)})
+
+
+def _set_budget(args):
+    import db
+
+    return _tool_result(True, {"budget": db.add_budget(args["category"], float(args["amount"]),
+                                                       args.get("period", "monthly"), args.get("currency", "NGN"))})
+
+
+def _cashflow_forecast(args):
+    import finance
+
+    return _tool_result(True, finance.cashflow_forecast(periods=int(args.get("periods", 3))))
+
+
+def _create_invoice(args):
+    import db
+
+    try:
+        invoice = db.add_invoice(args["number"], args["title"], args.get("client", ""), float(args.get("amount", 0)),
+                                 args.get("currency", "NGN"), args.get("status", "draft"),
+                                 args.get("issued_at") or None, args.get("due_at") or None, args.get("notes", ""))
+    except Exception as exc:  # noqa: BLE001 - duplicate numbers surface plainly
+        raise ToolError(str(exc)) from exc
+    return _tool_result(True, {"invoice": invoice})
+
+
+def _list_invoices(args):
+    import db
+
+    return _tool_result(True, {"invoices": db.list_invoices(status=str(args.get("status", "")))})
+
+
+def _update_invoice(args):
+    import db
+
+    fields = {k: args[k] for k in ("title", "client", "amount", "currency", "status", "issued_at", "due_at", "notes") if k in args}
+    invoice = db.get_invoice_by_number(args["id"]) or db.get_invoice(args["id"])
+    _require_found(invoice, "Invoice")
+    return _tool_result(True, {"invoice": db.update_invoice(invoice["id"], fields)})
+
+
+def _delete_invoice(args):
+    import db
+
+    invoice = db.get_invoice_by_number(args["id"]) or db.get_invoice(args["id"])
+    _require_found(invoice, "Invoice")
+    db.delete_invoice(invoice["id"])
+    return _tool_result(True, {"deleted": invoice["number"]})
+
+
+def _create_debt(args):
+    import db
+
+    return _tool_result(True, {"debt": _db_call(db.add_debt, args["name"], args.get("creditor", ""),
+                                                 float(args.get("amount", 0)), args.get("currency", "NGN"),
+                                                 args.get("due_at") or None, args.get("notes", ""))})
+
+
+def _list_debts(_args):
+    import db
+
+    return _tool_result(True, {"debts": db.list_debts()})
+
+
+def _update_debt(args):
+    import db
+
+    fields = {k: args[k] for k in ("name", "creditor", "amount", "currency", "due_at", "status", "notes") if k in args}
+    return _tool_result(True, {"debt": _require_found(db.update_debt(args["id"], fields), "Debt")})
+
+
+def _delete_debt(args):
+    import db
+
+    db.delete_debt(args["id"])
+    return _tool_result(True, {"deleted": args["id"]})
+
+
+def _scan_opportunities(args):
+    import opportunities
+
+    try:
+        result = opportunities.scan_opportunities(kind=str(args.get("kind", "grant")),
+                                                  queries=args.get("queries") or None)
+    except opportunities.OpportunityError as exc:
+        raise ToolError(str(exc)) from exc
+    return _tool_result(True, result)
+
+
+def _list_opportunities(args):
+    import db
+
+    return _tool_result(True, {"opportunities": db.list_opportunities(status=str(args.get("status", "")),
+                                                                      kind=str(args.get("kind", "")))})
+
+
+def _create_opportunity(args):
+    import db
+    import opportunities
+
+    score, reasons = opportunities.score_opportunity(
+        args.get("kind", "business"), args["title"], args.get("description", ""),
+        deadline_at=args.get("deadline_at") or None, value_estimate=args.get("value_estimate"))
+    opportunity = _db_call(db.add_opportunity, args["title"], args.get("kind", "business"),
+                           args.get("description", ""), args.get("source_url", ""),
+                           args.get("deadline_at") or None,
+                           float(args["value_estimate"]) if args.get("value_estimate") is not None else None,
+                           args.get("currency", "NGN"), score, args.get("eligibility_notes", ""))
+    return _tool_result(True, {"opportunity": opportunity, "score_reasons": reasons})
+
+
+def _update_opportunity(args):
+    import db
+
+    fields = {k: args[k] for k in ("title", "kind", "description", "source_url", "deadline_at",
+                                   "value_estimate", "currency", "score", "status", "eligibility_notes") if k in args}
+    return _tool_result(True, {"opportunity": _require_found(db.update_opportunity(args["id"], fields), "Opportunity")})
+
+
+def _delete_opportunity(args):
+    import db
+
+    _require_found(db.get_opportunity(args["id"]), "Opportunity")
+    db.delete_opportunity(args["id"])
+    return _tool_result(True, {"deleted": args["id"]})
+
+
+def _opportunity_brief(args):
+    import opportunities
+
+    try:
+        return _tool_result(True, opportunities.brief(args["id"]))
+    except opportunities.OpportunityError as exc:
+        raise ToolError(str(exc)) from exc
+
+
+def _create_brand(args):
+    import db
+
+    return _tool_result(True, {"brand": _db_call(db.add_brand, args["name"], args.get("handles", ""),
+                                                  args.get("voice", ""), args.get("assets_notes", ""))})
+
+
+def _list_brands(_args):
+    import db
+
+    return _tool_result(True, {"brands": db.list_brands(limit=100)})
+
+
+def _delete_brand(args):
+    import db
+
+    _require_found(db.get_brand(args["id"]), "Brand")
+    db.delete_brand(args["id"])
+    return _tool_result(True, {"deleted": args["id"]})
+
+
+def _scan_brand_mentions(args):
+    import reputation
+
+    try:
+        return _tool_result(True, reputation.scan_brand(args["brand_id"]))
+    except reputation.ReputationError as exc:
+        raise ToolError(str(exc)) from exc
+
+
+def _reputation_report(args):
+    import reputation
+
+    return _tool_result(True, reputation.reputation_report(str(args.get("brand_id", ""))))
+
+
+def _create_negotiation(args):
+    import db
+
+    return _tool_result(True, {"negotiation": _db_call(
+        db.add_negotiation, args["title"], args.get("counterparty", ""), args.get("our_position", ""),
+        args.get("their_offer", ""), args.get("leverage", ""), args.get("threshold_notes", ""))})
+
+
+def _list_negotiations(_args):
+    import db
+
+    return _tool_result(True, {"negotiations": db.list_negotiations(limit=100)})
+
+
+def _analyse_negotiation(args):
+    import negotiation as negotiation_module
+
+    try:
+        return _tool_result(True, negotiation_module.analyse_position(args["id"], str(args.get("contract_text", ""))))
+    except ValueError as exc:
+        raise ToolError(str(exc)) from exc
+
+
+def _update_negotiation(args):
+    import db
+
+    fields = {k: args[k] for k in ("title", "counterparty", "our_position", "their_offer",
+                                   "leverage", "threshold_notes", "status", "outcome") if k in args}
+    return _tool_result(True, {"negotiation": _require_found(db.update_negotiation(args["id"], fields), "Negotiation")})
+
+
+def _delete_negotiation(args):
+    import db
+
+    _require_found(db.get_negotiation(args["id"]), "Negotiation")
+    db.delete_negotiation(args["id"])
+    return _tool_result(True, {"deleted": args["id"]})
+
+
+def _negotiation_thresholds(args):
+    import negotiation as negotiation_module
+
+    costs = args.get("costs") or {}
+    if not isinstance(costs, dict) or not costs:
+        raise ToolError("costs must be a non-empty object of name -> amount.")
+    return _tool_result(True, negotiation_module.thresholds(costs, float(args.get("target_margin_percent", 20))))
+
+
+def _compare_offers(args):
+    import negotiation as negotiation_module
+
+    offers = args.get("offers") or []
+    if not isinstance(offers, list) or not offers:
+        raise ToolError("offers must be a non-empty array.")
+    return _tool_result(True, negotiation_module.compare_offers(offers))
+
+
+def _simulate_negotiation(args):
+    import negotiation as negotiation_module
+
+    return _tool_result(True, negotiation_module.simulate_counterparty(
+        float(args["opening"]), float(args["floor"]), int(args.get("rounds", 3)),
+        float(args.get("concession_rate", 0.15))))
+
+
+def _scan_contract(args):
+    import legal as legal_module
+
+    return _tool_result(True, legal_module.scan_contract_text(str(args.get("text", "")), str(args.get("title", "contract"))))
+
+
+def _register_legal_matter(args):
+    import db
+
+    return _tool_result(True, {"matter": _db_call(
+        db.add_legal_matter, args["title"], args.get("kind", "contract"), args.get("counterparty", ""),
+        args.get("deadline_at") or None, args.get("risk_notes", ""), args.get("summary", ""))})
+
+
+def _list_legal_matters(args):
+    import db
+
+    return _tool_result(True, {"matters": db.list_legal_matters(status=str(args.get("status", "")))})
+
+
+def _update_legal_matter(args):
+    import db
+
+    fields = {k: args[k] for k in ("title", "kind", "counterparty", "deadline_at", "status", "risk_notes", "summary") if k in args}
+    return _tool_result(True, {"matter": _require_found(db.update_legal_matter(args["id"], fields), "Legal matter")})
+
+
+def _delete_legal_matter(args):
+    import db
+
+    _require_found(db.get_legal_matter(args["id"]), "Legal matter")
+    db.delete_legal_matter(args["id"])
+    return _tool_result(True, {"deleted": args["id"]})
+
+
+def _legal_audit_prep(_args):
+    import legal as legal_module
+
+    return _tool_result(True, legal_module.audit_prep_checklist())
+
+
+def _twin_simulate(args):
+    import twin
+
+    try:
+        return _tool_result(True, twin.simulate(args.get("steps") or [], cycles=int(args.get("cycles", 1))))
+    except twin.TwinError as exc:
+        raise ToolError(str(exc)) from exc
+
+
+def _twin_compare(args):
+    import twin
+
+    try:
+        return _tool_result(True, twin.compare_alternatives(args.get("alternatives") or {},
+                                                            cycles=int(args.get("cycles", 1))))
+    except twin.TwinError as exc:
+        raise ToolError(str(exc)) from exc
+
+
+def _business_pipeline(_args):
+    import business
+
+    return _tool_result(True, business.pipeline_report())
+
+
+def _operations_report(_args):
+    import business
+
+    return _tool_result(True, business.operations_report())
+
+
+def _add_lead(args):
+    import db
+
+    return _tool_result(True, {"lead": _db_call(
+        db.add_lead, args["name"], args.get("organization", ""), args.get("email", ""),
+        args.get("stage", "new"),
+        float(args["value"]) if args.get("value") is not None else None,
+        args.get("currency", "NGN"), args.get("source", ""),
+        args.get("last_contact_at") or None, args.get("next_followup_at") or None, args.get("notes", ""))})
+
+
+def _list_leads(args):
+    import db
+
+    return _tool_result(True, {"leads": db.list_leads(stage=str(args.get("stage", "")))})
+
+
+def _update_lead(args):
+    import db
+
+    fields = {k: args[k] for k in ("name", "organization", "email", "stage", "value", "currency",
+                                   "source", "last_contact_at", "next_followup_at", "notes") if k in args}
+    return _tool_result(True, {"lead": _require_found(db.update_lead(args["id"], fields), "Lead")})
+
+
+def _delete_lead(args):
+    import db
+
+    _require_found(db.get_lead(args["id"]), "Lead")
+    db.delete_lead(args["id"])
+    return _tool_result(True, {"deleted": args["id"]})
+
+
+def _add_supplier(args):
+    import db
+
+    return _tool_result(True, {"supplier": _db_call(db.add_supplier, args["name"], args.get("contact", ""),
+                                                     args.get("category", ""),
+                                                     int(args["rating"]) if args.get("rating") is not None else None,
+                                                     args.get("notes", ""))})
+
+
+def _list_suppliers(_args):
+    import db
+
+    return _tool_result(True, {"suppliers": db.list_suppliers(limit=200)})
+
+
+def _create_trip(args):
+    import db
+
+    return _tool_result(True, {"trip": _db_call(
+        db.add_trip, args["title"], args.get("destination", ""), args.get("starts_at") or None,
+        args.get("ends_at") or None,
+        float(args["budget_amount"]) if args.get("budget_amount") is not None else None,
+        args.get("currency", "NGN"), args.get("notes", ""))})
+
+
+def _list_trips(args):
+    import db
+
+    return _tool_result(True, {"trips": db.list_trips(status=str(args.get("status", "")))})
+
+
+def _update_trip(args):
+    import db
+
+    fields = {k: args[k] for k in ("title", "destination", "starts_at", "ends_at", "budget_amount",
+                                   "currency", "status", "notes") if k in args}
+    return _tool_result(True, {"trip": _require_found(db.update_trip(args["id"], fields), "Trip")})
+
+
+def _delete_trip(args):
+    import db
+
+    db.delete_trip(args["id"])
+    return _tool_result(True, {"deleted": args["id"]})
+
+
+def _create_content_item(args):
+    import db
+
+    return _tool_result(True, {"content": _db_call(db.add_content_item, args["title"], args.get("kind", "post"),
+                                                     args.get("brand_id") or None, args.get("stage", "idea"),
+                                                     args.get("publish_at") or None, args.get("notes", ""))})
+
+
+def _list_content_items(args):
+    import db
+
+    return _tool_result(True, {"content": db.list_content_items(stage=str(args.get("stage", "")))})
+
+
+def _update_content_item(args):
+    import db
+
+    fields = {k: args[k] for k in ("title", "kind", "brand_id", "stage", "publish_at", "notes") if k in args}
+    return _tool_result(True, {"content": _require_found(db.update_content_item(args["id"], fields), "Content item")})
+
+
+def _delete_content_item(args):
+    import db
+
+    db.delete_content_item(args["id"])
+    return _tool_result(True, {"deleted": args["id"]})
+
+
+def _upsert_skill(args):
+    import db
+
+    return _tool_result(True, {"skill": _db_call(db.upsert_skill, args["name"], int(args.get("level", 0)),
+                                                  int(args.get("target", 3)), args.get("notes", ""))})
+
+
+def _skill_gaps(_args):
+    import education
+
+    return _tool_result(True, education.skill_gap_report())
+
+
+def _learning_path_plan(args):
+    import education
+
+    try:
+        return _tool_result(True, education.learning_path(str(args["skill"]), int(args.get("weeks", 6))))
+    except ValueError as exc:
+        raise ToolError(str(exc)) from exc
+
+
+def _log_study(args):
+    import db
+
+    return _tool_result(True, {"session": _db_call(db.add_study_session, args["topic"],
+                                                    int(args.get("minutes", 0)), args.get("logged_at") or None,
+                                                    args.get("notes", ""))})
+
+
+def _study_report(_args):
+    import education
+
+    return _tool_result(True, education.study_report())
+
+
+def _add_reading(args):
+    import db
+
+    return _tool_result(True, {"reading": _db_call(db.add_reading_item, args["title"],
+                                                    args.get("author", ""), args.get("url", ""))})
+
+
+def _list_reading(args):
+    import db
+
+    return _tool_result(True, {"reading": db.list_reading_items(status=str(args.get("status", "")))})
+
+
+def _update_reading(args):
+    import db
+
+    fields = {k: args[k] for k in ("title", "author", "url", "status") if k in args}
+    return _tool_result(True, {"reading": _require_found(db.update_reading_item(args["id"], fields), "Reading item")})
+
+
+def _delete_reading(args):
+    import db
+
+    db.delete_reading_item(args["id"])
+    return _tool_result(True, {"deleted": args["id"]})
+
+
+def _hypothesis_plan(args):
+    import science
+
+    try:
+        return _tool_result(True, science.hypothesis_template(str(args["question"]),
+                                                              args.get("variables") or [],
+                                                              str(args.get("null_hypothesis", ""))))
+    except ValueError as exc:
+        raise ToolError(str(exc)) from exc
+
+
+def _feasibility_check(args):
+    import science
+
+    return _tool_result(True, science.feasibility_assessment(str(args["idea"]), args.get("answers") or {}))
+
+
+def _reproducibility_review(args):
+    import science
+
+    return _tool_result(True, science.reproducibility_review([str(a) for a in (args.get("artefacts") or [])]))
+
+
+def _evidence_map(args):
+    import science
+
+    return _tool_result(True, science.evidence_map(str(args["topic"])))
+
+
+def _log_health(args):
+    import health as health_module
+
+    try:
+        return _tool_result(True, health_module.log_entry(
+            str(args["kind"]), float(args["value"]) if args.get("value") is not None else None,
+            str(args.get("unit", "")), str(args.get("notes", "")), args.get("logged_at") or None))
+    except ValueError as exc:
+        raise ToolError(str(exc)) from exc
+
+
+def _health_summary(_args):
+    import health as health_module
+
+    return _tool_result(True, health_module.wellbeing_summary())
+
+
+def _add_inventory_item(args):
+    import db
+
+    return _tool_result(True, {"item": _db_call(db.add_inventory_item, args["name"], args.get("kind", "app"),
+                                                 args.get("notes", ""), args.get("review_due_at") or None)})
+
+
+def _list_inventory(_args):
+    import cyber
+
+    return _tool_result(True, cyber.inventory_report())
+
+
+def _delete_inventory_item(args):
+    import db
+
+    db.delete_inventory_item(args["id"])
+    return _tool_result(True, {"deleted": args["id"]})
+
+
+def _check_phishing(args):
+    import cyber
+
+    return _tool_result(True, cyber.check_phishing(str(args.get("text", "")), str(args.get("url", ""))))
+
+
+def _backup_verify(_args):
+    import cyber
+
+    return _tool_result(True, cyber.backup_verification())
+
+
+def _incident_correlation(args):
+    import cyber
+
+    return _tool_result(True, cyber.incident_correlation(hours=int(args.get("hours", 24))))
+
+
+def _stalled_projects(_args):
+    import projectowner
+
+    return _tool_result(True, {"stalled": projectowner.stalled_projects()})
+
+
+def _project_recovery(args):
+    import projectowner
+
+    try:
+        return _tool_result(True, projectowner.recovery_plan(args["id"]))
+    except ValueError as exc:
+        raise ToolError(str(exc)) from exc
+
+
+def _project_lifecycle(_args):
+    import projectowner
+
+    return _tool_result(True, projectowner.lifecycle_report())
+
+
+def _project_closure_checklist(args):
+    import projectowner
+
+    try:
+        return _tool_result(True, projectowner.closure_checklist(args["id"]))
+    except ValueError as exc:
+        raise ToolError(str(exc)) from exc
+
+
+def _situational_alerts(_args):
+    import proactive
+
+    alerts = proactive.collect_alerts()
+    return _tool_result(True, {"alerts": alerts, "count": len(alerts)})
+
+
+def _proactive_scan(_args):
+    import proactive
+
+    return _tool_result(True, proactive.scan_and_notify())
+
+
+def _evaluate_decision(args):
+    import decisions
+
+    try:
+        return _tool_result(True, decisions.evaluate(str(args["title"]), args.get("options") or []))
+    except decisions.DecisionError as exc:
+        raise ToolError(str(exc)) from exc
+
+
+def _list_decision_records(_args):
+    import db
+
+    return _tool_result(True, {"decisions": db.list_decision_records(limit=100)})
+
+
+def _review_decision_outcome(args):
+    import decisions
+
+    try:
+        return _tool_result(True, decisions.review_outcome(args["id"], str(args["outcome"])))
+    except decisions.DecisionError as exc:
+        raise ToolError(str(exc)) from exc
+
+
+def _specialist_panel(args):
+    import collab
+
+    return _tool_result(True, collab.review_panel(str(args["topic"]), str(args.get("evidence", "")),
+                                                  args.get("lenses") or None))
+
+
+def _register_evidence(args):
+    import collab
+
+    return _tool_result(True, collab.register_evidence(str(args["topic"])))
+
+
+def _evolution_report(_args):
+    import evolution
+
+    return _tool_result(True, evolution.evolution_report())
+
+
+def _run_system_tests(_args):
+    import evolution
+
+    return _tool_result(True, evolution.run_system_tests())
+
+
 # ---- Registry ----
 
 
@@ -2296,6 +3129,617 @@ TOOLS: dict[str, dict[str, Any]] = {
         "parameters": _schema({"content": {"type": "string", "minLength": 1}}, ["content"]),
         "handler": _record_learning, "approval": False, "timeout": 10.0,
     },
+    # ---- Operating-partner divisions (25-division build) ----
+    "life_dashboard": {
+        "description": "Personal Life dashboard: active life goals, habit streaks/adherence, overdue and upcoming commitments, important dates in 30 days, same-day conflicts, and 7-day productivity.",
+        "parameters": _schema({}, []), "handler": _life_dashboard, "approval": False, "timeout": 15.0,
+    },
+    "personal_performance": {
+        "description": "Weekly personal performance assessment from register evidence (tasks done, study minutes, habit adherence, commitments, conflicts).",
+        "parameters": _schema({}, []), "handler": _personal_performance, "approval": False, "timeout": 15.0,
+    },
+    "create_life_goal": {
+        "description": "Add a long-term personal/professional life goal (area, horizon, optional target date).",
+        "parameters": _schema({
+            "title": {"type": "string", "minLength": 1}, "area": {"type": "string"},
+            "horizon": {"type": "string"}, "target_date": {"type": "string"}, "notes": {"type": "string"},
+        }, ["title"]), "handler": _create_life_goal, "approval": False, "timeout": 10.0,
+    },
+    "list_life_goals": {
+        "description": "List life goals, optionally filtered by status (active/completed/archived).",
+        "parameters": _schema({"status": {"type": "string"}}, []), "handler": _list_life_goals, "approval": False, "timeout": 10.0,
+    },
+    "update_life_goal": {
+        "description": "Update a life goal (progress 0-100, status, target date, notes). Requires approval.",
+        "parameters": _schema({
+            "id": {"type": "string"}, "title": {"type": "string"}, "area": {"type": "string"},
+            "horizon": {"type": "string"}, "target_date": {"type": "string"},
+            "progress": {"type": "number", "minimum": 0, "maximum": 100},
+            "status": {"type": "string"}, "notes": {"type": "string"},
+        }, ["id"]), "handler": _update_life_goal, "approval": True, "timeout": 10.0,
+    },
+    "delete_life_goal": {
+        "description": "Delete a life goal. Requires approval.",
+        "parameters": _schema({"id": {"type": "string"}}, ["id"]), "handler": _delete_life_goal, "approval": True, "timeout": 10.0,
+    },
+    "create_habit": {
+        "description": "Create a habit to track (cadence daily/weekly, target days per week).",
+        "parameters": _schema({
+            "name": {"type": "string", "minLength": 1}, "cadence": {"type": "string"},
+            "target_per_week": {"type": "integer", "minimum": 1, "maximum": 7},
+        }, ["name"]), "handler": _create_habit, "approval": False, "timeout": 10.0,
+    },
+    "list_habits": {
+        "description": "List habits with streaks, this-week adherence and recent log counts.",
+        "parameters": _schema({}, []), "handler": _list_habits, "approval": False, "timeout": 10.0,
+    },
+    "log_habit": {
+        "description": "Log that a habit was done today (or at an ISO time), returning updated streak stats.",
+        "parameters": _schema({
+            "habit_id": {"type": "string"}, "logged_at": {"type": "string"}, "note": {"type": "string"},
+        }, ["habit_id"]), "handler": _log_habit, "approval": False, "timeout": 10.0,
+    },
+    "delete_habit": {
+        "description": "Delete a habit and its logs. Requires approval.",
+        "parameters": _schema({"id": {"type": "string"}}, ["id"]), "handler": _delete_habit, "approval": True, "timeout": 10.0,
+    },
+    "create_commitment": {
+        "description": "Record a commitment made to a person (with optional project link and due time).",
+        "parameters": _schema({
+            "title": {"type": "string", "minLength": 1}, "person": {"type": "string"},
+            "project_id": {"type": "string"}, "due_at": {"type": "string"},
+        }, ["title"]), "handler": _create_commitment, "approval": False, "timeout": 10.0,
+    },
+    "list_commitments": {
+        "description": "List commitments, optionally filtered by status (open/kept/broken).",
+        "parameters": _schema({"status": {"type": "string"}}, []), "handler": _list_commitments, "approval": False, "timeout": 10.0,
+    },
+    "update_commitment": {
+        "description": "Update a commitment (status kept/broken/open, due time, person). Requires approval.",
+        "parameters": _schema({
+            "id": {"type": "string"}, "title": {"type": "string"}, "person": {"type": "string"},
+            "project_id": {"type": "string"}, "due_at": {"type": "string"}, "status": {"type": "string"},
+        }, ["id"]), "handler": _update_commitment, "approval": True, "timeout": 10.0,
+    },
+    "delete_commitment": {
+        "description": "Delete a commitment record. Requires approval.",
+        "parameters": _schema({"id": {"type": "string"}}, ["id"]), "handler": _delete_commitment, "approval": True, "timeout": 10.0,
+    },
+    "create_important_date": {
+        "description": "Record an important date (month/day, yearly or once) for a person or event.",
+        "parameters": _schema({
+            "title": {"type": "string", "minLength": 1},
+            "month": {"type": "integer", "minimum": 1, "maximum": 12},
+            "day": {"type": "integer", "minimum": 1, "maximum": 31},
+            "recurrence": {"type": "string"}, "person": {"type": "string"}, "notes": {"type": "string"},
+        }, ["title", "month", "day"]), "handler": _create_important_date, "approval": False, "timeout": 10.0,
+    },
+    "list_important_dates": {
+        "description": "List important dates with their next occurrence and days remaining (default window 365 days).",
+        "parameters": _schema({"within_days": {"type": "integer", "minimum": 1, "maximum": 3660}}, []),
+        "handler": _list_important_dates, "approval": False, "timeout": 10.0,
+    },
+    "delete_important_date": {
+        "description": "Delete an important-date record. Requires approval.",
+        "parameters": _schema({"id": {"type": "string"}}, ["id"]), "handler": _delete_important_date, "approval": True, "timeout": 10.0,
+    },
+    "record_expense": {
+        "description": "Record income or an expense in the finance register (amount, category, optional subscription/renewal). Never moves real money.",
+        "parameters": _schema({
+            "title": {"type": "string", "minLength": 1}, "amount": {"type": "number", "minimum": 0},
+            "currency": {"type": "string"}, "kind": {"type": "string", "enum": ["income", "expense"]},
+            "category": {"type": "string"}, "spent_at": {"type": "string"}, "account": {"type": "string"},
+            "subscription": {"type": "boolean"}, "renewal_at": {"type": "string"}, "notes": {"type": "string"},
+        }, ["title", "amount"]), "handler": _record_expense, "approval": False, "timeout": 10.0,
+    },
+    "list_expenses": {
+        "description": "List finance-register entries, optionally filtered by kind/category.",
+        "parameters": _schema({
+            "kind": {"type": "string"}, "category": {"type": "string"},
+            "limit": {"type": "integer", "minimum": 1, "maximum": 1000},
+        }, []), "handler": _list_expenses, "approval": False, "timeout": 10.0,
+    },
+    "delete_expense": {
+        "description": "Delete a finance-register entry. Requires approval.",
+        "parameters": _schema({"id": {"type": "string"}}, ["id"]), "handler": _delete_expense, "approval": True, "timeout": 10.0,
+    },
+    "finance_overview": {
+        "description": "Financial picture: actual vs projected income, committed debts, overdue invoices, budget status, spend anomalies and renewing subscriptions.",
+        "parameters": _schema({}, []), "handler": _finance_overview, "approval": False, "timeout": 20.0,
+    },
+    "set_budget": {
+        "description": "Set a spending budget for a category and period (monthly/weekly/yearly).",
+        "parameters": _schema({
+            "category": {"type": "string"}, "amount": {"type": "number", "minimum": 0},
+            "period": {"type": "string"}, "currency": {"type": "string"},
+        }, ["category", "amount"]), "handler": _set_budget, "approval": False, "timeout": 10.0,
+    },
+    "cashflow_forecast": {
+        "description": "Forecast monthly income and expenses from the finance register (labelled estimates).",
+        "parameters": _schema({"periods": {"type": "integer", "minimum": 1, "maximum": 12}}, []),
+        "handler": _cashflow_forecast, "approval": False, "timeout": 20.0,
+    },
+    "create_invoice": {
+        "description": "Create an invoice record (number, client, amount, due date, status). Register only — nothing is sent.",
+        "parameters": _schema({
+            "number": {"type": "string"}, "title": {"type": "string"}, "client": {"type": "string"},
+            "amount": {"type": "number", "minimum": 0}, "currency": {"type": "string"},
+            "status": {"type": "string"}, "issued_at": {"type": "string"}, "due_at": {"type": "string"},
+            "notes": {"type": "string"},
+        }, ["number", "title"]), "handler": _create_invoice, "approval": False, "timeout": 10.0,
+    },
+    "list_invoices": {
+        "description": "List invoices, optionally filtered by status (draft/sent/paid/overdue).",
+        "parameters": _schema({"status": {"type": "string"}}, []), "handler": _list_invoices, "approval": False, "timeout": 10.0,
+    },
+    "update_invoice": {
+        "description": "Update an invoice (by number or id): status, amount, due date, etc. Requires approval.",
+        "parameters": _schema({
+            "id": {"type": "string"}, "title": {"type": "string"}, "client": {"type": "string"},
+            "amount": {"type": "number", "minimum": 0}, "currency": {"type": "string"},
+            "status": {"type": "string"}, "issued_at": {"type": "string"}, "due_at": {"type": "string"},
+            "notes": {"type": "string"},
+        }, ["id"]), "handler": _update_invoice, "approval": True, "timeout": 10.0,
+    },
+    "delete_invoice": {
+        "description": "Delete an invoice by number or id. Requires approval.",
+        "parameters": _schema({"id": {"type": "string"}}, ["id"]), "handler": _delete_invoice, "approval": True, "timeout": 10.0,
+    },
+    "create_debt": {
+        "description": "Record a debt/obligation (amount owed, creditor, due date).",
+        "parameters": _schema({
+            "name": {"type": "string"}, "creditor": {"type": "string"},
+            "amount": {"type": "number", "minimum": 0}, "currency": {"type": "string"},
+            "due_at": {"type": "string"}, "notes": {"type": "string"},
+        }, ["name", "amount"]), "handler": _create_debt, "approval": False, "timeout": 10.0,
+    },
+    "list_debts": {
+        "description": "List open debts and obligations.",
+        "parameters": _schema({}, []), "handler": _list_debts, "approval": False, "timeout": 10.0,
+    },
+    "update_debt": {
+        "description": "Update a debt (amount, status settled/open, due date). Requires approval.",
+        "parameters": _schema({
+            "id": {"type": "string"}, "name": {"type": "string"}, "creditor": {"type": "string"},
+            "amount": {"type": "number", "minimum": 0}, "currency": {"type": "string"},
+            "due_at": {"type": "string"}, "status": {"type": "string"}, "notes": {"type": "string"},
+        }, ["id"]), "handler": _update_debt, "approval": True, "timeout": 10.0,
+    },
+    "delete_debt": {
+        "description": "Delete a debt record. Requires approval.",
+        "parameters": _schema({"id": {"type": "string"}}, ["id"]), "handler": _delete_debt, "approval": True, "timeout": 10.0,
+    },
+    "scan_opportunities": {
+        "description": "Scan the web (configured search provider) for funding/grant/tender/business opportunities of a kind, score them against Sir's profile and store new finds. Fails plainly when search is not configured.",
+        "parameters": _schema({
+            "kind": {"type": "string", "enum": ["grant", "funding", "tender", "business", "job", "speaking", "partnership", "contract"]},
+            "queries": {"type": "array", "items": {"type": "string"}, "maxItems": 4},
+        }, []), "handler": _scan_opportunities, "approval": False, "timeout": 90.0,
+    },
+    "list_opportunities": {
+        "description": "List tracked opportunities ranked by score, optionally filtered by status/kind.",
+        "parameters": _schema({"status": {"type": "string"}, "kind": {"type": "string"}}, []),
+        "handler": _list_opportunities, "approval": False, "timeout": 10.0,
+    },
+    "create_opportunity": {
+        "description": "Manually record an opportunity; JARVIS scores it against Sir's project profile.",
+        "parameters": _schema({
+            "title": {"type": "string", "minLength": 1}, "kind": {"type": "string"},
+            "description": {"type": "string"}, "source_url": {"type": "string"},
+            "deadline_at": {"type": "string"}, "value_estimate": {"type": "number"},
+            "currency": {"type": "string"}, "eligibility_notes": {"type": "string"},
+        }, ["title"]), "handler": _create_opportunity, "approval": False, "timeout": 10.0,
+    },
+    "update_opportunity": {
+        "description": "Update an opportunity (status shortlisted/applied/won/lost, score, deadline). Requires approval.",
+        "parameters": _schema({
+            "id": {"type": "string"}, "title": {"type": "string"}, "kind": {"type": "string"},
+            "description": {"type": "string"}, "source_url": {"type": "string"},
+            "deadline_at": {"type": "string"}, "value_estimate": {"type": "number"}, "currency": {"type": "string"},
+            "score": {"type": "number"}, "status": {"type": "string"}, "eligibility_notes": {"type": "string"},
+        }, ["id"]), "handler": _update_opportunity, "approval": True, "timeout": 10.0,
+    },
+    "delete_opportunity": {
+        "description": "Delete an opportunity record. Requires approval.",
+        "parameters": _schema({"id": {"type": "string"}}, ["id"]), "handler": _delete_opportunity, "approval": True, "timeout": 10.0,
+    },
+    "opportunity_brief": {
+        "description": "Brief an opportunity: score with reasons, organisation fit, eligibility checklist and an application draft outline (never submitted automatically).",
+        "parameters": _schema({"id": {"type": "string"}}, ["id"]), "handler": _opportunity_brief, "approval": False, "timeout": 15.0,
+    },
+    "create_brand": {
+        "description": "Register a brand/venture identity (name, handles, voice, assets) for reputation tracking.",
+        "parameters": _schema({
+            "name": {"type": "string", "minLength": 1}, "handles": {"type": "string"},
+            "voice": {"type": "string"}, "assets_notes": {"type": "string"},
+        }, ["name"]), "handler": _create_brand, "approval": False, "timeout": 10.0,
+    },
+    "list_brands": {
+        "description": "List registered brands.",
+        "parameters": _schema({}, []), "handler": _list_brands, "approval": False, "timeout": 10.0,
+    },
+    "delete_brand": {
+        "description": "Delete a brand record. Requires approval.",
+        "parameters": _schema({"id": {"type": "string"}}, ["id"]), "handler": _delete_brand, "approval": True, "timeout": 10.0,
+    },
+    "scan_brand_mentions": {
+        "description": "Web-search a brand's name/handles and record new mentions with sentiment and impersonation flags. Fails plainly without a search provider.",
+        "parameters": _schema({"brand_id": {"type": "string"}}, ["brand_id"]),
+        "handler": _scan_brand_mentions, "approval": False, "timeout": 90.0,
+    },
+    "reputation_report": {
+        "description": "Reputation summary per brand: mention counts by sentiment, flagged suspicious items, negative mentions to review.",
+        "parameters": _schema({"brand_id": {"type": "string"}}, []), "handler": _reputation_report, "approval": False, "timeout": 15.0,
+    },
+    "create_negotiation": {
+        "description": "Open a negotiation record (counterparty, positions, leverage, thresholds).",
+        "parameters": _schema({
+            "title": {"type": "string", "minLength": 1}, "counterparty": {"type": "string"},
+            "our_position": {"type": "string"}, "their_offer": {"type": "string"},
+            "leverage": {"type": "string"}, "threshold_notes": {"type": "string"},
+        }, ["title"]), "handler": _create_negotiation, "approval": False, "timeout": 10.0,
+    },
+    "list_negotiations": {
+        "description": "List negotiation records.",
+        "parameters": _schema({}, []), "handler": _list_negotiations, "approval": False, "timeout": 10.0,
+    },
+    "analyse_negotiation": {
+        "description": "Analyse a negotiation: gaps to close, leverage points, talking points, and an optional contract-clause scan of supplied text.",
+        "parameters": _schema({"id": {"type": "string"}, "contract_text": {"type": "string"}}, ["id"]),
+        "handler": _analyse_negotiation, "approval": False, "timeout": 15.0,
+    },
+    "update_negotiation": {
+        "description": "Update a negotiation (positions, outcome, status). Requires approval.",
+        "parameters": _schema({
+            "id": {"type": "string"}, "title": {"type": "string"}, "counterparty": {"type": "string"},
+            "our_position": {"type": "string"}, "their_offer": {"type": "string"}, "leverage": {"type": "string"},
+            "threshold_notes": {"type": "string"}, "status": {"type": "string"}, "outcome": {"type": "string"},
+        }, ["id"]), "handler": _update_negotiation, "approval": True, "timeout": 10.0,
+    },
+    "delete_negotiation": {
+        "description": "Delete a negotiation record. Requires approval.",
+        "parameters": _schema({"id": {"type": "string"}}, ["id"]), "handler": _delete_negotiation, "approval": True, "timeout": 10.0,
+    },
+    "negotiation_thresholds": {
+        "description": "Calculate target and walk-away prices from a costs breakdown and target margin.",
+        "parameters": _schema({
+            "costs": {"type": "object"}, "target_margin_percent": {"type": "number", "minimum": 0, "maximum": 95},
+        }, ["costs"]), "handler": _negotiation_thresholds, "approval": False, "timeout": 10.0,
+    },
+    "compare_offers": {
+        "description": "Compare competing offers, ranking by price adjusted down for high-risk flags.",
+        "parameters": _schema({
+            "offers": {"type": "array", "maxItems": 12, "items": {"type": "object"}},
+        }, ["offers"]), "handler": _compare_offers, "approval": False, "timeout": 10.0,
+    },
+    "simulate_negotiation": {
+        "description": "Simulate a price negotiation path from opening to floor with geometric concessions.",
+        "parameters": _schema({
+            "opening": {"type": "number"}, "floor": {"type": "number"},
+            "rounds": {"type": "integer", "minimum": 1, "maximum": 10},
+            "concession_rate": {"type": "number", "minimum": 0, "maximum": 0.9},
+        }, ["opening", "floor"]), "handler": _simulate_negotiation, "approval": False, "timeout": 10.0,
+    },
+    "scan_contract": {
+        "description": "Scan contract text for risk clauses (auto-renewal, unlimited liability, IP assignment, penalties...). Reading aid, not legal advice.",
+        "parameters": _schema({"text": {"type": "string"}, "title": {"type": "string"}}, ["text"]),
+        "handler": _scan_contract, "approval": False, "timeout": 15.0,
+    },
+    "register_legal_matter": {
+        "description": "Register a legal/compliance matter with deadline and risk notes.",
+        "parameters": _schema({
+            "title": {"type": "string", "minLength": 1}, "kind": {"type": "string"},
+            "counterparty": {"type": "string"}, "deadline_at": {"type": "string"},
+            "risk_notes": {"type": "string"}, "summary": {"type": "string"},
+        }, ["title"]), "handler": _register_legal_matter, "approval": False, "timeout": 10.0,
+    },
+    "list_legal_matters": {
+        "description": "List legal/compliance matters, optionally filtered by status.",
+        "parameters": _schema({"status": {"type": "string"}}, []), "handler": _list_legal_matters, "approval": False, "timeout": 10.0,
+    },
+    "update_legal_matter": {
+        "description": "Update a legal matter (status, deadline, risk notes). Requires approval.",
+        "parameters": _schema({
+            "id": {"type": "string"}, "title": {"type": "string"}, "kind": {"type": "string"},
+            "counterparty": {"type": "string"}, "deadline_at": {"type": "string"},
+            "status": {"type": "string"}, "risk_notes": {"type": "string"}, "summary": {"type": "string"},
+        }, ["id"]), "handler": _update_legal_matter, "approval": True, "timeout": 10.0,
+    },
+    "delete_legal_matter": {
+        "description": "Delete a legal matter record. Requires approval.",
+        "parameters": _schema({"id": {"type": "string"}}, ["id"]), "handler": _delete_legal_matter, "approval": True, "timeout": 10.0,
+    },
+    "legal_audit_prep": {
+        "description": "Audit-preparation checklist from the registers (matters, invoices, backups, inventory).",
+        "parameters": _schema({}, []), "handler": _legal_audit_prep, "approval": False, "timeout": 15.0,
+    },
+    "twin_simulate": {
+        "description": "Simulate a process model (steps with duration_minutes, cost_per_hour, staff, parallel) — totals and bottleneck. Use before recommending operational changes.",
+        "parameters": _schema({
+            "steps": {"type": "array", "maxItems": 50, "items": {"type": "object"}},
+            "cycles": {"type": "integer", "minimum": 1, "maximum": 1000},
+        }, ["steps"]), "handler": _twin_simulate, "approval": False, "timeout": 15.0,
+    },
+    "twin_compare": {
+        "description": "Compare named alternative process models side by side (cheapest vs fastest).",
+        "parameters": _schema({
+            "alternatives": {"type": "object"}, "cycles": {"type": "integer", "minimum": 1, "maximum": 1000},
+        }, ["alternatives"]), "handler": _twin_compare, "approval": False, "timeout": 15.0,
+    },
+    "business_pipeline": {
+        "description": "Sales pipeline health: leads by stage, open pipeline value, follow-ups due, stale leads, close rate.",
+        "parameters": _schema({}, []), "handler": _business_pipeline, "approval": False, "timeout": 15.0,
+    },
+    "operations_report": {
+        "description": "Full business operations report: pipeline, supplier spend and automation recommendations.",
+        "parameters": _schema({}, []), "handler": _operations_report, "approval": False, "timeout": 20.0,
+    },
+    "add_lead": {
+        "description": "Add a sales lead/prospect (stage, value, follow-up dates).",
+        "parameters": _schema({
+            "name": {"type": "string", "minLength": 1}, "organization": {"type": "string"},
+            "email": {"type": "string"}, "stage": {"type": "string"}, "value": {"type": "number"},
+            "currency": {"type": "string"}, "source": {"type": "string"},
+            "last_contact_at": {"type": "string"}, "next_followup_at": {"type": "string"},
+            "notes": {"type": "string"},
+        }, ["name"]), "handler": _add_lead, "approval": False, "timeout": 10.0,
+    },
+    "list_leads": {
+        "description": "List leads, optionally filtered by pipeline stage.",
+        "parameters": _schema({"stage": {"type": "string"}}, []), "handler": _list_leads, "approval": False, "timeout": 10.0,
+    },
+    "update_lead": {
+        "description": "Update a lead (stage, value, follow-up dates). Requires approval.",
+        "parameters": _schema({
+            "id": {"type": "string"}, "name": {"type": "string"}, "organization": {"type": "string"},
+            "email": {"type": "string"}, "stage": {"type": "string"}, "value": {"type": "number"},
+            "currency": {"type": "string"}, "source": {"type": "string"},
+            "last_contact_at": {"type": "string"}, "next_followup_at": {"type": "string"},
+            "notes": {"type": "string"},
+        }, ["id"]), "handler": _update_lead, "approval": True, "timeout": 10.0,
+    },
+    "delete_lead": {
+        "description": "Delete a lead record. Requires approval.",
+        "parameters": _schema({"id": {"type": "string"}}, ["id"]), "handler": _delete_lead, "approval": True, "timeout": 10.0,
+    },
+    "add_supplier": {
+        "description": "Add a supplier/vendor record with rating.",
+        "parameters": _schema({
+            "name": {"type": "string", "minLength": 1}, "contact": {"type": "string"},
+            "category": {"type": "string"}, "rating": {"type": "integer", "minimum": 1, "maximum": 5},
+            "notes": {"type": "string"},
+        }, ["name"]), "handler": _add_supplier, "approval": False, "timeout": 10.0,
+    },
+    "list_suppliers": {
+        "description": "List suppliers.",
+        "parameters": _schema({}, []), "handler": _list_suppliers, "approval": False, "timeout": 10.0,
+    },
+    "create_trip": {
+        "description": "Record a travel plan (destination, dates, budget).",
+        "parameters": _schema({
+            "title": {"type": "string", "minLength": 1}, "destination": {"type": "string"},
+            "starts_at": {"type": "string"}, "ends_at": {"type": "string"},
+            "budget_amount": {"type": "number"}, "currency": {"type": "string"}, "notes": {"type": "string"},
+        }, ["title"]), "handler": _create_trip, "approval": False, "timeout": 10.0,
+    },
+    "list_trips": {
+        "description": "List travel plans, optionally filtered by status.",
+        "parameters": _schema({"status": {"type": "string"}}, []), "handler": _list_trips, "approval": False, "timeout": 10.0,
+    },
+    "update_trip": {
+        "description": "Update a trip (dates, budget, status). Requires approval.",
+        "parameters": _schema({
+            "id": {"type": "string"}, "title": {"type": "string"}, "destination": {"type": "string"},
+            "starts_at": {"type": "string"}, "ends_at": {"type": "string"},
+            "budget_amount": {"type": "number"}, "currency": {"type": "string"},
+            "status": {"type": "string"}, "notes": {"type": "string"},
+        }, ["id"]), "handler": _update_trip, "approval": True, "timeout": 10.0,
+    },
+    "delete_trip": {
+        "description": "Delete a trip record. Requires approval.",
+        "parameters": _schema({"id": {"type": "string"}}, ["id"]), "handler": _delete_trip, "approval": True, "timeout": 10.0,
+    },
+    "create_content_item": {
+        "description": "Add a creative/publishing pipeline item (book, video, post...) with brand and stage.",
+        "parameters": _schema({
+            "title": {"type": "string", "minLength": 1}, "kind": {"type": "string"},
+            "brand_id": {"type": "string"}, "stage": {"type": "string"},
+            "publish_at": {"type": "string"}, "notes": {"type": "string"},
+        }, ["title"]), "handler": _create_content_item, "approval": False, "timeout": 10.0,
+    },
+    "list_content_items": {
+        "description": "List creative pipeline items, optionally filtered by stage.",
+        "parameters": _schema({"stage": {"type": "string"}}, []), "handler": _list_content_items, "approval": False, "timeout": 10.0,
+    },
+    "update_content_item": {
+        "description": "Update a content item (stage, publish date, brand). Requires approval.",
+        "parameters": _schema({
+            "id": {"type": "string"}, "title": {"type": "string"}, "kind": {"type": "string"},
+            "brand_id": {"type": "string"}, "stage": {"type": "string"},
+            "publish_at": {"type": "string"}, "notes": {"type": "string"},
+        }, ["id"]), "handler": _update_content_item, "approval": True, "timeout": 10.0,
+    },
+    "delete_content_item": {
+        "description": "Delete a content item. Requires approval.",
+        "parameters": _schema({"id": {"type": "string"}}, ["id"]), "handler": _delete_content_item, "approval": True, "timeout": 10.0,
+    },
+    "upsert_skill": {
+        "description": "Record/update a skill level (0-5) and target level on Sir's register.",
+        "parameters": _schema({
+            "name": {"type": "string", "minLength": 1},
+            "level": {"type": "integer", "minimum": 0, "maximum": 5},
+            "target": {"type": "integer", "minimum": 0, "maximum": 5}, "notes": {"type": "string"},
+        }, ["name", "level", "target"]), "handler": _upsert_skill, "approval": False, "timeout": 10.0,
+    },
+    "skill_gaps": {
+        "description": "Skill-gap analysis: skills below target with gap sizes, plus those at target.",
+        "parameters": _schema({}, []), "handler": _skill_gaps, "approval": False, "timeout": 10.0,
+    },
+    "learning_path_plan": {
+        "description": "Generate a week-by-week learning path toward a skill's target level.",
+        "parameters": _schema({
+            "skill": {"type": "string"}, "weeks": {"type": "integer", "minimum": 1, "maximum": 52},
+        }, ["skill"]), "handler": _learning_path_plan, "approval": False, "timeout": 10.0,
+    },
+    "log_study": {
+        "description": "Log a study session (topic, minutes) for progress tracking.",
+        "parameters": _schema({
+            "topic": {"type": "string", "minLength": 1}, "minutes": {"type": "integer", "minimum": 0},
+            "logged_at": {"type": "string"}, "notes": {"type": "string"},
+        }, ["topic", "minutes"]), "handler": _log_study, "approval": False, "timeout": 10.0,
+    },
+    "study_report": {
+        "description": "Study progress: minutes by period/topic, weekly streak, reading-list counts.",
+        "parameters": _schema({}, []), "handler": _study_report, "approval": False, "timeout": 10.0,
+    },
+    "add_reading": {
+        "description": "Add a book/article to the reading list.",
+        "parameters": _schema({
+            "title": {"type": "string", "minLength": 1}, "author": {"type": "string"}, "url": {"type": "string"},
+        }, ["title"]), "handler": _add_reading, "approval": False, "timeout": 10.0,
+    },
+    "list_reading": {
+        "description": "List reading items by status (want/reading/finished).",
+        "parameters": _schema({"status": {"type": "string"}}, []), "handler": _list_reading, "approval": False, "timeout": 10.0,
+    },
+    "update_reading": {
+        "description": "Update a reading item (status etc). Requires approval.",
+        "parameters": _schema({
+            "id": {"type": "string"}, "title": {"type": "string"}, "author": {"type": "string"},
+            "url": {"type": "string"}, "status": {"type": "string"},
+        }, ["id"]), "handler": _update_reading, "approval": True, "timeout": 10.0,
+    },
+    "delete_reading": {
+        "description": "Delete a reading-list item. Requires approval.",
+        "parameters": _schema({"id": {"type": "string"}}, ["id"]), "handler": _delete_reading, "approval": True, "timeout": 10.0,
+    },
+    "hypothesis_plan": {
+        "description": "Build a hypothesis + experiment-plan template for a research question.",
+        "parameters": _schema({
+            "question": {"type": "string", "minLength": 1},
+            "variables": {"type": "array", "items": {"type": "string"}, "maxItems": 10},
+            "null_hypothesis": {"type": "string"},
+        }, ["question"]), "handler": _hypothesis_plan, "approval": False, "timeout": 10.0,
+    },
+    "feasibility_check": {
+        "description": "Technical feasibility assessment against a checklist (data, instruments, cost, time, skills, ethics, safety).",
+        "parameters": _schema({
+            "idea": {"type": "string", "minLength": 1}, "answers": {"type": "object"},
+        }, ["idea"]), "handler": _feasibility_check, "approval": False, "timeout": 10.0,
+    },
+    "reproducibility_review": {
+        "description": "Check an artefact list against a reproducibility pack (raw data, code, versions, seeds...).",
+        "parameters": _schema({
+            "artefacts": {"type": "array", "items": {"type": "string"}, "maxItems": 30},
+        }, ["artefacts"]), "handler": _reproducibility_review, "approval": False, "timeout": 10.0,
+    },
+    "evidence_map": {
+        "description": "Map a topic to JARVIS's saved research reports and indexed documents.",
+        "parameters": _schema({"topic": {"type": "string", "minLength": 1}}, ["topic"]),
+        "handler": _evidence_map, "approval": False, "timeout": 15.0,
+    },
+    "log_health": {
+        "description": "Log a wellbeing entry (sleep/activity/medication/appointment/mood...). Organisational record only — never a diagnosis.",
+        "parameters": _schema({
+            "kind": {"type": "string", "enum": ["sleep", "activity", "medication", "appointment", "weight", "water", "note", "mood"]},
+            "value": {"type": "number"}, "unit": {"type": "string"},
+            "notes": {"type": "string"}, "logged_at": {"type": "string"},
+        }, ["kind"]), "handler": _log_health, "approval": False, "timeout": 10.0,
+    },
+    "health_summary": {
+        "description": "Wellbeing trends (sleep/activity/mood averages, today's medication log, upcoming appointments). No medical interpretation.",
+        "parameters": _schema({}, []), "handler": _health_summary, "approval": False, "timeout": 10.0,
+    },
+    "add_inventory_item": {
+        "description": "Add a connected app/device/account to the cyber inventory with a review date.",
+        "parameters": _schema({
+            "name": {"type": "string", "minLength": 1}, "kind": {"type": "string"},
+            "notes": {"type": "string"}, "review_due_at": {"type": "string"},
+        }, ["name"]), "handler": _add_inventory_item, "approval": False, "timeout": 10.0,
+    },
+    "list_inventory": {
+        "description": "Connected-systems inventory report with overdue reviews.",
+        "parameters": _schema({}, []), "handler": _list_inventory, "approval": False, "timeout": 10.0,
+    },
+    "delete_inventory_item": {
+        "description": "Remove an item from the cyber inventory. Requires approval.",
+        "parameters": _schema({"id": {"type": "string"}}, ["id"]), "handler": _delete_inventory_item, "approval": True, "timeout": 10.0,
+    },
+    "check_phishing": {
+        "description": "Heuristic phishing/lure screen for a message text and optional URL (signals + risk score, never a guarantee).",
+        "parameters": _schema({"text": {"type": "string"}, "url": {"type": "string"}}, []),
+        "handler": _check_phishing, "approval": False, "timeout": 10.0,
+    },
+    "backup_verify": {
+        "description": "Verify the latest database backup opens cleanly (integrity_check, table count).",
+        "parameters": _schema({}, []), "handler": _backup_verify, "approval": False, "timeout": 20.0,
+    },
+    "incident_correlation": {
+        "description": "Correlate recent security events (auth lockouts, rejected origins) into incident signals.",
+        "parameters": _schema({"hours": {"type": "integer", "minimum": 1, "maximum": 720}}, []),
+        "handler": _incident_correlation, "approval": False, "timeout": 10.0,
+    },
+    "stalled_projects": {
+        "description": "List projects untouched for 14+ days (excluding completed/archived) with staleness.",
+        "parameters": _schema({}, []), "handler": _stalled_projects, "approval": False, "timeout": 10.0,
+    },
+    "project_recovery": {
+        "description": "Recovery plan for a stalled project: related missions/tasks and concrete restart steps.",
+        "parameters": _schema({"id": {"type": "string"}}, ["id"]), "handler": _project_recovery, "approval": False, "timeout": 10.0,
+    },
+    "project_lifecycle": {
+        "description": "Project lifecycle report: by status, stalled list, overdue deadlines, mission counts.",
+        "parameters": _schema({}, []), "handler": _project_lifecycle, "approval": False, "timeout": 10.0,
+    },
+    "project_closure_checklist": {
+        "description": "Closure checklist for a project (tasks, commitments, decisions record, backup).",
+        "parameters": _schema({"id": {"type": "string"}}, ["id"]),
+        "handler": _project_closure_checklist, "approval": False, "timeout": 10.0,
+    },
+    "situational_alerts": {
+        "description": "Situational-awareness scan: prioritised alerts across deadlines, stalls, budgets, invoices, leads, security and breaking news. Read-only (no notifications sent).",
+        "parameters": _schema({}, []), "handler": _situational_alerts, "approval": False, "timeout": 30.0,
+    },
+    "proactive_scan": {
+        "description": "Run the situational scan and send new prioritised alerts as notifications (deduped within 20h).",
+        "parameters": _schema({}, []), "handler": _proactive_scan, "approval": False, "timeout": 45.0,
+    },
+    "evaluate_decision": {
+        "description": "Counterfactual decision analysis: expected value plus best/expected/worst cases per option; ranked recommendation; saved for outcome review.",
+        "parameters": _schema({
+            "title": {"type": "string", "minLength": 1},
+            "options": {"type": "array", "maxItems": 12, "items": {"type": "object"}},
+        }, ["title", "options"]), "handler": _evaluate_decision, "approval": False, "timeout": 15.0,
+    },
+    "list_decision_records": {
+        "description": "List saved decision analyses with recommendations and outcomes.",
+        "parameters": _schema({}, []), "handler": _list_decision_records, "approval": False, "timeout": 10.0,
+    },
+    "review_decision_outcome": {
+        "description": "Record the real-world outcome against a saved decision analysis. Requires approval.",
+        "parameters": _schema({"id": {"type": "string"}, "outcome": {"type": "string", "minLength": 1}}, ["id", "outcome"]),
+        "handler": _review_decision_outcome, "approval": True, "timeout": 10.0,
+    },
+    "specialist_panel": {
+        "description": "Structured specialist review panel (research/security/business/finance/operations/intelligence lenses) with questions and an adjudication protocol.",
+        "parameters": _schema({
+            "topic": {"type": "string", "minLength": 1}, "evidence": {"type": "string"},
+            "lenses": {"type": "array", "items": {"type": "string"}, "maxItems": 6},
+        }, ["topic"]), "handler": _specialist_panel, "approval": False, "timeout": 10.0,
+    },
+    "register_evidence": {
+        "description": "Assemble an evidence pack for a topic from JARVIS's project, mission and research registers.",
+        "parameters": _schema({"topic": {"type": "string", "minLength": 1}}, ["topic"]),
+        "handler": _register_evidence, "approval": False, "timeout": 10.0,
+    },
+    "evolution_report": {
+        "description": "Self-evaluation: tool reliability, task/mission completion rates, research sourcing, dependency pins/drift, capability map across the 25 divisions, improvement backlog.",
+        "parameters": _schema({}, []), "handler": _evolution_report, "approval": False, "timeout": 30.0,
+    },
+    "run_system_tests": {
+        "description": "Run JARVIS's full automated test suite (pytest -q) and report the result verbatim. Requires approval — it executes local code and takes minutes.",
+        "parameters": _schema({}, []), "handler": _run_system_tests, "approval": True, "timeout": 900.0,
+    },
 }
 
 
@@ -2387,6 +3831,13 @@ def _check_content_before_gate(name: str, args: dict[str, Any]) -> None:
         "register_equipment", "record_equipment_event", "update_equipment", "create_workflow",
         "update_workflow", "run_workflow", "call_home_service", "browser_interact", "browser_screenshot",
         "simulate_scenario", "engineering_calculate", "generate_cad_script",
+        "create_life_goal", "update_life_goal", "create_habit", "log_habit", "create_commitment",
+        "update_commitment", "create_important_date", "record_expense", "set_budget", "create_invoice",
+        "update_invoice", "create_debt", "update_debt", "create_opportunity", "update_opportunity",
+        "create_brand", "create_negotiation", "update_negotiation", "register_legal_matter",
+        "update_legal_matter", "add_lead", "update_lead", "add_supplier", "create_trip", "update_trip",
+        "create_content_item", "update_content_item", "upsert_skill", "log_study", "add_reading",
+        "update_reading", "log_health", "add_inventory_item", "record_learning",
     }
     if name in scan_names:
         stack: list[tuple[str, Any]] = [("", args)]

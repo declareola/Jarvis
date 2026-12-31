@@ -10,7 +10,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from config import CONFIG, LAGOS_TZ
-from db import list_assets, list_missions, list_priorities, list_projects, list_tasks, search_memories
+from db import (
+    executive_overview, list_assets, list_commitments, list_invoices, list_life_goals,
+    list_missions, list_opportunities, list_priorities, list_projects, list_tasks,
+    search_memories,
+)
 from security import format_lagos, sensitive_content, utc_iso
 from specialists import specialist_addendum, suggest_specialist
 
@@ -30,6 +34,7 @@ CORE RULES
 9. For Sir's projects: verify current status before relying on old notes. Recommend one clear next action; prioritise finishing existing work over starting new projects.
 10. For new business ideas, assess demand, delivery, distribution and economics before recommending development.
 11. For planning, deadlines, missions, equipment, automation, security or forecasts, use the Mission Control registers and tools for evidence. Separate observed facts, computed estimates and assumptions. Proactive suggestions are recommendations only; Sir decides.
+12. For goals, habits, money, opportunities, business, legal, learning, health, reputation, negotiations or decisions, use the operating-partner registers and tools for evidence. Financial figures are register arithmetic (forecasts are estimates); health entries are organisational only — never diagnose, prescribe or change medication; legal flags are reading aids, not advice. Never move money, contact anyone, submit applications or change JARVIS's own code/instructions silently: recommendations and approval-gated records only.
 
 TOOL POLICY
 Call only tools actually provided. Reject unknown or missing inputs. Report the real result briefly. Tools that write, send or delete require an on-screen approval gate; if a tool returns approval_required, tell Sir to review the request and do NOT claim it was done.
@@ -110,6 +115,10 @@ def build_system_prompt(user_message: str, include_full_charter: bool = False, s
         "task", "mission", "deadline", "plan my", "weekly review", "focus", "blocked", "equipment",
         "maintenance", "workflow", "automation", "smart home", "home assistant", "security audit",
         "system health", "forecast", "research report", "what should i do",
+        "goal", "habit", "commitment", "budget", "invoice", "money", "cash", "debt", "expense",
+        "opportunit", "grant", "tender", "lead", "pipeline", "legal", "contract", "negotiat",
+        "brand", "reputation", "skill", "study", "health", "sleep", "trip", "travel",
+        "decision", "scenario", "stalled", "proactive", "alert",
     ))
     if mission_intent:
         try:
@@ -139,6 +148,32 @@ def build_system_prompt(user_message: str, include_full_charter: bool = False, s
                     lines.append(f"- equipment offline: {asset['name']}")
                 elif asset.get("maintenance_due_at") and asset["maintenance_due_at"] <= now_iso and asset["status"] != "maintenance":
                     lines.append(f"- maintenance due: {asset['name']} ({format_lagos(asset['maintenance_due_at'])})")
+            for commitment in list_commitments(status="open", limit=50):
+                if sensitive_content(commitment["title"]):
+                    continue
+                if commitment.get("due_at") and commitment["due_at"] < now_iso:
+                    lines.append(f"- OVERDUE commitment: {commitment['title']} (to {commitment.get('person') or '—'})")
+            for goal in list_life_goals(status="active", limit=5):
+                if sensitive_content(goal["title"]):
+                    continue
+                lines.append(f"- life goal: {goal['title']} ({goal.get('progress', 0)}%{', target ' + format_lagos(goal['target_date']) if goal.get('target_date') else ''})")
+            for opportunity in list_opportunities(status="new", limit=10):
+                if sensitive_content(opportunity["title"]):
+                    continue
+                due = f", deadline {format_lagos(opportunity['deadline_at'])}" if opportunity.get("deadline_at") else ""
+                lines.append(f"- opportunity: {opportunity['title']} ({opportunity['kind']}, score {opportunity.get('score', 0)}{due})")
+            for invoice in list_invoices(status="overdue", limit=5):
+                lines.append(f"- OVERDUE invoice: {invoice['number']} ({invoice.get('client') or '—'}, {invoice['amount']} {invoice.get('currency', 'NGN')})")
+            partner = (executive_overview().get("partner") or {})
+            line_bits = []
+            if partner.get("leads_followup_due"):
+                line_bits.append(f"{partner['leads_followup_due']} lead follow-up(s) due")
+            if partner.get("legal_open_deadlines_14d"):
+                line_bits.append(f"{partner['legal_open_deadlines_14d']} legal deadline(s) within 14d")
+            if partner.get("open_debts"):
+                line_bits.append(f"{partner['open_debts']} open debt(s)")
+            if line_bits:
+                lines.append("- partner registers: " + "; ".join(line_bits))
             if lines:
                 parts.append("MISSION CONTROL REGISTER (live; act from these records, not impressions)\n" + "\n".join(lines[:10]))
         except Exception:  # noqa: BLE001 - Mission Control context must never break a turn

@@ -758,6 +758,17 @@
           <div class="card"><h4>Equipment &amp; automation</h4>
             ${briefingList(b.equipment?.maintenance_due, a => `<li>Maintenance due: ${esc(a.name)}</li>`)}
             <div class="item-meta">${esc(b.equipment?.total ?? 0)} asset(s) · ${esc(b.equipment?.offline?.length ?? 0)} offline · ${esc(b.automation?.enabled_workflows ?? 0)} workflow(s) enabled${b.automation?.recent_failed_runs ? ' · ' + esc(b.automation.recent_failed_runs) + ' recent failed run(s)' : ''}</div></div>
+          <div class="card"><h4>Life, money &amp; alerts</h4>
+            ${(() => { const p = b.partner || {}; const life = p.life || {}; const fin = p.finance || {};
+              const lines = [];
+              (life.overdue_commitments || []).forEach(c => lines.push(`<li>Commitment overdue: ${esc(c.title)}</li>`));
+              (life.dates_next_14d || []).forEach(d => lines.push(`<li>${esc(d.title)} — in ${esc(d.days_until)} day(s)</li>`));
+              (fin.over_budget || []).forEach(x => lines.push(`<li>Over budget: ${esc(x.category)} (${esc(x.percent_used)}%)</li>`));
+              (fin.overdue_invoices || []).forEach(i => lines.push(`<li>Invoice overdue: ${esc(i.number)} — ${esc(i.client)}</li>`));
+              (p.opportunities_closing_14d || []).forEach(o => lines.push(`<li>Opportunity closing: ${esc(o.title)}</li>`));
+              if (p.proactive?.critical) lines.push(`<li><strong>${esc(p.proactive.critical)} critical proactive alert(s)</strong> — see Mission Control.</li>`);
+              return lines.length ? '<ul>' + lines.join('') + '</ul>' : '<div class="muted">Registers quiet. Open Mission Control for the full partner picture.</div>'; })()}
+          </div>
           <div class="card"><h4>Breaking news</h4>
             ${b.news?.configured ? (b.news.has_breaking ? `<div class="briefing-note">${esc(b.news.breaking_count)} breaking item(s) since last seen:</div>` + briefingList(b.news.breaking, n => `<li><strong>${esc(n.title)}</strong> — ${esc(n.source || '')}</li>`) : briefingList((b.news.latest || []).slice(0, 5), n => `<li>${esc(n.title)} <span class="item-meta">(${esc(n.source || '')})</span></li>`)) : '<div class="muted">Not monitoring. Set JARVIS_NEWS_ENABLED=1 and JARVIS_NEWS_FEEDS.</div>'}</div>
           <div class="card"><h4>Calendar today</h4>
@@ -997,6 +1008,7 @@
     try {
       const [d, contacts] = await Promise.all([api('/api/mission-control'), api('/api/contacts')]);
       refreshNews(); refreshLearning();
+      refreshLifeCard(); refreshFinanceCard(); refreshPipelineCard(); refreshGuardCard();
       const o = d.overview || {};
       $('#mc-overview').innerHTML = [
         mcCard('Open tasks', o.tasks?.open ?? 0, `${o.tasks?.overdue ?? 0} overdue · ${o.tasks?.due_next_7_days ?? 0} due in 7 days`),
@@ -1114,6 +1126,155 @@
           </div></div>`).join('') : '<div class="empty">No improvement proposals right now.</div>');
     } catch (err) { box.innerHTML = `<div class="empty">${esc(err.message)}</div>`; }
   }
+  // ---- Operating-partner cards ----
+  async function refreshLifeCard() {
+    const box = $('#life-output');
+    if (!box) return;
+    try {
+      const [dash, health] = await Promise.all([api('/api/life/dashboard'), api('/api/health-log/summary').catch(() => ({}))]);
+      const habits = (dash.habits || []).map(h => `<span class="tag">${esc(h.name)} · streak ${esc(h.current_streak_days)}d · ${esc(h.this_week_days)}/${esc(h.target_per_week)} this week</span>`).join(' ');
+      const sel = $('#habit-log-select');
+      if (sel) sel.innerHTML = '<option value="">Select a habit to log…</option>' + (dash.habits || []).map(h => `<option value="${esc(h.id)}">${esc(h.name)}</option>`).join('');
+      const sleep = health.trends?.sleep;
+      box.innerHTML =
+        `<div class="item-meta">Goals active: <strong>${esc(dash.goals?.count ?? 0)}</strong>${dash.goals?.no_progress_yet?.length ? ` · ${esc(dash.goals.no_progress_yet.length)} with no progress in 14d+` : ''} · Commitments overdue: <strong>${esc((dash.commitments?.overdue || []).length)}</strong> · Conflicts: <strong>${esc((dash.conflicts || []).length)}</strong></div>`
+        + (habits ? `<div style="margin-top:6px">${habits}</div>` : '<div class="muted" style="margin-top:6px">No habits tracked yet — ask JARVIS to create one.</div>')
+        + ((dash.important_dates_next_30d || []).length ? `<div class="item-meta" style="margin-top:6px">Coming up: ${(dash.important_dates_next_30d || []).map(d => `${esc(d.title)} (${esc(d.days_until)}d)`).join(' · ')}</div>` : '')
+        + (sleep ? `<div class="item-meta" style="margin-top:6px">Sleep avg (7d): ${esc(sleep.avg_last_7d ?? '—')} ${esc(sleep.unit || 'h')} — organisational note only.</div>` : '');
+    } catch (err) { box.innerHTML = `<div class="empty">${esc(err.message)}</div>`; }
+  }
+  async function refreshFinanceCard() {
+    const box = $('#finance-output');
+    if (!box) return;
+    try {
+      const f = await api('/api/finance/overview');
+      const net = Object.entries(f.net_last_30d || {}).map(([c, v]) => `${esc(c)} ${esc(v)}`).join(' · ') || 'no entries yet';
+      const over = (f.budgets || []).filter(b => b.over_budget).map(b => esc(b.category)).join(', ');
+      const overdue = (f.overdue_invoices || []).map(i => `${esc(i.number)} (${esc(i.client)}) ${esc(i.amount)}`).join(' · ');
+      box.innerHTML =
+        `<div class="item-meta">Net last 30d: <strong>${net}</strong> · Projected (unpaid invoices): ${esc(Object.entries(f.projected_income_unpaid_invoices || {}).map(([c, v]) => `${c} ${v}`).join(' · ') || '0')} · Committed debts: ${esc(Object.entries(f.committed_debts || {}).map(([c, v]) => `${c} ${v}`).join(' · ') || '0')}</div>`
+        + (over ? `<div class="briefing-note">Over budget: ${over}</div>` : '')
+        + (overdue ? `<div class="briefing-note">Overdue invoices: ${overdue}</div>` : '<div class="muted" style="margin-top:6px">No overdue invoices. JARVIS never moves money — records only.</div>');
+    } catch (err) { box.innerHTML = `<div class="empty">${esc(err.message)}</div>`; }
+  }
+  async function refreshPipelineCard() {
+    const box = $('#pipeline-output');
+    if (!box) return;
+    try {
+      const [opps, pipeline] = await Promise.all([api('/api/opportunities?status=new'), api('/api/business/pipeline')]);
+      const oppList = (opps.opportunities || []).slice(0, 8).map(o => `
+        <div class="item"><div class="item-main">
+          <div class="item-title"><span class="tag">${esc(o.kind)}</span>${esc(o.title)} <span class="tag">score ${esc(o.score)}</span></div>
+          <div class="item-meta">${esc(o.description || '')}${o.deadline_at ? ' · Deadline ' + esc(timeShort(o.deadline_at)) : ''}${o.source_url ? ` · <a href="${esc(o.source_url)}" target="_blank" rel="noopener">source</a>` : ''}</div>
+        </div></div>`).join('');
+      const followups = (pipeline.followups_due || []).map(l => `${esc(l.name)} (${esc(l.stage)})`).join(' · ');
+      box.innerHTML = (oppList || '<div class="empty">No new opportunities yet. Run a web scan (needs a search provider) or record one in chat.</div>')
+        + `<div class="item-meta" style="margin-top:6px">Pipeline: ${esc(pipeline.leads_total)} lead(s) · close rate ${esc(pipeline.close_rate_percent ?? '—')}%${followups ? ` · Follow-up due: ${followups}` : ''}${(pipeline.stale_leads_14d || []).length ? ` · ${esc(pipeline.stale_leads_14d.length)} stale lead(s)` : ''}</div>`;
+    } catch (err) { box.innerHTML = `<div class="empty">${esc(err.message)}</div>`; }
+  }
+  async function refreshGuardCard() {
+    const box = $('#guard-output');
+    if (!box) return;
+    try {
+      const [legal, rep, inv] = await Promise.all([
+        api('/api/legal/matters?status=open').catch(() => ({ matters: [] })),
+        api('/api/reputation/report').catch(() => ({ brands: [] })),
+        api('/api/cyber/inventory').catch(() => ({ items_total: 0 })),
+      ]);
+      const matters = (legal.matters || []).slice(0, 5).map(m => `${esc(m.title)}${m.deadline_at ? ' (' + esc(timeShort(m.deadline_at)) + ')' : ''}`).join(' · ');
+      const flagged = (rep.brands || []).flatMap(b => (b.flagged_suspicious || []).map(m => m.title)).slice(0, 3);
+      box.innerHTML =
+        `<div class="item-meta">Open legal matters: <strong>${esc((legal.matters || []).length)}</strong>${matters ? ` — ${matters}` : ''}</div>`
+        + `<div class="item-meta" style="margin-top:4px">Brands tracked: <strong>${esc((rep.brands || []).length)}</strong>${flagged.length ? ` · Suspicious mentions: ${flagged.map(esc).join(' · ')}` : ''}</div>`
+        + `<div class="item-meta" style="margin-top:4px">Connected-systems inventory: <strong>${esc(inv.items_total ?? 0)}</strong> item(s)${(inv.reviews_overdue || []).length ? ` · ${esc(inv.reviews_overdue.length)} review(s) overdue` : ''}</div>`;
+    } catch (err) { box.innerHTML = `<div class="empty">${esc(err.message)}</div>`; }
+  }
+  async function refreshProactiveCard() {
+    const box = $('#proactive-output');
+    if (!box) return;
+    try {
+      const d = await api('/api/proactive/alerts');
+      const alerts = d.alerts || [];
+      box.innerHTML = alerts.length ? alerts.slice(0, 10).map(a => `
+        <div class="item"><div class="item-main">
+          <div class="item-title"><span class="tag ${a.priority === 'critical' ? 'warn' : ''}">${esc(a.priority)}</span>${esc(a.title)}</div>
+          <div class="item-meta">${esc(a.detail || '')}</div>
+        </div></div>`).join('') : '<div class="empty">All quiet — no proactive alerts right now.</div>';
+    } catch (err) { box.innerHTML = `<div class="empty">${esc(err.message)}</div>`; }
+  }
+  async function refreshEvolutionCard() {
+    const box = $('#proactive-output');
+    if (!box) return;
+    try {
+      const r = await api('/api/evolution/report');
+      const cap = r.capability_map || {};
+      const rates = r.completion_rates || {};
+      const unreliable = (r.tool_reliability?.unreliable_tools || []).map(t => `${esc(t.tool)} (${esc(t.success_percent)}%)`).join(' · ');
+      box.innerHTML =
+        `<div class="item-meta">Divisions present: <strong>${esc(cap.present_count)}/${esc(cap.total)}</strong> · Tasks completed: ${esc(rates.tasks?.completion_percent ?? '—')}% · Research sourced: ${esc(rates.research_reports?.sourced_percent ?? '—')}%</div>`
+        + `<div class="item-meta" style="margin-top:4px">${esc(r.learning_summary || '')}</div>`
+        + (unreliable ? `<div class="briefing-note">Least reliable tools: ${unreliable}</div>` : '')
+        + `<div class="muted" style="margin-top:4px">JARVIS measures and proposes only — code and permissions change through reviewed commits and Sir's approval.</div>`;
+    } catch (err) { box.innerHTML = `<div class="empty">${esc(err.message)}</div>`; }
+  }
+  const lifeRefreshBtn = $('#life-refresh');
+  if (lifeRefreshBtn) lifeRefreshBtn.addEventListener('click', refreshLifeCard);
+  const habitLogBtn = $('#habit-log-btn');
+  if (habitLogBtn) habitLogBtn.addEventListener('click', async () => {
+    const id = $('#habit-log-select')?.value;
+    if (!id) { toast('Select a habit first.'); return; }
+    try { await api(`/api/life/habits/${id}/log`, { method: 'POST', body: {} }); toast('Habit logged for today.'); await refreshLifeCard(); }
+    catch (err) { toast('Could not log habit: ' + err.message); }
+  });
+  const financeRefreshBtn = $('#finance-refresh');
+  if (financeRefreshBtn) financeRefreshBtn.addEventListener('click', refreshFinanceCard);
+  const expenseForm = $('#expense-form');
+  if (expenseForm) expenseForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      await api('/api/finance/expenses', { method: 'POST', body: {
+        title: $('#expense-title').value.trim(), amount: Number($('#expense-amount').value),
+        kind: $('#expense-kind').value, category: $('#expense-category').value.trim() || 'general',
+      } });
+      expenseForm.reset();
+      toast('Recorded in the finance register.');
+      await refreshFinanceCard();
+    } catch (err) { toast('Could not record: ' + err.message); }
+  });
+  const pipelineRefreshBtn = $('#pipeline-refresh');
+  if (pipelineRefreshBtn) pipelineRefreshBtn.addEventListener('click', refreshPipelineCard);
+  const oppScanBtn = $('#opp-scan');
+  if (oppScanBtn) oppScanBtn.addEventListener('click', async () => {
+    oppScanBtn.disabled = true;
+    try {
+      const r = await api('/api/opportunities/scan', { method: 'POST', body: { kind: $('#opp-scan-kind').value } });
+      toast(`Scan complete: ${r.found} new opportunit(ies) scored and stored.`);
+      await refreshPipelineCard();
+    } catch (err) { toast('Opportunity scan: ' + err.message); }
+    finally { oppScanBtn.disabled = false; }
+  });
+  const guardRefreshBtn = $('#guard-refresh');
+  if (guardRefreshBtn) guardRefreshBtn.addEventListener('click', refreshGuardCard);
+  const backupBtn = $('#backup-verify-btn');
+  if (backupBtn) backupBtn.addEventListener('click', async () => {
+    try {
+      const r = await api('/api/cyber/backup-verify');
+      toast(r.ok ? `Backup verified: integrity ${r.integrity_check}, ${r.tables} tables.` : ('Backup check: ' + (r.detail || r.error || 'not ok')));
+    } catch (err) { toast('Backup verify failed: ' + err.message); }
+  });
+  const proactiveBtn = $('#proactive-scan');
+  if (proactiveBtn) proactiveBtn.addEventListener('click', async () => {
+    proactiveBtn.disabled = true;
+    try {
+      const r = await api('/api/proactive/scan', { method: 'POST', body: {} });
+      toast(`Situational scan: ${r.alert_count} alert(s), ${r.notifications_sent} new notification(s).`);
+      await refreshProactiveCard();
+    } catch (err) { toast('Proactive scan failed: ' + err.message); }
+    finally { proactiveBtn.disabled = false; }
+  });
+  const evolutionBtn = $('#evolution-refresh');
+  if (evolutionBtn) evolutionBtn.addEventListener('click', refreshEvolutionCard);
+
   const newsRefreshBtn = $('#news-refresh');
   if (newsRefreshBtn) newsRefreshBtn.addEventListener('click', refreshNews);
   const newsPollBtn = $('#news-poll');

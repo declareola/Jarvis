@@ -33,7 +33,7 @@ configure calendar/email credentials, and the one-week daily-use trial (M3).
 - [x] Action log view
 
 ## M3: Prove it
-- [x] Automated suite: 94 tests (`python -m pytest -q`), incl. restore round-trip, the capability pack, Mission Control and Access/Security/News/Learning
+- [x] Automated suite: 111 tests (`python -m pytest -q`), incl. restore round-trip, the capability pack, Mission Control, Access/Security/News/Learning and the operating-partner divisions
 - [x] Back up the database and restore it (Settings → Backup & restore)
 - [ ] Use daily for one week and log failures *(Sir)*
 - [ ] Fix the top five failures from that week *(after the trial)*
@@ -86,3 +86,23 @@ configure calendar/email credentials, and the one-week daily-use trial (M3).
 - [ ] Install JARVIS on Sir's phone from the browser (Add to Home Screen) and test offline there *(Sir's machine)*
 - [ ] On Vercel, set `JARVIS_SESSION_TOKEN` + `JARVIS_CRON_SECRET` (and model/search keys) *(Sir's hosting account)*
 - [ ] Tune `JARVIS_NEWS_FEEDS` to Sir's preferred sources *(Sir's machine; defaults work out of the box)*
+
+## Operating-partner divisions — 25-division build (built)
+- [x] Personal life registers: goals, habits with streaks/weekly adherence, commitments, important dates with next-occurrence logic, trips, life dashboard, personal-vs-professional conflict detection, performance assessment
+- [x] Finance intelligence: income/expense ledger, budgets with overrun flags, invoices with overdue follow-up, debts, available-vs-committed-vs-projected cash picture, subscription renewals, anomaly detection, cash-flow forecasts, profitability by category — records only, never moves money
+- [x] Opportunity intelligence: scoring vs Sir's profile, web scan behind the configured search provider (plain failure otherwise), deadline alerts, organisation-profile briefs with draft-only application outlines
+- [x] Reputation: per-venture brands, mention register with sentiment and impersonation flags, reputation report
+- [x] Negotiation & legal: positions/leverage/thresholds, offer comparison, counterparty simulation; contract clause scanning, legal matters register, compliance deadlines, audit prep (law vs interpretation vs open questions kept apart)
+- [x] Digital twin: process simulation with bottleneck/cost analysis, alternatives comparison, simulated-vs-actual variance
+- [x] Business operations: lead pipeline (follow-ups due, stale leads, close rate), suppliers, operations report, automation recommendations
+- [x] Education: skill-gap analysis, weekly learning paths, study log/report, reading list
+- [x] Scientific method: hypothesis/experiment templates, feasibility checks, reproducibility reviews, evidence maps
+- [x] Health & wellbeing: validated activity/sleep/fitness/nutrition logs with trends — organisational only, never diagnoses or advises treatment
+- [x] Cyber defence: phishing scoring, strength-only password checks (endpoint-only, never logged), connected-systems inventory with review dates, backup verification against the SQLite integrity check, security-event correlation
+- [x] Project ownership: stalled-project detection (14d), recovery plans, lifecycle report, closure checklists — projects stay managed until Sir closes/suspends them
+- [x] Proactive monitoring: hourly cross-register situational alerts (funding deadlines, overdue commitments/invoices, budget overruns, stalled projects, offline equipment, failed workflows…) prioritised by urgency/impact, notified with 20h dedupe; wired into briefing, scheduler chores and the cron tick
+- [x] Decision engine: expected value with best/expected/worst cases, ranked recommendation, saved records with outcome reviews
+- [x] Agent collaboration: multi-lens review panels (finance/research/risk/operations/…) surfacing disagreements for Sir to adjudicate, plus register evidence packs
+- [x] Self-evolution: tool reliability from the action log, completion rates, dependency pin/drift checks, 25-division capability map, approval-gated system-test runs — proposals only, never silent self-modification
+- [x] Surface: ~108 new tools (199 total), REST endpoints under `/api/life/*` …, Mission Control cards (life, money, pipeline, legal/reputation/cyber, proactive/evolution), briefing partner section, four new specialist profiles, live partner context in chat
+- [ ] Sir-side: configure a web search provider (SearXNG/Brave) so opportunity/mention scans return real results; optionally connect Home Assistant for the physical-world register *(Sir's machine)*

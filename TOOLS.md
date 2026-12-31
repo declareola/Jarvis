@@ -46,6 +46,36 @@
 | record_feedback | 6 | message_id, rating (-1/1), note | No (feeds the learning review) |
 | learning_review | 6 | — | No (saves an evidence-based self-review with proposals) |
 | record_learning | 6 | content | No (saved as a long-term `learning` memory; secrets refused) |
+| create_life_goal / list_life_goals / update_life_goal / delete_life_goal | 5 | title, area, horizon, progress… | Create: No; update/delete: Yes |
+| create_habit / list_habits / log_habit / delete_habit | 5 | name, cadence, target_per_week… | Create/log: No; delete: Yes |
+| create_commitment / list_commitments / update_commitment / delete_commitment | 5 | title, person, due_at… | Create: No; update/delete: Yes |
+| create_important_date / list_important_dates / delete_important_date | 5 | title, month, day, yearly… | Create: No; delete: Yes |
+| life_dashboard / personal_performance | 5 | — | No (goals, habits, commitments, conflicts, dates) |
+| record_expense / list_expenses / delete_expense | 5 | title, amount, kind, category… | Record: No; delete: Yes |
+| set_budget / create_invoice / list_invoices / update_invoice / delete_invoice | 5 | category, amount… | Create: No; update/delete: Yes |
+| create_debt / list_debts / update_debt / delete_debt | 5 | title, creditor, amount, due… | Create: No; update/delete: Yes |
+| finance_overview / cashflow_forecast | 6 | periods… | No (available vs committed vs projected; forecasts are estimates) |
+| scan_opportunities / create_opportunity / list_opportunities / update_opportunity / delete_opportunity / opportunity_brief | 10 | kind, title, deadline_at, value… | Scan/create: No (plain failure without a search provider); briefs are drafts only |
+| create_brand / list_brands / delete_brand / scan_brand_mentions / reputation_report | 5 | name, handles, voice… | Create: No; delete: Yes (scan fails plainly without web search) |
+| create_negotiation / list_negotiations / update_negotiation / delete_negotiation / analyse_negotiation | 5 | title, counterparty, positions… | Create: No; update/delete: Yes |
+| negotiation_thresholds / compare_offers / simulate_negotiation | 5 | costs, offers, floor/target… | No (decision support; nothing is sent) |
+| scan_contract | 10 | text/path… | No (clause flags are a reading aid, not legal advice) |
+| register_legal_matter / list_legal_matters / update_legal_matter / delete_legal_matter / legal_audit_prep | 5 | title, kind, deadline… | Register: No; update/delete: Yes |
+| twin_simulate / twin_compare | 5 | steps[] with durations/costs… | No (explicitly a simulation; variance vs actuals tracked) |
+| add_lead / list_leads / update_lead / delete_lead / business_pipeline / operations_report | 5 | name, organization, stage, value… | Create: No; update/delete: Yes |
+| add_supplier / list_suppliers | 5 | name, category, rating… | No |
+| create_trip / list_trips / update_trip / delete_trip, create_content_item / list_content_items / update_content_item / delete_content_item | 5 | dates, stage… | Create: No; update/delete: Yes |
+| upsert_skill / skill_gaps / learning_path_plan / log_study / study_report | 5 | name, level, target, topic… | No |
+| add_reading / list_reading / update_reading / delete_reading | 5 | title, author, status… | Add: No; update/delete: Yes |
+| hypothesis_plan / feasibility_check / reproducibility_review / evidence_map | 5 | question, variables, criteria… | No |
+| log_health / health_summary | 5 | kind (sleep/…), value, unit… | No (organisational only; never diagnoses or advises treatment) |
+| add_inventory_item / list_inventory / delete_inventory_item | 5 | name, kind, access_notes… | Add: No; delete: Yes |
+| check_phishing / backup_verify / incident_correlation | 5 | message, url… | No |
+| stalled_projects / project_recovery / project_lifecycle / project_closure_checklist | 5 | id… | No (read-only ownership views over the project register) |
+| situational_alerts / proactive_scan | 5 | — | No (cross-register alerts; scan notifies with 20h dedupe, hourly via chores/cron) |
+| evaluate_decision / list_decision_records / review_decision_outcome | 5 | options[] with probability/gain/loss… | Evaluate/list: No; outcome update: Yes |
+| specialist_panel / register_evidence | 5 | topic, lenses, query… | No (advisory review lenses; Sir adjudicates) |
+| evolution_report / run_system_tests | 30 | — | Report: No; tests: Yes (subprocess pytest; nothing self-modifies) |
 | run_command | Not planned | | |
 
 ## Contract for every tool
@@ -67,3 +97,12 @@ Pick one provider with a free tier or a self-hosted SearXNG. Confirm current lim
 - `set_reminder` accepts `recurrence`: `daily` or `weekly`; the next occurrence is created in the same transaction that fires the current one.
 - MCP tools are discovered on demand (never at boot), cached briefly, exposed as `mcp__<server>__<tool>`, and logged like built-ins. A tool runs without approval only when the MCP server declares it read-only; everything else needs Sir's approval with the full arguments shown.
 - `describe_image` returns a plain error when no vision-capable model is configured; it never guesses what an image shows.
+
+## Operating-partner divisions (25-division build)
+
+- The registers (life goals, habits, commitments, expenses, budgets, invoices, debts, opportunities, brands, mentions, negotiations, legal matters, skills, study sessions, reading items, health logs, trips, leads, suppliers, inventory, content items, decision records) live in the same SQLite database and are covered by `DATA_TABLES` backup/export. Creates are ungated (private records, secrets refused); updates and deletes go through the approval gate.
+- Web-dependent scans (`scan_opportunities`, `scan_brand_mentions`) use the configured search provider and fail plainly when none is configured — nothing is invented. Opportunity briefs include a "DRAFT ONLY — never submitted automatically" application outline.
+- Money tools only record and compute: payments and investments always need Sir's explicit authorisation outside JARVIS. Health tools organise logs and never diagnose, prescribe or touch medication. Legal scans flag clauses as a reading aid; final legal decisions stay with qualified professionals.
+- `proactive_scan` collects cross-register alerts (commitments, invoices, budgets, opportunities, leads, legal deadlines, stalled projects, offline equipment, failed workflows) prioritised by urgency, and notifies with a 20-hour dedupe window. It runs hourly in the scheduler chores (local loop and `/api/cron/tick`).
+- `evolution_report` measures tool reliability, completion rates and dependency drift, and maps the 25 divisions. `run_system_tests` is approval-gated. JARVIS never rewrites its own instructions, permissions or code: proposals stay records until Sir approves a reviewed change.
+- The same operations are exposed as `/api/life/*`, `/api/finance/*`, `/api/opportunities*`, `/api/brands*`, `/api/reputation/report`, `/api/negotiations*`, `/api/legal/*`, `/api/twin/*`, `/api/business/*`, `/api/content*`, `/api/education/*`, `/api/science/*`, `/api/health-log*`, `/api/cyber/*`, `/api/projects-owner/*`, `/api/proactive/*`, `/api/decisions/*`, `/api/collab/*`, `/api/evolution/*` endpoints behind `Depends(auth)` (password strength is endpoint-only so passwords never enter chat tool logs).
