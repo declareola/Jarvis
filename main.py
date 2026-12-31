@@ -12,7 +12,7 @@ from typing import Any
 
 from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from config import CONFIG
 from core_prompt import full_charter
@@ -298,10 +298,16 @@ class DescribeIn(BaseModel):
 
 
 class TaskIn(BaseModel):
+    # extra="forbid": unknown fields fail plainly (422) instead of being
+    # silently dropped — a dropped `due` once stored a dateless task.
+    model_config = ConfigDict(extra="forbid")
     title: str = Field(min_length=1, max_length=500)
     details: str = Field(default="", max_length=4000)
     project_id: str = Field(default="", max_length=160)
     due_at: str | None = None
+    # `due` mirrors the create_task tool field (Lagos time or ISO); parsed
+    # to UTC below. Give one of due_at / due, not both.
+    due: str = Field(default="", max_length=80)
     priority: str = Field(default="normal", max_length=16)
 
 
@@ -1154,17 +1160,32 @@ def create_app() -> FastAPI:
     @app.post("/api/tasks", dependencies=[Depends(auth)])
     def task_create(body: TaskIn):
         _check_sensitive_fields(body.model_dump(exclude_none=True))
+        due_at = body.due_at
+        if body.due:
+            if due_at:
+                raise HTTPException(400, "Give a due time as either due_at or due, not both.")
+            try:
+                due_at = utc_iso(parse_lagos_time(body.due))
+            except (TimeParseError, TypeError, ValueError) as exc:
+                raise HTTPException(400, str(exc)) from exc
         try:
-            return {"task": add_task(body.title.strip(), body.details.strip(), body.project_id.strip(), body.due_at, body.priority)}
+            return {"task": add_task(body.title.strip(), body.details.strip(), body.project_id.strip(), due_at, body.priority)}
         except (ValueError, sqlite3.IntegrityError) as exc:
             raise HTTPException(400, str(exc)) from exc
 
     @app.patch("/api/tasks/{task_id}", dependencies=[Depends(auth)])
     def task_patch(task_id: str, body: dict[str, Any]):
-        allowed = {"title", "details", "project_id", "due_at", "status", "priority"}
+        allowed = {"title", "details", "project_id", "due_at", "due", "status", "priority"}
         unknown = set(body) - allowed
         if unknown:
             raise HTTPException(400, f"Unknown task field(s): {', '.join(sorted(unknown))}")
+        if "due" in body:
+            if body.get("due_at"):
+                raise HTTPException(400, "Give a due time as either due_at or due, not both.")
+            try:
+                body["due_at"] = utc_iso(parse_lagos_time(body.pop("due")))
+            except (TimeParseError, TypeError, ValueError) as exc:
+                raise HTTPException(400, str(exc)) from exc
         _check_sensitive_fields(body)
         try:
             row = update_task(task_id, body)

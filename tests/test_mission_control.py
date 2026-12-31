@@ -569,3 +569,33 @@ def test_mission_control_api(jarvis_env, monkeypatch):
         assert home_status.status_code == 200
         browser = client.get("/api/browser/status", headers=HEADERS)
         assert "available" in browser.json()
+
+
+def test_task_due_field_honoured_and_unknown_fields_rejected(jarvis_env, monkeypatch):
+    """Regression (five-case rerun, 31 Dec 2026): HTTP POST /api/tasks used
+    to silently drop the tool-layer `due` field, storing a dateless task.
+    Now `due` is parsed like the tool layer, unknown fields 422, ambiguous
+    or unparseable due values 400 — never silent."""
+    with TestClient(app) as client:
+        made = client.post("/api/tasks", headers=HEADERS, json={
+            "title": "Dated via due", "due": "2030-01-02T14:24:00Z"})
+        assert made.status_code == 200, made.text
+        assert made.json()["task"]["due_at"].startswith("2030-01-02T14:24")
+        task_id = made.json()["task"]["id"]
+
+        patched = client.patch(f"/api/tasks/{task_id}", headers=HEADERS, json={"due": "2030-01-03 09:30"})
+        assert patched.status_code == 200, patched.text
+        # Naive Lagos 09:30 = 08:30 UTC.
+        assert patched.json()["task"]["due_at"].startswith("2030-01-03T08:30")
+
+        unknown = client.post("/api/tasks", headers=HEADERS, json={
+            "title": "Bad field", "due_date": "2030-01-02T14:24:00Z"})
+        assert unknown.status_code == 422
+
+        both = client.post("/api/tasks", headers=HEADERS, json={
+            "title": "Ambiguous", "due": "2030-01-02T14:24:00Z", "due_at": "2030-01-02T15:00:00Z"})
+        assert both.status_code == 400
+
+        garbage = client.post("/api/tasks", headers=HEADERS, json={
+            "title": "Unparseable", "due": "whenever"})
+        assert garbage.status_code == 400

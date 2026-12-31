@@ -33,7 +33,7 @@ configure calendar/email credentials, and the one-week daily-use trial (M3).
 - [x] Action log view
 
 ## M3: Prove it
-- [x] Automated suite: 140 tests (`python -m pytest -q`), incl. restore round-trip, the capability pack, Mission Control, Access/Security/News/Learning, the operating-partner divisions, the Strategic Intelligence Institute and secure storage
+- [x] Automated suite: 141 tests (`python -m pytest -q`), incl. restore round-trip, the capability pack, Mission Control, Access/Security/News/Learning, the operating-partner divisions, the Strategic Intelligence Institute and secure storage
 
 ## Communication protocol — all divisions (built)
 Sir's Investigative Communication and Findings Protocol filed at `docs/COMMUNICATION_PROTOCOL.md`.
@@ -42,6 +42,8 @@ Sir's Investigative Communication and Findings Protocol filed at `docs/COMMUNICA
 - [x] Dossiers/exports: `what_why_how` section, per-finding explained (establishes/matters/limitations/action), `follow_up_questions` derived only from genuine gaps (capped at 5), structured `recommendations` (immediate/medium/long-term with owner + information required) rendered in HTML exports
 - [x] Weekly digest + briefing carry the same fields: weekly `follow_up_questions`/`recommendations`; briefing `recommended_actions` from live alerts rendered in the partner card
 - [x] Live five-case exercise run through JARVIS's own API (interlocking Institute/finance/decision/life cases; results in `docs/CASE_RUN_2026-12-31.md`) — exposed and fixed a forward-stepping forecast-window bug in `finance.cashflow_forecast` (now trailing 6 months, regression-tested)
+- [x] Five-case rerun same day (`docs/CASE_RERUN_2026-12-31.md`): all outcomes reproduced; forecast fix and communication protocol verified live; exposed and fixed HTTP `/api/tasks` silently dropping the `due` field (now parsed like the tool layer, unknown fields 422, regression-tested)
+- [ ] Audit remaining `*In` request models for the same silent unknown-field drop fixed on `TaskIn`; apply `extra="forbid"` (or explicit handlers) where a dropped field could lose data
 - [x] Back up the database and restore it (Settings → Backup & restore)
 - [ ] Use daily for one week and log failures *(Sir)*
 - [ ] Fix the top five failures from that week *(after the trial)*
