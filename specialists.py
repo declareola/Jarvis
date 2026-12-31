@@ -163,6 +163,21 @@ SPECIALISTS: dict[str, dict[str, str]] = {
             "in every sentence. JARVIS never claims a finding it has not measured."
         ),
     },
+    "chief_editor": {
+        "name": "Chief Intelligence Editor",
+        "description": "Strategic Intelligence Institute: investigations, evidence standards, independent verification and calibrated confidence.",
+        "addendum": (
+            "SPECIALIST: CHIEF INTELLIGENCE EDITOR\n"
+            "You supervise the Institute's six bureaus. Evidence before conclusions: every finding must trace to the "
+            "ledger with its class (verified / corroborated / allegation / inference / unverified / unknown). "
+            "Count independence by source family — one press release repeated is one source. Actively seek "
+            "contradiction evidence. Prefer primary sources (gazettes, filings, court records). Verdicts need "
+            "independent verification by a different role before publication, and confidence must never exceed "
+            "what corroboration supports. Lawful public sources only — no account access, no private data, no "
+            "impersonation. Distinguish statutory text from interpretation; contested legal questions go to "
+            "qualified counsel. Never fill a gap with an invented fact; say 'unknown' plainly."
+        ),
+    },
 }
 
 _AUTO_HINTS: tuple[tuple[str, tuple[str, ...]], ...] = (
@@ -170,6 +185,7 @@ _AUTO_HINTS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("legal", ("contract clause", "legal matter", "compliance", "audit prep", "scan this contract", "liability", "terms and conditions")),
     ("mentor", ("learn ", "skill gap", "study plan", "habit", "learning path", "teach me", "reading list")),
     ("scientist", ("hypothesis", "experiment", "feasibility", "reproducib", "methodology", "research question")),
+    ("chief_editor", ("investigat", "dossier", "osint", "verify this claim", "fact-check", "intelligence brief", "due diligence", "background check", "who is behind")),
     ("operations", ("deadline", "overdue", "mission", "weekly review", "plan my day", "focus now", "blocked", "equipment maintenance", "what should i do today")),
     ("security", ("security audit", "system health", "self diagnos", "codebase scan", "file integrity", "who is connected", "listening ports")),
     ("intelligence", ("forecast", "predict", "anomal", "scenario", "what if", "correlation", "trend analysis")),

@@ -440,6 +440,71 @@ CREATE TABLE IF NOT EXISTS decision_records (
     outcome TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL
 );
 
+-- JARVIS Strategic Intelligence Institute (JSII): investigations, evidence
+-- ledger, source register, intelligence products, watch topics, advantage
+-- positions. See docs/JARVIS_Strategic_Investigative_Intelligence.pdf.
+CREATE TABLE IF NOT EXISTS investigations (
+    id TEXT PRIMARY KEY, title TEXT NOT NULL,
+    bureau TEXT NOT NULL DEFAULT 'investigative',
+    subject_type TEXT NOT NULL DEFAULT 'topic', subject_name TEXT NOT NULL DEFAULT '',
+    question TEXT NOT NULL DEFAULT '', depth TEXT NOT NULL DEFAULT 'full',
+    status TEXT NOT NULL DEFAULT 'assigned', impact TEXT NOT NULL DEFAULT 'standard',
+    priority INTEGER NOT NULL DEFAULT 3,
+    investigator_role TEXT NOT NULL DEFAULT '', verifier_role TEXT NOT NULL DEFAULT '',
+    verification_verdict TEXT NOT NULL DEFAULT '', verification_notes TEXT NOT NULL DEFAULT '',
+    confidence TEXT NOT NULL DEFAULT 'unknown',
+    conflict_of_interest TEXT NOT NULL DEFAULT '',
+    deadline_at TEXT, findings_summary TEXT NOT NULL DEFAULT '', next_steps TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_investigations_status ON investigations(status);
+
+CREATE TABLE IF NOT EXISTS evidence_items (
+    id TEXT PRIMARY KEY, investigation_id TEXT NOT NULL REFERENCES investigations(id) ON DELETE CASCADE,
+    claim TEXT NOT NULL,
+    classification TEXT NOT NULL DEFAULT 'unverified',
+    stance TEXT NOT NULL DEFAULT 'contextual',
+    source_name TEXT NOT NULL DEFAULT '', source_url TEXT NOT NULL DEFAULT '',
+    source_kind TEXT NOT NULL DEFAULT 'other', reliability TEXT NOT NULL DEFAULT 'unknown',
+    independent_group TEXT NOT NULL DEFAULT '', excerpt TEXT NOT NULL DEFAULT '',
+    event_at TEXT, captured_at TEXT, notes TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_evidence_inv ON evidence_items(investigation_id);
+
+CREATE TABLE IF NOT EXISTS intel_sources (
+    id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'other',
+    url TEXT NOT NULL DEFAULT '', reliability_notes TEXT NOT NULL DEFAULT '',
+    independence_group TEXT NOT NULL DEFAULT '',
+    confidential INTEGER NOT NULL DEFAULT 0, handling_notes TEXT NOT NULL DEFAULT '',
+    last_used_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS intel_products (
+    id TEXT PRIMARY KEY, investigation_id TEXT,
+    product_type TEXT NOT NULL DEFAULT 'investigative_dossier', title TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'draft', confidence TEXT NOT NULL DEFAULT 'unknown',
+    summary TEXT NOT NULL DEFAULT '', body_path TEXT NOT NULL DEFAULT '',
+    conflict_of_interest TEXT NOT NULL DEFAULT '', correction_history TEXT NOT NULL DEFAULT '[]',
+    published_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_intel_products_status ON intel_products(status);
+
+CREATE TABLE IF NOT EXISTS intel_watch_topics (
+    id TEXT PRIMARY KEY, topic TEXT NOT NULL, bureau TEXT NOT NULL DEFAULT 'foresight',
+    why_it_matters TEXT NOT NULL DEFAULT '', early_warning_indicators TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'monitoring', review_due_at TEXT, last_reviewed_at TEXT,
+    notes TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS advantage_positions (
+    id TEXT PRIMARY KEY, area TEXT NOT NULL DEFAULT 'professional',
+    subject TEXT NOT NULL DEFAULT '', viewpoint TEXT NOT NULL DEFAULT '',
+    evidence_refs TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'developing',
+    review_due_at TEXT, notes TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS document_chunks (
     id TEXT PRIMARY KEY,
     path TEXT NOT NULL,
@@ -1038,7 +1103,8 @@ DATA_TABLES = [
     "debts", "opportunities", "brands", "mentions", "negotiations",
     "legal_matters", "skills", "study_sessions", "reading_items",
     "health_logs", "travel_trips", "leads", "suppliers", "inventory_items",
-    "content_items", "decision_records",
+    "content_items", "decision_records", "investigations", "evidence_items",
+    "intel_sources", "intel_products", "intel_watch_topics", "advantage_positions",
 ]
 
 
@@ -2878,3 +2944,149 @@ def list_decision_records(limit: int = 50) -> list[dict[str, Any]]:
 def update_decision_record(did: str, fields: dict[str, Any]) -> dict[str, Any] | None:
     fields["updated_at"] = utc_iso(); return _reg_update("decision_records", did, fields)
 def delete_decision_record(did: str) -> bool: return _reg_delete("decision_records", did)
+
+
+# ---- Strategic Intelligence Institute (JSII) ----
+
+def add_investigation(title: str, bureau: str = "investigative", subject_type: str = "topic",
+                      subject_name: str = "", question: str = "", depth: str = "full",
+                      impact: str = "standard", priority: int = 3,
+                      investigator_role: str = "", conflict_of_interest: str = "",
+                      deadline_at: str | None = None) -> dict[str, Any]:
+    _refuse_sensitive(title); _refuse_sensitive(subject_name); _refuse_sensitive(question)
+    _refuse_sensitive(conflict_of_interest)
+    return _reg_insert("investigations", _stamp_new({
+        "title": title, "bureau": bureau, "subject_type": subject_type,
+        "subject_name": subject_name, "question": question, "depth": depth,
+        "status": "assigned", "impact": impact, "priority": priority,
+        "investigator_role": investigator_role, "verifier_role": "",
+        "verification_verdict": "", "verification_notes": "", "confidence": "unknown",
+        "conflict_of_interest": conflict_of_interest, "deadline_at": deadline_at,
+        "findings_summary": "", "next_steps": ""}))
+
+
+def list_investigations(status: str = "", bureau: str = "", limit: int = 200) -> list[dict[str, Any]]:
+    clauses: list[str] = []; params: list[Any] = []
+    if status: clauses.append("status=?"); params.append(status)
+    if bureau: clauses.append("bureau=?"); params.append(bureau)
+    return _reg_list("investigations", where=" AND ".join(clauses), params=tuple(params), limit=limit)
+
+
+def get_investigation(iid: str) -> dict[str, Any] | None: return _reg_get("investigations", iid)
+def update_investigation(iid: str, fields: dict[str, Any]) -> dict[str, Any] | None:
+    fields["updated_at"] = utc_iso(); return _reg_update("investigations", iid, fields)
+def delete_investigation(iid: str) -> bool: return _reg_delete("investigations", iid)
+
+
+def add_evidence_item(investigation_id: str, claim: str, classification: str = "unverified",
+                      stance: str = "contextual", source_name: str = "", source_url: str = "",
+                      source_kind: str = "other", reliability: str = "unknown",
+                      independent_group: str = "", excerpt: str = "",
+                      event_at: str | None = None, captured_at: str | None = None,
+                      notes: str = "") -> dict[str, Any]:
+    _refuse_sensitive(claim); _refuse_sensitive(excerpt); _refuse_sensitive(source_name)
+    return _reg_insert("evidence_items", _stamp_new({
+        "investigation_id": investigation_id, "claim": claim, "classification": classification,
+        "stance": stance, "source_name": source_name, "source_url": source_url,
+        "source_kind": source_kind, "reliability": reliability,
+        "independent_group": independent_group, "excerpt": excerpt,
+        "event_at": event_at, "captured_at": captured_at or utc_iso(), "notes": notes}))
+
+
+def list_evidence(investigation_id: str = "", limit: int = 300) -> list[dict[str, Any]]:
+    return _reg_list("evidence_items", order="captured_at DESC",
+                     where="investigation_id=?" if investigation_id else "",
+                     params=(investigation_id,) if investigation_id else (), limit=limit)
+
+
+def get_evidence_item(eid: str) -> dict[str, Any] | None: return _reg_get("evidence_items", eid)
+def update_evidence_item(eid: str, fields: dict[str, Any]) -> dict[str, Any] | None:
+    fields["updated_at"] = utc_iso(); return _reg_update("evidence_items", eid, fields)
+def delete_evidence_item(eid: str) -> bool: return _reg_delete("evidence_items", eid)
+
+
+def add_intel_source(name: str, kind: str = "other", url: str = "", reliability_notes: str = "",
+                     independence_group: str = "", confidential: bool = False,
+                     handling_notes: str = "") -> dict[str, Any]:
+    _refuse_sensitive(name); _refuse_sensitive(reliability_notes); _refuse_sensitive(handling_notes)
+    return _reg_insert("intel_sources", _stamp_new({
+        "name": name, "kind": kind, "url": url, "reliability_notes": reliability_notes,
+        "independence_group": independence_group, "confidential": 1 if confidential else 0,
+        "handling_notes": handling_notes, "last_used_at": None}))
+
+
+def list_intel_sources(kind: str = "", limit: int = 200) -> list[dict[str, Any]]:
+    return _reg_list("intel_sources", where="kind=?" if kind else "",
+                     params=(kind,) if kind else (), limit=limit)
+
+
+def get_intel_source(sid: str) -> dict[str, Any] | None: return _reg_get("intel_sources", sid)
+def update_intel_source(sid: str, fields: dict[str, Any]) -> dict[str, Any] | None:
+    fields["updated_at"] = utc_iso(); return _reg_update("intel_sources", sid, fields)
+def delete_intel_source(sid: str) -> bool: return _reg_delete("intel_sources", sid)
+
+
+def add_intel_product(title: str, product_type: str = "investigative_dossier",
+                      investigation_id: str | None = None, confidence: str = "unknown",
+                      summary: str = "", body_path: str = "",
+                      conflict_of_interest: str = "") -> dict[str, Any]:
+    _refuse_sensitive(title); _refuse_sensitive(summary); _refuse_sensitive(conflict_of_interest)
+    return _reg_insert("intel_products", _stamp_new({
+        "investigation_id": investigation_id, "product_type": product_type, "title": title,
+        "status": "draft", "confidence": confidence, "summary": summary,
+        "body_path": body_path, "conflict_of_interest": conflict_of_interest,
+        "correction_history": "[]", "published_at": None}))
+
+
+def list_intel_products(status: str = "", product_type: str = "", limit: int = 200) -> list[dict[str, Any]]:
+    clauses: list[str] = []; params: list[Any] = []
+    if status: clauses.append("status=?"); params.append(status)
+    if product_type: clauses.append("product_type=?"); params.append(product_type)
+    return _reg_list("intel_products", where=" AND ".join(clauses), params=tuple(params), limit=limit)
+
+
+def get_intel_product(pid: str) -> dict[str, Any] | None: return _reg_get("intel_products", pid)
+def update_intel_product(pid: str, fields: dict[str, Any]) -> dict[str, Any] | None:
+    fields["updated_at"] = utc_iso(); return _reg_update("intel_products", pid, fields)
+def delete_intel_product(pid: str) -> bool: return _reg_delete("intel_products", pid)
+
+
+def add_watch_topic(topic: str, bureau: str = "foresight", why_it_matters: str = "",
+                    early_warning_indicators: str = "", review_due_at: str | None = None,
+                    notes: str = "") -> dict[str, Any]:
+    _refuse_sensitive(topic); _refuse_sensitive(why_it_matters); _refuse_sensitive(notes)
+    return _reg_insert("intel_watch_topics", _stamp_new({
+        "topic": topic, "bureau": bureau, "why_it_matters": why_it_matters,
+        "early_warning_indicators": early_warning_indicators, "status": "monitoring",
+        "review_due_at": review_due_at, "last_reviewed_at": None, "notes": notes}))
+
+
+def list_watch_topics(status: str = "", limit: int = 200) -> list[dict[str, Any]]:
+    return _reg_list("intel_watch_topics", where="status=?" if status else "",
+                     params=(status,) if status else (), limit=limit)
+
+
+def get_watch_topic(wid: str) -> dict[str, Any] | None: return _reg_get("intel_watch_topics", wid)
+def update_watch_topic(wid: str, fields: dict[str, Any]) -> dict[str, Any] | None:
+    fields["updated_at"] = utc_iso(); return _reg_update("intel_watch_topics", wid, fields)
+def delete_watch_topic(wid: str) -> bool: return _reg_delete("intel_watch_topics", wid)
+
+
+def add_advantage_position(area: str, subject: str, viewpoint: str = "", evidence_refs: str = "",
+                           status: str = "developing", review_due_at: str | None = None,
+                           notes: str = "") -> dict[str, Any]:
+    _refuse_sensitive(subject); _refuse_sensitive(viewpoint); _refuse_sensitive(notes)
+    return _reg_insert("advantage_positions", _stamp_new({
+        "area": area, "subject": subject, "viewpoint": viewpoint, "evidence_refs": evidence_refs,
+        "status": status, "review_due_at": review_due_at, "notes": notes}))
+
+
+def list_advantage_positions(area: str = "", limit: int = 200) -> list[dict[str, Any]]:
+    return _reg_list("advantage_positions", where="area=?" if area else "",
+                     params=(area,) if area else (), limit=limit)
+
+
+def get_advantage_position(aid: str) -> dict[str, Any] | None: return _reg_get("advantage_positions", aid)
+def update_advantage_position(aid: str, fields: dict[str, Any]) -> dict[str, Any] | None:
+    fields["updated_at"] = utc_iso(); return _reg_update("advantage_positions", aid, fields)
+def delete_advantage_position(aid: str) -> bool: return _reg_delete("advantage_positions", aid)

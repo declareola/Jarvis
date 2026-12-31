@@ -2033,6 +2033,103 @@ def create_app() -> FastAPI:
     def run_tests_endpoint():
         return _tool_post("run_system_tests", {})
 
+    # ---- Strategic Intelligence Institute (JSII) ----
+    # Endpoints delegate to the tool layer (validation, approval gating,
+    # previews, logging identical to chat). Publication additionally
+    # requires independent verification inside intel.py.
+
+    @app.post("/api/intel/investigations", dependencies=[Depends(auth)])
+    def open_investigation_endpoint(body: dict[str, Any]):
+        return _tool_post("open_investigation", body)
+
+    @app.get("/api/intel/investigations", dependencies=[Depends(auth)])
+    def list_investigations_endpoint(status: str = "", bureau: str = ""):
+        return _tool_get("list_investigations", {"status": status, "bureau": bureau})
+
+    @app.get("/api/intel/investigations/{iid}", dependencies=[Depends(auth)])
+    def get_investigation_endpoint(iid: str):
+        return _tool_get("get_investigation", {"id": iid})
+
+    @app.patch("/api/intel/investigations/{iid}", dependencies=[Depends(auth)])
+    def update_investigation_endpoint(iid: str, body: dict[str, Any]):
+        return _tool_post("update_investigation", {**body, "id": iid})
+
+    @app.get("/api/intel/investigations/{iid}/ledger", dependencies=[Depends(auth)])
+    def investigation_ledger_endpoint(iid: str):
+        return _tool_get("investigation_ledger", {"id": iid})
+
+    @app.get("/api/intel/investigations/{iid}/confidence", dependencies=[Depends(auth)])
+    def investigation_confidence_endpoint(iid: str):
+        return _tool_get("assess_confidence", {"id": iid})
+
+    @app.post("/api/intel/investigations/{iid}/evidence", dependencies=[Depends(auth)])
+    def add_evidence_endpoint(iid: str, body: dict[str, Any]):
+        return _tool_post("add_evidence", {**body, "investigation_id": iid})
+
+    @app.get("/api/intel/investigations/{iid}/evidence", dependencies=[Depends(auth)])
+    def list_evidence_endpoint(iid: str):
+        return _tool_get("list_evidence", {"investigation_id": iid})
+
+    @app.patch("/api/intel/evidence/{eid}", dependencies=[Depends(auth)])
+    def update_evidence_endpoint(eid: str, body: dict[str, Any]):
+        return _tool_post("update_evidence", {**body, "id": eid})
+
+    @app.post("/api/intel/investigations/{iid}/dossier", dependencies=[Depends(auth)])
+    def build_dossier_endpoint(iid: str, body: dict[str, Any]):
+        return _tool_post("build_dossier", {**body, "id": iid})
+
+    @app.post("/api/intel/investigations/{iid}/verify", dependencies=[Depends(auth)])
+    def verify_investigation_endpoint(iid: str, body: dict[str, Any]):
+        return _tool_post("verify_investigation", {**body, "id": iid})
+
+    @app.get("/api/intel/products", dependencies=[Depends(auth)])
+    def list_intel_products_endpoint(status: str = "", product_type: str = ""):
+        return _tool_get("list_intel_products", {"status": status, "product_type": product_type})
+
+    @app.post("/api/intel/products/{pid}/publish", dependencies=[Depends(auth)])
+    def publish_intel_product_endpoint(pid: str):
+        return _tool_post("publish_intel_product", {"id": pid})
+
+    @app.post("/api/intel/products/{pid}/correct", dependencies=[Depends(auth)])
+    def correct_intel_product_endpoint(pid: str, body: dict[str, Any]):
+        return _tool_post("correct_intel_product", {**body, "id": pid})
+
+    @app.post("/api/intel/sources", dependencies=[Depends(auth)])
+    def register_intel_source_endpoint(body: dict[str, Any]):
+        return _tool_post("register_intel_source", body)
+
+    @app.get("/api/intel/sources", dependencies=[Depends(auth)])
+    def list_intel_sources_endpoint(kind: str = ""):
+        return _tool_get("list_intel_sources", {"kind": kind})
+
+    @app.post("/api/intel/watch", dependencies=[Depends(auth)])
+    def add_watch_topic_endpoint(body: dict[str, Any]):
+        return _tool_post("add_watch_topic", body)
+
+    @app.get("/api/intel/watch", dependencies=[Depends(auth)])
+    def list_watch_topics_endpoint(status: str = ""):
+        return _tool_get("list_watch_topics", {"status": status})
+
+    @app.patch("/api/intel/watch/{wid}", dependencies=[Depends(auth)])
+    def update_watch_topic_endpoint(wid: str, body: dict[str, Any]):
+        return _tool_post("update_watch_topic", {**body, "id": wid})
+
+    @app.post("/api/intel/positions", dependencies=[Depends(auth)])
+    def record_position_endpoint(body: dict[str, Any]):
+        return _tool_post("record_advantage_position", body)
+
+    @app.get("/api/intel/positions", dependencies=[Depends(auth)])
+    def list_positions_endpoint(area: str = ""):
+        return _tool_get("list_advantage_positions", {"area": area})
+
+    @app.get("/api/intel/advantage", dependencies=[Depends(auth)])
+    def advantage_report_endpoint():
+        return _tool_get("advantage_report", {})
+
+    @app.get("/api/intel/dashboard", dependencies=[Depends(auth)])
+    def institute_dashboard_endpoint():
+        return _tool_get("institute_dashboard", {})
+
     @app.get("/api/cron/tick", include_in_schema=False)
     def cron_tick(request: Request):
         """Secret-guarded scheduled chores for web deploys (Vercel Cron).

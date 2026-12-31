@@ -408,8 +408,8 @@ def test_collaboration_and_evolution(jarvis_env):
     assert "HarbourWatch" in evidence["evidence"]
 
     report = evolution.evolution_report()
-    assert report["capability_map"]["total"] == 25
-    assert report["capability_map"]["present_count"] == 25
+    assert report["capability_map"]["total"] == 26
+    assert report["capability_map"]["present_count"] == 26
     assert "tool_reliability" in report and "dependencies" in report
     rates = evolution.completion_rates()
     assert "tasks" in rates
@@ -441,7 +441,7 @@ def test_partner_briefing_and_api(jarvis_env):
         assert scan.status_code == 400  # no search provider in tests: plain failure
 
         evo = client.get("/api/evolution/report", headers=HEADERS)
-        assert evo.json()["capability_map"]["present_count"] == 25
+        assert evo.json()["capability_map"]["present_count"] == 26
 
         alerts = client.get("/api/proactive/alerts", headers=HEADERS)
         assert alerts.status_code == 200 and alerts.json()["count"] >= 1

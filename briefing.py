@@ -249,6 +249,24 @@ def build_briefing(now: datetime | None = None, calendar_days: int = 7) -> dict[
         partner["legal_due_14d"] = legal_module.compliance_alerts(14, moment)[:5]
     except Exception:  # noqa: BLE001
         partner["legal_due_14d"] = []
+    try:
+        import intel as intel_module
+
+        dash = intel_module.institute_dashboard()
+        partner["intel"] = {
+            "verification_backlog": len(dash["verification_backlog"]),
+            "active_investigations": sum(
+                dash["investigations_by_status"].get(s, 0)
+                for s in ("assigned", "collecting", "analysing", "in_verification")),
+            "watch_reviews_overdue": len(dash["watch_overdue"]),
+            "products_in_verification": dash["products_by_status"].get("in_verification", 0),
+        }
+        if partner["intel"]["verification_backlog"]:
+            notes.append(f"{partner['intel']['verification_backlog']} investigation(s) await independent verification before publication.")
+        if partner["intel"]["watch_reviews_overdue"]:
+            notes.append(f"{partner['intel']['watch_reviews_overdue']} intelligence watch topic(s) are overdue for review.")
+    except Exception:  # noqa: BLE001
+        partner["intel"] = {}
     proactive_alerts: list[dict[str, Any]] = []
     try:
         import proactive as proactive_module

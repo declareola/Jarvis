@@ -76,6 +76,16 @@
 | evaluate_decision / list_decision_records / review_decision_outcome | 5 | options[] with probability/gain/loss… | Evaluate/list: No; outcome update: Yes |
 | specialist_panel / register_evidence | 5 | topic, lenses, query… | No (advisory review lenses; Sir adjudicates) |
 | evolution_report / run_system_tests | 30 | — | Report: No; tests: Yes (subprocess pytest; nothing self-modifies) |
+| open_investigation / list_investigations / get_investigation / update_investigation | 5 | title, subject_type, question, depth… | Open/list/get: No; update: Yes (public subjects only; private tracking refused) |
+| register_intel_source / list_intel_sources | 5 | name, kind, independence_group, confidential… | No (confidential sources by codename; secrets refused) |
+| add_evidence / list_evidence / update_evidence | 5 | investigation_id, claim, classification, stance, source… | Add/list: No; update: Yes |
+| investigation_ledger / assess_confidence | 5 | id | No (independence counting; calibrated confidence) |
+| build_dossier | 5 | id, product_type, title | No (creates a draft product; §12 anatomy) |
+| verify_investigation | 5 | id, verifier_role, notes | No (verifier must differ from investigator; gates publication) |
+| list_intel_products / publish_intel_product / correct_intel_product | 5 | id, correction… | List: No; publish/correct: Yes (publish refused unless verified) |
+| add_watch_topic / list_watch_topics / update_watch_topic | 5 | topic, bureau, review_due_at… | Add/list: No; update: Yes |
+| record_advantage_position / list_advantage_positions / advantage_report | 5 | area, subject, viewpoint… | No |
+| institute_dashboard | 5 | — | No (live register counts only) |
 | run_command | Not planned | | |
 
 ## Contract for every tool
@@ -106,3 +116,13 @@ Pick one provider with a free tier or a self-hosted SearXNG. Confirm current lim
 - `proactive_scan` collects cross-register alerts (commitments, invoices, budgets, opportunities, leads, legal deadlines, stalled projects, offline equipment, failed workflows) prioritised by urgency, and notifies with a 20-hour dedupe window. It runs hourly in the scheduler chores (local loop and `/api/cron/tick`).
 - `evolution_report` measures tool reliability, completion rates and dependency drift, and maps the 25 divisions. `run_system_tests` is approval-gated. JARVIS never rewrites its own instructions, permissions or code: proposals stay records until Sir approves a reviewed change.
 - The same operations are exposed as `/api/life/*`, `/api/finance/*`, `/api/opportunities*`, `/api/brands*`, `/api/reputation/report`, `/api/negotiations*`, `/api/legal/*`, `/api/twin/*`, `/api/business/*`, `/api/content*`, `/api/education/*`, `/api/science/*`, `/api/health-log*`, `/api/cyber/*`, `/api/projects-owner/*`, `/api/proactive/*`, `/api/decisions/*`, `/api/collab/*`, `/api/evolution/*` endpoints behind `Depends(auth)` (password strength is endpoint-only so passwords never enter chat tool logs).
+
+## Strategic Intelligence Institute notes
+
+- Blueprint: `docs/JARVIS_Strategic_Investigative_Intelligence.pdf` (indexed in `docs/INDEX.md`). The Institute is division 26 in the capability map.
+- `open_investigation` accepts only public subject types (`person_public`, `institution`, `company`, `proposal`, `law`, `policy`, `market`, `topic`) and routes each to its bureau; anything else is refused with the lawful-access boundary stated. It never breaks into accounts, bypasses restrictions, obtains private communications, impersonates, or secretly tracks individuals.
+- Evidence protocol (§12): seven classes from `verified_fact` to `unknown`. Corroboration is computed per claim (normalised text) across **independent source families** — the `independent_group` field, falling back to source hostname/name. Ten outlets repeating one press release count once.
+- `assess_confidence` is deterministic from the ledger (corroboration, primary-source share, contradiction items, unverified share). A single-family ledger can never exceed medium; an empty ledger is `unknown`. Uncertainty is reported, never dressed as fact.
+- Publication gate (§11): `build_dossier` saves a `draft` product; `verify_investigation` requires a verifier role different from the investigator and checks traceable sources, corroboration, contradictions and (for high impact) conflict-of-interest disclosure; only then do products become `verified`. `publish_intel_product` is approval-gated and refuses unverified products even after approval. `correct_intel_product` appends to the permanent correction history.
+- Confidential sources are registered by codename with handling notes (`confidential=1`); secret-looking text is refused by the same pre-gate scan as every other register, so real identities/credentials never enter the database.
+- `institute_dashboard` counts live register figures only — no invented performance metrics (§15). Watch-topic reviews and investigation deadlines feed the proactive scan and the briefing partner section.

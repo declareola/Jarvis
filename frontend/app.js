@@ -767,6 +767,8 @@
               (fin.overdue_invoices || []).forEach(i => lines.push(`<li>Invoice overdue: ${esc(i.number)} — ${esc(i.client)}</li>`));
               (p.opportunities_closing_14d || []).forEach(o => lines.push(`<li>Opportunity closing: ${esc(o.title)}</li>`));
               if (p.proactive?.critical) lines.push(`<li><strong>${esc(p.proactive.critical)} critical proactive alert(s)</strong> — see Mission Control.</li>`);
+              if (p.intel?.verification_backlog) lines.push(`<li>${esc(p.intel.verification_backlog)} investigation(s) awaiting independent verification.</li>`);
+              if (p.intel?.watch_reviews_overdue) lines.push(`<li>${esc(p.intel.watch_reviews_overdue)} intelligence watch review(s) overdue.</li>`);
               return lines.length ? '<ul>' + lines.join('') + '</ul>' : '<div class="muted">Registers quiet. Open Mission Control for the full partner picture.</div>'; })()}
           </div>
           <div class="card"><h4>Breaking news</h4>
@@ -1008,7 +1010,7 @@
     try {
       const [d, contacts] = await Promise.all([api('/api/mission-control'), api('/api/contacts')]);
       refreshNews(); refreshLearning();
-      refreshLifeCard(); refreshFinanceCard(); refreshPipelineCard(); refreshGuardCard();
+      refreshLifeCard(); refreshFinanceCard(); refreshPipelineCard(); refreshGuardCard(); refreshInstituteCard();
       const o = d.overview || {};
       $('#mc-overview').innerHTML = [
         mcCard('Open tasks', o.tasks?.open ?? 0, `${o.tasks?.overdue ?? 0} overdue · ${o.tasks?.due_next_7_days ?? 0} due in 7 days`),
@@ -1274,6 +1276,43 @@
   });
   const evolutionBtn = $('#evolution-refresh');
   if (evolutionBtn) evolutionBtn.addEventListener('click', refreshEvolutionCard);
+  async function refreshInstituteCard() {
+    const box = $('#intel-output');
+    if (!box) return;
+    try {
+      const d = await api('/api/intel/dashboard');
+      const bureaus = Object.values(d.bureaus || {}).filter(b => b.active > 0)
+        .map(b => `${esc(b.name.replace('Bureau of ', ''))}: ${esc(b.active)}`).join(' · ') || 'no active investigations';
+      const backlog = (d.verification_backlog || []).map(i => esc(i.title)).join(' · ');
+      const products = d.products_by_status || {};
+      const prodLine = Object.entries(products).filter(([, n]) => n > 0)
+        .map(([s, n]) => `${esc(s)} ${esc(n)}`).join(' · ') || 'none yet';
+      const watchOver = (d.watch_overdue || []).map(w => esc(w.topic)).join(' · ');
+      box.innerHTML =
+        `<div class="item-meta">Active by bureau — ${bureaus}</div>`
+        + `<div class="item-meta" style="margin-top:4px">Evidence items: <strong>${esc(d.evidence_total)}</strong> · primary-source share ${esc(Math.round((d.primary_source_share || 0) * 100))}% · Products: ${prodLine}</div>`
+        + (backlog ? `<div class="briefing-note">Awaiting independent verification: ${backlog}</div>` : '')
+        + (watchOver ? `<div class="briefing-note">Watch reviews overdue: ${watchOver}</div>` : '')
+        + `<div class="muted" style="margin-top:4px">Evidence before conclusions — nothing publishes without independent verification. Public lawful sources only.</div>`;
+    } catch (err) { box.innerHTML = `<div class="empty">${esc(err.message)}</div>`; }
+  }
+  const intelRefreshBtn = $('#intel-refresh');
+  if (intelRefreshBtn) intelRefreshBtn.addEventListener('click', refreshInstituteCard);
+  const investigationForm = $('#investigation-form');
+  if (investigationForm) investigationForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const subject = $('#inv-subject').value.trim();
+    const question = $('#inv-question').value.trim();
+    try {
+      const r = await api('/api/intel/investigations', { method: 'POST', body: {
+        title: subject, subject_type: $('#inv-type').value, subject_name: subject,
+        question, depth: $('#inv-depth').value } });
+      const inv = r.investigation || {};
+      toast(`Investigation opened (${esc(inv.bureau || '')}). JARVIS assigned the bureau and source plan.`);
+      investigationForm.reset();
+      await refreshInstituteCard();
+    } catch (err) { toast('Could not open investigation: ' + err.message); }
+  });
 
   const newsRefreshBtn = $('#news-refresh');
   if (newsRefreshBtn) newsRefreshBtn.addEventListener('click', refreshNews);

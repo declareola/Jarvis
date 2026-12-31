@@ -79,6 +79,7 @@
                 <option value="legal">Legal &amp; Compliance</option>
                 <option value="mentor">Mentor &amp; Coach</option>
                 <option value="scientist">Scientific Method</option>
+                <option value="chief_editor">Chief Intelligence Editor</option>
               </select>
             </label>
             <label class="toggle"><input type="checkbox" id="read-aloud"><span>Read replies aloud</span></label>
@@ -302,6 +303,24 @@
               <button class="btn" id="evolution-refresh">Load evolution report</button>
             </div>
             <div id="proactive-output" style="margin-top:12px"><div class="muted">Not loaded yet. JARVIS scans every register hourly and alerts on what needs attention.</div></div>
+          </div>
+
+          <div class="card">
+            <h3>Strategic Intelligence Institute</h3>
+            <div class="form-row"><button class="btn" id="intel-refresh">Refresh intelligence command centre</button></div>
+            <form id="investigation-form" class="form-row" style="margin-top:10px">
+              <input id="inv-subject" placeholder="Subject, e.g. a bank, a bill, a public official" required>
+              <input id="inv-question" placeholder="Investigation question" required>
+              <select id="inv-type">
+                <option value="institution">Institution</option><option value="company">Company</option>
+                <option value="person_public">Public figure</option><option value="law">Law</option>
+                <option value="policy">Policy / proposal</option><option value="market">Market</option>
+                <option value="topic">Topic</option>
+              </select>
+              <select id="inv-depth"><option value="rapid">Rapid</option><option value="full" selected>Full</option><option value="forensic">Forensic</option></select>
+              <button class="btn primary" type="submit">Open investigation</button>
+            </form>
+            <div id="intel-output" style="margin-top:12px"><div class="muted">Not loaded yet. Six bureaus, evidence ledgers, independent verification — figures counted live from the registers.</div></div>
           </div>
 
           <div class="card"><h3>Risks</h3><div id="mc-risks" class="list"><div class="empty">Loading…</div></div></div>

@@ -130,6 +130,38 @@ def collect_alerts(now: datetime | None = None) -> list[dict[str, Any]]:
     except Exception:  # noqa: BLE001
         pass
 
+    # Strategic Intelligence Institute: deadlines, verification backlog, watchlist, contradiction gaps
+    try:
+        import intel as intel_module
+
+        for inv in db.list_investigations(limit=300):
+            if inv["status"] in {"published", "closed", "verified"}:
+                continue
+            if inv.get("deadline_at"):
+                deadline = db.parse_utc(inv["deadline_at"])
+                if deadline < moment:
+                    alert("critical", "investigation_deadline", f"Investigation deadline passed: {inv['title']}",
+                          f"Bureau {inv['bureau']} · status {inv['status']} · confidence {inv['confidence']}.", inv["id"])
+                elif deadline <= moment + timedelta(days=3):
+                    alert("high", "investigation_deadline_soon", f"Investigation due within 3 days: {inv['title']}",
+                          f"Bureau {inv['bureau']} · status {inv['status']}.", inv["id"])
+            if inv["status"] == "in_verification":
+                alert("medium", "verification_backlog", f"Awaiting independent verification: {inv['title']}",
+                      "Publication is blocked until a different role verifies (§11).", inv["id"])
+            if inv["status"] not in {"published", "closed", "verified"} and inv["depth"] in {"full", "forensic"}:
+                items = db.list_evidence(inv["id"], limit=200)
+                if items and not any(e["stance"] == "challenges" for e in items):
+                    alert("low", "contradiction_search_missing",
+                          f"No contradiction evidence yet: {inv['title']}",
+                          "Full/forensic investigations require an active search for challenging evidence (§17.3).",
+                          inv["id"])
+        watch = intel_module.watchlist_scan(moment)
+        for topic in watch["overdue"]:
+            alert("medium", "intel_watch_overdue", f"Watch topic review overdue: {topic['topic']}",
+                  topic.get("why_it_matters") or "Early-warning review is due.", topic["id"])
+    except Exception:  # noqa: BLE001 - Institute alerts must never break the scan
+        pass
+
     alerts.sort(key=lambda a: (PRIORITY_ORDER.get(a["priority"], 9), a["title"]))
     return alerts
 

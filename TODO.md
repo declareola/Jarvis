@@ -33,7 +33,7 @@ configure calendar/email credentials, and the one-week daily-use trial (M3).
 - [x] Action log view
 
 ## M3: Prove it
-- [x] Automated suite: 111 tests (`python -m pytest -q`), incl. restore round-trip, the capability pack, Mission Control, Access/Security/News/Learning and the operating-partner divisions
+- [x] Automated suite: 125 tests (`python -m pytest -q`), incl. restore round-trip, the capability pack, Mission Control, Access/Security/News/Learning, the operating-partner divisions and the Strategic Intelligence Institute
 - [x] Back up the database and restore it (Settings → Backup & restore)
 - [ ] Use daily for one week and log failures *(Sir)*
 - [ ] Fix the top five failures from that week *(after the trial)*
@@ -106,3 +106,17 @@ configure calendar/email credentials, and the one-week daily-use trial (M3).
 - [x] Self-evolution: tool reliability from the action log, completion rates, dependency pin/drift checks, 25-division capability map, approval-gated system-test runs — proposals only, never silent self-modification
 - [x] Surface: ~108 new tools (199 total), REST endpoints under `/api/life/*` …, Mission Control cards (life, money, pipeline, legal/reputation/cyber, proactive/evolution), briefing partner section, four new specialist profiles, live partner context in chat
 - [ ] Sir-side: configure a web search provider (SearXNG/Brave) so opportunity/mention scans return real results; optionally connect Home Assistant for the physical-world register *(Sir's machine)*
+
+## Strategic Intelligence Institute — JSII (built)
+Blueprint filed at `docs/JARVIS_Strategic_Investigative_Intelligence.pdf` (index: `docs/INDEX.md`). Division 26, permanent and first-class.
+- [x] Six bureaus with remits/desks: Investigative; Policy & Governance; Economic & Financial; Corporate & Market; Geopolitical & Strategic Foresight; Strategic Advisory & Decision Science — subjects auto-route by type
+- [x] Investigation assignments: lawful source plan per subject type, evidence requirements, deliverables by depth (rapid/full/forensic), the five strategic questions; private-target subject types refused structurally (OSINT boundaries, §9)
+- [x] Evidence ledger: seven-class protocol (§12), stance tracking (supports/challenges), source register with independence groups and confidential-source handling (codename only), primary-source share
+- [x] Source-independence counting: corroboration requires ≥2 distinct source families per claim — press-release repetition counts once (§17.1)
+- [x] Calibrated confidence: deterministic from corroboration/primary share/contradictions/unverified share; single-family ledgers capped at medium; empty is unknown (§17.12)
+- [x] Dossiers: full §12 anatomy (objective, methodology, source register, evidence, chronology, findings, contradictions, financial/legal/stakeholder implications, alternatives, confidence, unresolved questions, recommendations, further-investigation gaps) saved as draft products; 15 product types
+- [x] Independent verification (§11): verifier role must differ from investigator; checks traceable sources, corroboration, contradictions, high-impact COI disclosure → pass/conditional/fail; publication approval-gated and refused unless verified; append-only correction history (§17.10)
+- [x] Foresight watchlist with review dates (overdue/due-soon), wired into proactive alerts and the briefing
+- [x] Personal Strategic Advantage Engine (§13): professional/intellectual/commercial positions with evidence refs, coverage gaps, open-opportunity pipeline context
+- [x] Command centre: Mission Control Institute card + quick-open investigation form; dashboard figures counted live from registers only (§15); Chief Intelligence Editor specialist with auto-hints
+- [ ] Sir-side: pick the first subjects (a bank, a bill, a proposal) and open real investigations; configure web search so source collection can be populated from live public records *(Sir's machine)*

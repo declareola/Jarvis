@@ -2402,6 +2402,206 @@ def _run_system_tests(_args):
     return _tool_result(True, evolution.run_system_tests())
 
 
+# ---- Strategic Intelligence Institute (JSII) ----
+
+def _intel_call(fn, *a, **kw):
+    import intel
+
+    try:
+        return fn(*a, **kw)
+    except intel.IntelError as exc:
+        raise ToolError(str(exc)) from exc
+
+
+def _open_investigation(args):
+    import intel
+
+    return _tool_result(True, _intel_call(
+        intel.open_investigation, args["title"], args["subject_type"],
+        args.get("subject_name", ""), args.get("question", ""),
+        args.get("depth", "full"), args.get("bureau", ""), args.get("impact", "standard"),
+        int(args.get("priority", 3)), args.get("investigator_role", ""),
+        args.get("conflict_of_interest", ""), args.get("deadline_at") or None))
+
+
+def _list_investigations(args):
+    import db
+
+    return _tool_result(True, {"investigations": _db_call(
+        db.list_investigations, args.get("status", ""), args.get("bureau", ""))})
+
+
+def _get_investigation(args):
+    import db
+
+    return _tool_result(True, {"investigation": _require_found(
+        _db_call(db.get_investigation, args["id"]), "Investigation")})
+
+
+def _update_investigation(args):
+    import db
+
+    fields = {k: args[k] for k in (
+        "title", "bureau", "subject_type", "subject_name", "question", "depth", "status",
+        "impact", "priority", "investigator_role", "confidence", "conflict_of_interest",
+        "deadline_at", "findings_summary", "next_steps") if k in args}
+    return _tool_result(True, {"investigation": _require_found(
+        _db_call(db.update_investigation, args["id"], fields), "Investigation")})
+
+
+def _register_intel_source(args):
+    import db
+
+    return _tool_result(True, {"source": _db_call(
+        db.add_intel_source, args["name"], args.get("kind", "other"), args.get("url", ""),
+        args.get("reliability_notes", ""), args.get("independence_group", ""),
+        bool(args.get("confidential")), args.get("handling_notes", ""))})
+
+
+def _list_intel_sources(args):
+    import db
+
+    return _tool_result(True, {"sources": _db_call(db.list_intel_sources, args.get("kind", ""))})
+
+
+def _add_evidence(args):
+    import db
+    import intel
+
+    _require_found(_db_call(db.get_investigation, args["investigation_id"]), "Investigation")
+    if args.get("classification", "unverified") not in intel.EVIDENCE_CLASSES:
+        raise ToolError(f"classification must be one of: {', '.join(intel.EVIDENCE_CLASSES)}.")
+    if args.get("stance", "contextual") not in intel.STANCES:
+        raise ToolError(f"stance must be one of: {', '.join(intel.STANCES)}.")
+    if args.get("source_kind", "other") not in intel.SOURCE_KINDS:
+        raise ToolError(f"source_kind must be one of: {', '.join(intel.SOURCE_KINDS)}.")
+    return _tool_result(True, {"evidence": _db_call(
+        db.add_evidence_item, args["investigation_id"], args["claim"],
+        args.get("classification", "unverified"), args.get("stance", "contextual"),
+        args.get("source_name", ""), args.get("source_url", ""),
+        args.get("source_kind", "other"), args.get("reliability", "unknown"),
+        args.get("independent_group", ""), args.get("excerpt", ""),
+        args.get("event_at") or None, args.get("captured_at") or None, args.get("notes", ""))})
+
+
+def _list_evidence(args):
+    import db
+
+    return _tool_result(True, {"evidence": _db_call(
+        db.list_evidence, args.get("investigation_id", ""))})
+
+
+def _update_evidence(args):
+    import db
+
+    fields = {k: args[k] for k in (
+        "claim", "classification", "stance", "source_name", "source_url", "source_kind",
+        "reliability", "independent_group", "excerpt", "event_at", "notes") if k in args}
+    return _tool_result(True, {"evidence": _require_found(
+        _db_call(db.update_evidence_item, args["id"], fields), "Evidence item")})
+
+
+def _investigation_ledger(args):
+    import intel
+
+    return _tool_result(True, _intel_call(intel.ledger, args["id"]))
+
+
+def _assess_confidence(args):
+    import intel
+
+    return _tool_result(True, _intel_call(intel.assess_confidence, args["id"]))
+
+
+def _build_dossier(args):
+    import intel
+
+    return _tool_result(True, _intel_call(
+        intel.build_dossier, args["id"], args.get("product_type", "investigative_dossier"),
+        args.get("title", "")))
+
+
+def _verify_investigation(args):
+    import intel
+
+    return _tool_result(True, _intel_call(
+        intel.verify_investigation, args["id"], args["verifier_role"], args.get("notes", "")))
+
+
+def _list_intel_products(args):
+    import db
+
+    return _tool_result(True, {"products": _db_call(
+        db.list_intel_products, args.get("status", ""), args.get("product_type", ""))})
+
+
+def _publish_intel_product(args):
+    import intel
+
+    return _tool_result(True, _intel_call(intel.publish_product, args["id"]))
+
+
+def _correct_intel_product(args):
+    import intel
+
+    return _tool_result(True, _intel_call(
+        intel.correct_product, args["id"], args["correction"], args.get("corrected_by_role", "")))
+
+
+def _add_watch_topic(args):
+    import db
+
+    return _tool_result(True, {"topic": _db_call(
+        db.add_watch_topic, args["topic"], args.get("bureau", "foresight"),
+        args.get("why_it_matters", ""), args.get("early_warning_indicators", ""),
+        args.get("review_due_at") or None, args.get("notes", ""))})
+
+
+def _list_watch_topics(args):
+    import db
+
+    return _tool_result(True, {"topics": _db_call(
+        db.list_watch_topics, args.get("status", ""))})
+
+
+def _update_watch_topic(args):
+    import db
+
+    fields = {k: args[k] for k in (
+        "topic", "bureau", "why_it_matters", "early_warning_indicators", "status",
+        "review_due_at", "last_reviewed_at", "notes") if k in args}
+    return _tool_result(True, {"topic": _require_found(
+        _db_call(db.update_watch_topic, args["id"], fields), "Watch topic")})
+
+
+def _record_advantage_position(args):
+    import db
+
+    return _tool_result(True, {"position": _db_call(
+        db.add_advantage_position, args.get("area", "professional"), args["subject"],
+        args.get("viewpoint", ""), args.get("evidence_refs", ""),
+        args.get("status", "developing"), args.get("review_due_at") or None, args.get("notes", ""))})
+
+
+def _list_advantage_positions(args):
+    import db
+
+    return _tool_result(True, {"positions": _db_call(
+        db.list_advantage_positions, args.get("area", ""))})
+
+
+def _advantage_report(_args):
+    import intel
+
+    return _tool_result(True, intel.advantage_report())
+
+
+def _institute_dashboard(_args):
+    import intel
+
+    return _tool_result(True, intel.institute_dashboard())
+
+
 # ---- Registry ----
 
 
@@ -3740,6 +3940,166 @@ TOOLS: dict[str, dict[str, Any]] = {
         "description": "Run JARVIS's full automated test suite (pytest -q) and report the result verbatim. Requires approval — it executes local code and takes minutes.",
         "parameters": _schema({}, []), "handler": _run_system_tests, "approval": True, "timeout": 900.0,
     },
+    # ---- Strategic Intelligence Institute (JSII) ----
+    "open_investigation": {
+        "description": "Open an investigation assignment: routes the subject to its bureau, returns the lawful source plan, evidence requirements, deliverables by depth (rapid/full/forensic) and the five strategic questions. Public subjects only — private tracking is refused.",
+        "parameters": _schema({
+            "title": {"type": "string", "minLength": 1}, "subject_type": {"type": "string"},
+            "subject_name": {"type": "string"}, "question": {"type": "string"},
+            "depth": {"type": "string"}, "bureau": {"type": "string"}, "impact": {"type": "string"},
+            "priority": {"type": "integer"}, "investigator_role": {"type": "string"},
+            "conflict_of_interest": {"type": "string"}, "deadline_at": {"type": "string"},
+        }, ["title", "subject_type"]), "handler": _open_investigation, "approval": False, "timeout": 15.0,
+    },
+    "list_investigations": {
+        "description": "List investigations, optionally filtered by status or bureau.",
+        "parameters": _schema({"status": {"type": "string"}, "bureau": {"type": "string"}}, []),
+        "handler": _list_investigations, "approval": False, "timeout": 10.0,
+    },
+    "get_investigation": {
+        "description": "Fetch one investigation by id.",
+        "parameters": _schema({"id": {"type": "string", "minLength": 1}}, ["id"]),
+        "handler": _get_investigation, "approval": False, "timeout": 10.0,
+    },
+    "update_investigation": {
+        "description": "Update an investigation (status, confidence, findings, next steps…). Requires approval.",
+        "parameters": _schema({
+            "id": {"type": "string", "minLength": 1}, "title": {"type": "string"},
+            "bureau": {"type": "string"}, "subject_type": {"type": "string"},
+            "subject_name": {"type": "string"}, "question": {"type": "string"},
+            "depth": {"type": "string"}, "status": {"type": "string"}, "impact": {"type": "string"},
+            "priority": {"type": "integer"}, "investigator_role": {"type": "string"},
+            "confidence": {"type": "string"}, "conflict_of_interest": {"type": "string"},
+            "deadline_at": {"type": "string"}, "findings_summary": {"type": "string"},
+            "next_steps": {"type": "string"},
+        }, ["id"]), "handler": _update_investigation, "approval": True, "timeout": 10.0,
+    },
+    "register_intel_source": {
+        "description": "Register a source in the Institute source register (kind, independence group, reliability notes; confidential sources by codename with handling notes).",
+        "parameters": _schema({
+            "name": {"type": "string", "minLength": 1}, "kind": {"type": "string"},
+            "url": {"type": "string"}, "reliability_notes": {"type": "string"},
+            "independence_group": {"type": "string"}, "confidential": {"type": "boolean"},
+            "handling_notes": {"type": "string"},
+        }, ["name"]), "handler": _register_intel_source, "approval": False, "timeout": 10.0,
+    },
+    "list_intel_sources": {
+        "description": "List registered intelligence sources, optionally by kind.",
+        "parameters": _schema({"kind": {"type": "string"}}, []),
+        "handler": _list_intel_sources, "approval": False, "timeout": 10.0,
+    },
+    "add_evidence": {
+        "description": "Add an evidence item to an investigation's ledger: claim, one of the seven evidence classes, stance (supports/challenges/contextual), source and independence group.",
+        "parameters": _schema({
+            "investigation_id": {"type": "string", "minLength": 1}, "claim": {"type": "string", "minLength": 1},
+            "classification": {"type": "string"}, "stance": {"type": "string"},
+            "source_name": {"type": "string"}, "source_url": {"type": "string"},
+            "source_kind": {"type": "string"}, "reliability": {"type": "string"},
+            "independent_group": {"type": "string"}, "excerpt": {"type": "string"},
+            "event_at": {"type": "string"}, "captured_at": {"type": "string"}, "notes": {"type": "string"},
+        }, ["investigation_id", "claim"]), "handler": _add_evidence, "approval": False, "timeout": 10.0,
+    },
+    "list_evidence": {
+        "description": "List evidence items, optionally for one investigation.",
+        "parameters": _schema({"investigation_id": {"type": "string"}}, []),
+        "handler": _list_evidence, "approval": False, "timeout": 10.0,
+    },
+    "update_evidence": {
+        "description": "Correct an evidence item (reclassification, source fix…). Requires approval.",
+        "parameters": _schema({
+            "id": {"type": "string", "minLength": 1}, "claim": {"type": "string"},
+            "classification": {"type": "string"}, "stance": {"type": "string"},
+            "source_name": {"type": "string"}, "source_url": {"type": "string"},
+            "source_kind": {"type": "string"}, "reliability": {"type": "string"},
+            "independent_group": {"type": "string"}, "excerpt": {"type": "string"},
+            "event_at": {"type": "string"}, "notes": {"type": "string"},
+        }, ["id"]), "handler": _update_evidence, "approval": True, "timeout": 10.0,
+    },
+    "investigation_ledger": {
+        "description": "The evidence ledger for an investigation: counts by class/stance, findings with independent-group corroboration, contradictions, unresolved items and primary-source share.",
+        "parameters": _schema({"id": {"type": "string", "minLength": 1}}, ["id"]),
+        "handler": _investigation_ledger, "approval": False, "timeout": 15.0,
+    },
+    "assess_confidence": {
+        "description": "Calibrated confidence (low/medium/high/unknown) derived deterministically from the ledger: corroboration, primary share, contradictions. Single-family ledgers are capped.",
+        "parameters": _schema({"id": {"type": "string", "minLength": 1}}, ["id"]),
+        "handler": _assess_confidence, "approval": False, "timeout": 15.0,
+    },
+    "build_dossier": {
+        "description": "Assemble the §12 dossier anatomy (objective, methodology, source register, evidence, chronology, findings, contradictions, implications, confidence, unresolved questions, gaps) and save it as a draft intelligence product.",
+        "parameters": _schema({
+            "id": {"type": "string", "minLength": 1}, "product_type": {"type": "string"},
+            "title": {"type": "string"},
+        }, ["id"]), "handler": _build_dossier, "approval": False, "timeout": 20.0,
+    },
+    "verify_investigation": {
+        "description": "Independent verification by a role different from the investigator: protocol checks (traceable sources, corroboration, contradictions, COI for high impact) → pass/conditional/fail. Required before publication.",
+        "parameters": _schema({
+            "id": {"type": "string", "minLength": 1}, "verifier_role": {"type": "string", "minLength": 1},
+            "notes": {"type": "string"},
+        }, ["id", "verifier_role"]), "handler": _verify_investigation, "approval": False, "timeout": 15.0,
+    },
+    "list_intel_products": {
+        "description": "List intelligence products (the 15 product types), optionally by status or type.",
+        "parameters": _schema({"status": {"type": "string"}, "product_type": {"type": "string"}}, []),
+        "handler": _list_intel_products, "approval": False, "timeout": 10.0,
+    },
+    "publish_intel_product": {
+        "description": "Publish a verified intelligence product. Refused unless independently verified. Requires approval.",
+        "parameters": _schema({"id": {"type": "string", "minLength": 1}}, ["id"]),
+        "handler": _publish_intel_product, "approval": True, "timeout": 10.0,
+    },
+    "correct_intel_product": {
+        "description": "Append a correction to a product's correction history (§17.10). Requires approval.",
+        "parameters": _schema({
+            "id": {"type": "string", "minLength": 1}, "correction": {"type": "string", "minLength": 1},
+            "corrected_by_role": {"type": "string"},
+        }, ["id", "correction"]), "handler": _correct_intel_product, "approval": True, "timeout": 10.0,
+    },
+    "add_watch_topic": {
+        "description": "Add an early-warning watch topic (bureau, why it matters, indicators, review date) for strategic foresight monitoring.",
+        "parameters": _schema({
+            "topic": {"type": "string", "minLength": 1}, "bureau": {"type": "string"},
+            "why_it_matters": {"type": "string"}, "early_warning_indicators": {"type": "string"},
+            "review_due_at": {"type": "string"}, "notes": {"type": "string"},
+        }, ["topic"]), "handler": _add_watch_topic, "approval": False, "timeout": 10.0,
+    },
+    "list_watch_topics": {
+        "description": "List watch topics, optionally by status.",
+        "parameters": _schema({"status": {"type": "string"}}, []),
+        "handler": _list_watch_topics, "approval": False, "timeout": 10.0,
+    },
+    "update_watch_topic": {
+        "description": "Update a watch topic (status, review date, indicators…). Requires approval.",
+        "parameters": _schema({
+            "id": {"type": "string", "minLength": 1}, "topic": {"type": "string"},
+            "bureau": {"type": "string"}, "why_it_matters": {"type": "string"},
+            "early_warning_indicators": {"type": "string"}, "status": {"type": "string"},
+            "review_due_at": {"type": "string"}, "last_reviewed_at": {"type": "string"},
+            "notes": {"type": "string"},
+        }, ["id"]), "handler": _update_watch_topic, "approval": True, "timeout": 10.0,
+    },
+    "record_advantage_position": {
+        "description": "Record a Personal Strategic Advantage position (professional/intellectual/commercial) with viewpoint and evidence references.",
+        "parameters": _schema({
+            "area": {"type": "string"}, "subject": {"type": "string", "minLength": 1},
+            "viewpoint": {"type": "string"}, "evidence_refs": {"type": "string"},
+            "status": {"type": "string"}, "review_due_at": {"type": "string"}, "notes": {"type": "string"},
+        }, ["subject"]), "handler": _record_advantage_position, "approval": False, "timeout": 10.0,
+    },
+    "list_advantage_positions": {
+        "description": "List advantage positions, optionally by area.",
+        "parameters": _schema({"area": {"type": "string"}}, []),
+        "handler": _list_advantage_positions, "approval": False, "timeout": 10.0,
+    },
+    "advantage_report": {
+        "description": "Personal Strategic Advantage report: positioning coverage by area, gaps, and the open-opportunity pipeline it should convert into.",
+        "parameters": _schema({}, []), "handler": _advantage_report, "approval": False, "timeout": 15.0,
+    },
+    "institute_dashboard": {
+        "description": "Intelligence command-centre figures counted live from the registers: investigations by bureau/status, verification backlog, product pipeline, evidence primary-share, watchlist due.",
+        "parameters": _schema({}, []), "handler": _institute_dashboard, "approval": False, "timeout": 15.0,
+    },
 }
 
 
@@ -3838,6 +4198,9 @@ def _check_content_before_gate(name: str, args: dict[str, Any]) -> None:
         "update_legal_matter", "add_lead", "update_lead", "add_supplier", "create_trip", "update_trip",
         "create_content_item", "update_content_item", "upsert_skill", "log_study", "add_reading",
         "update_reading", "log_health", "add_inventory_item", "record_learning",
+        "open_investigation", "update_investigation", "register_intel_source", "add_evidence",
+        "update_evidence", "verify_investigation", "publish_intel_product", "correct_intel_product",
+        "add_watch_topic", "update_watch_topic", "record_advantage_position",
     }
     if name in scan_names:
         stack: list[tuple[str, Any]] = [("", args)]
