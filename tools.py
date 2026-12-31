@@ -2413,6 +2413,202 @@ def _intel_call(fn, *a, **kw):
         raise ToolError(str(exc)) from exc
 
 
+def _omega_call(fn, *a, **kw):
+    import governance
+    import robotics
+    import safety
+
+    try:
+        return fn(*a, **kw)
+    except (governance.GovernanceError, safety.SafetyError, robotics.RoboticsError) as exc:
+        raise ToolError(str(exc)) from exc
+
+
+# ---- OMEGA governance handlers (§§36-40) ----
+
+def _classify_command(args):
+    import governance
+
+    name = args.get("tool", "")
+    spec = TOOLS.get(name)
+    approval = bool(spec.get("approval")) if spec else None
+    return _tool_result(True, governance.policy_for(name, approval, args.get("arguments") or {}))
+
+
+def _command_classification(_args):
+    import governance
+
+    return _tool_result(True, governance.classification_report())
+
+
+def _capability_register(_args):
+    import governance
+
+    return _tool_result(True, governance.capability_register())
+
+
+def _transparency_report(args):
+    import governance
+
+    return _tool_result(True, governance.transparency_report(int(args.get("limit", 50))))
+
+
+def _record_conflict(args):
+    import governance
+
+    return _tool_result(True, _omega_call(
+        governance.record_conflict, args.get("division_a", ""), args.get("division_b", ""),
+        args.get("topic", ""), args.get("positions") or [], bool(args.get("escalated"))))
+
+
+def _resolve_conflict(args):
+    import governance
+
+    return _tool_result(True, _omega_call(governance.resolve_conflict, args.get("id", ""), args.get("resolution", "")))
+
+
+def _escalate_conflict(args):
+    import governance
+
+    return _tool_result(True, _omega_call(governance.escalate_conflict, args.get("id", "")))
+
+
+def _list_conflicts(args):
+    import governance
+
+    return _tool_result(True, {"conflicts": governance.list_conflicts(args.get("status", ""))})
+
+
+def _propose_improvement(args):
+    import governance
+
+    return _tool_result(True, _omega_call(
+        governance.propose_improvement, args.get("limitation", ""), args.get("proposal", ""), args.get("division", "")))
+
+
+def _set_improvement_status(args):
+    import governance
+
+    return _tool_result(True, _omega_call(
+        governance.set_improvement_status, args.get("id", ""), args.get("status", ""), args.get("approval_ref", "")))
+
+
+def _list_improvements(args):
+    import governance
+
+    return _tool_result(True, {"improvements": governance.list_improvements(args.get("status", ""))})
+
+
+# ---- OMEGA safety plane handlers (§27) ----
+
+def _safety_status(_args):
+    import safety
+
+    return _tool_result(True, {"state": safety.get_state()})
+
+
+def _safety_report(_args):
+    import safety
+
+    return _tool_result(True, safety.report())
+
+
+def _safety_engage(args):
+    import safety
+
+    mode = (args.get("mode") or "").strip().lower()
+    if mode not in {"safe_mode", "emergency_stop"}:
+        raise ToolError("safety_engage sets safe_mode or emergency_stop only; use safety_release to return to normal.")
+    return _tool_result(True, _omega_call(safety.set_mode, mode, args.get("reason", "")))
+
+
+def _safety_release(args):
+    import safety
+
+    return _tool_result(True, _omega_call(safety.set_mode, "normal", args.get("reason", "")))
+
+
+def _add_interlock(args):
+    import safety
+
+    return _tool_result(True, _omega_call(
+        safety.add_interlock, args.get("name", ""), args.get("device", ""), args.get("status", "untested"), args.get("notes", "")))
+
+
+def _test_interlock(args):
+    import safety
+
+    return _tool_result(True, _omega_call(safety.test_interlock, args.get("id", "")))
+
+
+def _list_interlocks(_args):
+    import safety
+
+    return _tool_result(True, {"interlocks": safety.list_interlocks()})
+
+
+def _safety_procedures(_args):
+    import safety
+
+    return _tool_result(True, {"procedures": safety.procedures()})
+
+
+def _safe_shutdown_checklist(_args):
+    import safety
+
+    return _tool_result(True, safety.safe_shutdown_checklist())
+
+
+# ---- OMEGA robotics handlers (§16) ----
+
+def _register_robot(args):
+    import robotics
+
+    return _tool_result(True, _omega_call(
+        robotics.register_robot, args.get("name", ""), args.get("kind", "mobile"),
+        args.get("connection", "none"), args.get("safety_boundary", ""), args.get("notes", "")))
+
+
+def _record_telemetry(args):
+    import robotics
+
+    battery = args.get("battery_pct")
+    return _tool_result(True, _omega_call(
+        robotics.record_telemetry, args.get("robot_id", ""),
+        float(battery) if battery not in (None, "") else None, args.get("summary", "")))
+
+
+def _list_robots(_args):
+    import robotics
+
+    return _tool_result(True, {"robots": robotics.list_robots()})
+
+
+def _plan_mission(args):
+    import robotics
+
+    raw_steps = args.get("steps", "")
+    if isinstance(raw_steps, list):
+        steps = raw_steps
+    else:
+        steps = [s.strip() for s in str(raw_steps).split(";") if s.strip()]
+    return _tool_result(True, _omega_call(
+        robotics.plan_mission, args.get("robot_id", ""), args.get("objective", ""), steps,
+        args.get("safe_stop_criteria", ""), bool(args.get("return_to_base"))))
+
+
+def _mission_action(args):
+    import robotics
+
+    return _tool_result(True, _omega_call(robotics.mission_action, args.get("id", ""), args.get("action", "")))
+
+
+def _fleet_report(_args):
+    import robotics
+
+    return _tool_result(True, robotics.fleet_report())
+
+
 def _open_investigation(args):
     import intel
 
@@ -4114,6 +4310,110 @@ TOOLS: dict[str, dict[str, Any]] = {
         "description": "Compose this week's strategic intelligence digest (live register figures: active investigations, verification backlog, overdue watch topics, pipeline) as a draft product. The scheduler also generates it automatically once a week.",
         "parameters": _schema({}, []), "handler": _weekly_intel_report, "approval": False, "timeout": 20.0,
     },
+    "classify_command": {
+        "description": "Classify one command/tool into its OMEGA authority level (1 Routine, 2 Reversible, 3 Consequential, 4 Critical) with its safety-plane policy. Unknown or MCP names classify conservatively as consequential.",
+        "parameters": _schema({"tool": {"type": "string", "minLength": 1}}, ["tool"]), "handler": _classify_command, "approval": False, "timeout": 10.0,
+    },
+    "command_classification": {
+        "description": "Report every registered tool at its OMEGA command level (counts and per-tool policy: approval required, Sir-only, allowed in safe mode / emergency stop).",
+        "parameters": _schema({}, []), "handler": _command_classification, "approval": False, "timeout": 15.0,
+    },
+    "capability_register": {
+        "description": "OMEGA capability register (§40): each capability at its honest state (proposed → verified operational), with limitations. Unconfigured integrations and absent hardware are labelled, never claimed.",
+        "parameters": _schema({}, []), "handler": _capability_register, "approval": False, "timeout": 10.0,
+    },
+    "transparency_report": {
+        "description": "Execution-transparency summary (§37) from the live tool log: calls, failures, approval requests and executions, recent outcomes — recorded results, never assumed success.",
+        "parameters": _schema({"limit": {"type": "integer"}}, []), "handler": _transparency_report, "approval": False, "timeout": 10.0,
+    },
+    "record_conflict": {
+        "description": "Record a disagreement between specialist divisions (§38): the two positions, the evidence behind them, and whether it is escalated as consequential-unresolved.",
+        "parameters": _schema({"topic": {"type": "string", "minLength": 1}, "division_a": {"type": "string"}, "division_b": {"type": "string"}, "positions": {"type": "array"}, "escalated": {"type": "boolean"}}, ["topic"]), "handler": _record_conflict, "approval": False, "timeout": 10.0,
+    },
+    "resolve_conflict": {
+        "description": "Resolve an open agent conflict with the documented criteria/evidence used. A resolution statement is required.",
+        "parameters": _schema({"id": {"type": "string", "minLength": 1}, "resolution": {"type": "string", "minLength": 1}}, ["id", "resolution"]), "handler": _resolve_conflict, "approval": False, "timeout": 10.0,
+    },
+    "escalate_conflict": {
+        "description": "Escalate an unresolved agent conflict for Sir's attention. Consequential unresolved disagreements must be escalated, not silently overridden.",
+        "parameters": _schema({"id": {"type": "string", "minLength": 1}}, ["id"]), "handler": _escalate_conflict, "approval": False, "timeout": 10.0,
+    },
+    "list_conflicts": {
+        "description": "List recorded agent conflicts, optionally filtered by status (open/resolved).",
+        "parameters": _schema({"status": {"type": "string"}}, []), "handler": _list_conflicts, "approval": False, "timeout": 10.0,
+    },
+    "propose_improvement": {
+        "description": "Propose a controlled self-improvement (§§21-22): the documented limitation and the proposed change. Proposals change nothing until approved and deployed with an approval reference.",
+        "parameters": _schema({"limitation": {"type": "string", "minLength": 1}, "proposal": {"type": "string", "minLength": 1}, "division": {"type": "string"}}, ["limitation", "proposal"]), "handler": _propose_improvement, "approval": False, "timeout": 10.0,
+    },
+    "set_improvement_status": {
+        "description": "Move an improvement proposal (proposed/approved/rejected/deployed/rolled_back). Approved and deployed require an approval reference. Requires Sir's approval.",
+        "parameters": _schema({"id": {"type": "string", "minLength": 1}, "status": {"type": "string"}, "approval_ref": {"type": "string"}}, ["id", "status"]), "handler": _set_improvement_status, "approval": True, "timeout": 10.0,
+    },
+    "list_improvements": {
+        "description": "List controlled-improvement proposals, optionally filtered by status.",
+        "parameters": _schema({"status": {"type": "string"}}, []), "handler": _list_improvements, "approval": False, "timeout": 10.0,
+    },
+    "safety_status": {
+        "description": "Current safety-plane state (normal / safe_mode / emergency_stop), reason and last change. Always available, including during an emergency stop.",
+        "parameters": _schema({}, []), "handler": _safety_status, "approval": False, "timeout": 10.0,
+    },
+    "safety_report": {
+        "description": "Safety control-plane report: current mode and its execution gate, interlock test coverage, fail-safe procedures count.",
+        "parameters": _schema({}, []), "handler": _safety_report, "approval": False, "timeout": 10.0,
+    },
+    "safety_engage": {
+        "description": "Engage safe_mode (refuses Level 3/4 commands) or emergency_stop (refuses everything except safety actions, protective aborts and reads; halts all active robot missions). Immediate — never approval-delayed.",
+        "parameters": _schema({"mode": {"type": "string"}, "reason": {"type": "string"}}, ["mode"]), "handler": _safety_engage, "approval": False, "timeout": 10.0,
+    },
+    "safety_release": {
+        "description": "Return the safety plane to normal mode. Requires Sir's approval — release is a consequential decision, never automatic.",
+        "parameters": _schema({"reason": {"type": "string"}}, []), "handler": _safety_release, "approval": True, "timeout": 10.0,
+    },
+    "add_interlock": {
+        "description": "Register a manufacturer safety interlock (name, device, status, notes). Interlocks remain effective independently of JARVIS; this register tracks their test state.",
+        "parameters": _schema({"name": {"type": "string", "minLength": 1}, "device": {"type": "string"}, "status": {"type": "string"}, "notes": {"type": "string"}}, ["name"]), "handler": _add_interlock, "approval": False, "timeout": 10.0,
+    },
+    "test_interlock": {
+        "description": "Record a physical test of an interlock by a person on the real device (JARVIS records the outcome; it cannot test hardware).",
+        "parameters": _schema({"id": {"type": "string", "minLength": 1}}, ["id"]), "handler": _test_interlock, "approval": False, "timeout": 10.0,
+    },
+    "list_interlocks": {
+        "description": "List registered safety interlocks with test status and last test time.",
+        "parameters": _schema({}, []), "handler": _list_interlocks, "approval": False, "timeout": 10.0,
+    },
+    "safety_procedures": {
+        "description": "Fail-safe procedures (§27): emergency stop, safe shutdown, loss of connection, power failure, backup recovery.",
+        "parameters": _schema({}, []), "handler": _safety_procedures, "approval": False, "timeout": 10.0,
+    },
+    "safe_shutdown_checklist": {
+        "description": "Live safe-shutdown checklist derived from registers: active missions, interlock test coverage, pending approvals, escalated conflicts — each with its evidence.",
+        "parameters": _schema({}, []), "handler": _safe_shutdown_checklist, "approval": False, "timeout": 10.0,
+    },
+    "register_robot": {
+        "description": "Register a robot/autonomous device with kind, connection state (none/simulated/connected — recorded honestly), safety boundary and notes. No device is commanded by registering it.",
+        "parameters": _schema({"name": {"type": "string", "minLength": 1}, "kind": {"type": "string"}, "connection": {"type": "string"}, "safety_boundary": {"type": "string"}, "notes": {"type": "string"}}, ["name"]), "handler": _register_robot, "approval": False, "timeout": 10.0,
+    },
+    "record_telemetry": {
+        "description": "Record a telemetry observation for a robot (battery %, summary). Below 15% battery the robot is marked battery_critical; timestamps are JARVIS-recorded receipt times.",
+        "parameters": _schema({"robot_id": {"type": "string", "minLength": 1}, "battery_pct": {"type": "number"}, "summary": {"type": "string"}}, ["robot_id"]), "handler": _record_telemetry, "approval": False, "timeout": 10.0,
+    },
+    "list_robots": {
+        "description": "List registered robots with connection, status, battery and safety boundary.",
+        "parameters": _schema({}, []), "handler": _list_robots, "approval": False, "timeout": 10.0,
+    },
+    "plan_mission": {
+        "description": "Plan a robot mission (objective, semicolon-separated steps, safe-stop criteria, return-to-base). Planning only: an unconnected robot's mission can never start.",
+        "parameters": _schema({"robot_id": {"type": "string", "minLength": 1}, "objective": {"type": "string", "minLength": 1}, "steps": {"type": "string"}, "safe_stop_criteria": {"type": "string"}, "return_to_base": {"type": "boolean"}}, ["robot_id", "objective"]), "handler": _plan_mission, "approval": False, "timeout": 10.0,
+    },
+    "mission_action": {
+        "description": "Drive a robot mission through its state machine: start/pause/resume/complete/abort. Start requires a simulated/connected robot and no emergency stop; abort safe-stops the robot and is always permitted.",
+        "parameters": _schema({"id": {"type": "string", "minLength": 1}, "action": {"type": "string"}}, ["id", "action"]), "handler": _mission_action, "approval": False, "timeout": 10.0,
+    },
+    "fleet_report": {
+        "description": "Fleet report: robots by status, active missions, shared-boundary zone conflicts, and live faults (battery critical, stale telemetry, active-during-estop).",
+        "parameters": _schema({}, []), "handler": _fleet_report, "approval": False, "timeout": 10.0,
+    },
     "correct_intel_product": {
         "description": "Append a correction to a product's correction history (§17.10). Requires approval.",
         "parameters": _schema({
@@ -4459,6 +4759,22 @@ def build_preview(name: str, args: dict[str, Any]) -> dict[str, Any]:
 
 def execute_tool(name: str, arguments: dict[str, Any], approved: bool = False) -> dict[str, Any]:
     """Validate, gate, execute with timeout, and log the real result."""
+    # OMEGA safety plane (§27): consulted for every command — MCP tools
+    # included — before validation and approval. Normal mode always
+    # allows; safe mode / emergency stop refuse by command level
+    # (governance.policy_for). A gate internal error fails open so a
+    # safety-plane bug cannot brick JARVIS (§34 failure isolation);
+    # check_tool itself is unit-tested.
+    try:
+        import safety as _safety
+
+        _allowed, _reason = _safety.check_tool(name, arguments if isinstance(arguments, dict) else {})
+    except Exception:  # noqa: BLE001
+        _allowed, _reason = True, ""
+    if not _allowed:
+        res = _failure(_reason)
+        add_log(name, arguments, res, approved=False)
+        return res
     parsed_mcp = mcp_bridge.parse_exposed_name(name) if isinstance(name, str) else None
     if parsed_mcp is not None:
         server_name, tool_name = parsed_mcp

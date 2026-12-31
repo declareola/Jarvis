@@ -505,6 +505,47 @@ CREATE TABLE IF NOT EXISTS advantage_positions (
     created_at TEXT NOT NULL, updated_at TEXT NOT NULL
 );
 
+-- JARVIS OMEGA governance, safety control plane and autonomous systems
+-- (docs/JARVIS_OMEGA_Master_Architecture.pdf §§16, 27, 36-40): singleton
+-- safety state, manufacturer interlocks, robot fleet + missions, agent
+-- conflict register, controlled-improvement proposals.
+CREATE TABLE IF NOT EXISTS safety_state (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    mode TEXT NOT NULL DEFAULT 'normal',
+    reason TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS safety_interlocks (
+    id TEXT PRIMARY KEY, name TEXT NOT NULL, device TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'untested', tested_at TEXT,
+    notes TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS robots (
+    id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'mobile',
+    connection TEXT NOT NULL DEFAULT 'none', status TEXT NOT NULL DEFAULT 'registered',
+    battery_pct REAL, safety_boundary TEXT NOT NULL DEFAULT '',
+    telemetry_summary TEXT NOT NULL DEFAULT '', last_telemetry_at TEXT,
+    created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS robot_missions (
+    id TEXT PRIMARY KEY, robot_id TEXT NOT NULL REFERENCES robots(id) ON DELETE CASCADE,
+    objective TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'planned',
+    steps_json TEXT NOT NULL DEFAULT '[]', safe_stop_criteria TEXT NOT NULL DEFAULT '',
+    return_to_base INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_robot_missions_robot ON robot_missions(robot_id);
+CREATE TABLE IF NOT EXISTS agent_conflicts (
+    id TEXT PRIMARY KEY, division_a TEXT NOT NULL DEFAULT '', division_b TEXT NOT NULL DEFAULT '',
+    topic TEXT NOT NULL, positions_json TEXT NOT NULL DEFAULT '[]',
+    resolution TEXT NOT NULL DEFAULT '', escalated INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'open', created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS improvement_proposals (
+    id TEXT PRIMARY KEY, limitation TEXT NOT NULL, proposal TEXT NOT NULL,
+    division TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'proposed',
+    approval_ref TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS document_chunks (
     id TEXT PRIMARY KEY,
     path TEXT NOT NULL,
@@ -1105,6 +1146,8 @@ DATA_TABLES = [
     "health_logs", "travel_trips", "leads", "suppliers", "inventory_items",
     "content_items", "decision_records", "investigations", "evidence_items",
     "intel_sources", "intel_products", "intel_watch_topics", "advantage_positions",
+    "safety_state", "safety_interlocks", "robots", "robot_missions",
+    "agent_conflicts", "improvement_proposals",
 ]
 
 
@@ -3049,6 +3092,127 @@ def get_intel_product(pid: str) -> dict[str, Any] | None: return _reg_get("intel
 def update_intel_product(pid: str, fields: dict[str, Any]) -> dict[str, Any] | None:
     fields["updated_at"] = utc_iso(); return _reg_update("intel_products", pid, fields)
 def delete_intel_product(pid: str) -> bool: return _reg_delete("intel_products", pid)
+
+
+# ---- OMEGA (governance, safety plane, autonomous systems) ----
+
+def get_safety_state() -> dict[str, Any]:
+    """Singleton safety-plane state; defaults to normal on first use."""
+    with connect() as conn:
+        row = conn.execute("SELECT * FROM safety_state WHERE id = 1").fetchone()
+        if row is None:
+            now = utc_iso()
+            conn.execute(
+                "INSERT INTO safety_state (id, mode, reason, updated_at) VALUES (1, 'normal', '', ?)", (now,))
+            return {"id": 1, "mode": "normal", "reason": "", "updated_at": now}
+        return rows_to_dicts([row])[0]
+
+
+def set_safety_state(mode: str, reason: str = "") -> dict[str, Any]:
+    with connect() as conn:
+        conn.execute(
+            "INSERT INTO safety_state (id, mode, reason, updated_at) VALUES (1, ?, ?, ?) "
+            "ON CONFLICT(id) DO UPDATE SET mode = excluded.mode, reason = excluded.reason, "
+            "updated_at = excluded.updated_at", (mode, reason, utc_iso()))
+    return get_safety_state()
+
+
+def add_interlock(name: str, device: str = "", status: str = "untested", notes: str = "") -> dict[str, Any]:
+    _refuse_sensitive(name); _refuse_sensitive(device); _refuse_sensitive(notes)
+    return _reg_insert("safety_interlocks", _stamp_new({
+        "name": name, "device": device, "status": status, "tested_at": None, "notes": notes}))
+
+
+def list_interlocks(limit: int = 200) -> list[dict[str, Any]]:
+    return _reg_list("safety_interlocks", limit=limit)
+
+
+def get_interlock(iid: str) -> dict[str, Any] | None: return _reg_get("safety_interlocks", iid)
+
+
+def update_interlock(iid: str, fields: dict[str, Any]) -> dict[str, Any] | None:
+    fields["updated_at"] = utc_iso(); return _reg_update("safety_interlocks", iid, fields)
+
+
+def add_robot(name: str, kind: str = "mobile", connection: str = "none",
+              safety_boundary: str = "", telemetry_summary: str = "") -> dict[str, Any]:
+    _refuse_sensitive(name); _refuse_sensitive(safety_boundary); _refuse_sensitive(telemetry_summary)
+    return _reg_insert("robots", _stamp_new({
+        "name": name, "kind": kind, "connection": connection, "status": "registered",
+        "battery_pct": None, "safety_boundary": safety_boundary,
+        "telemetry_summary": telemetry_summary, "last_telemetry_at": None}))
+
+
+def list_robots(limit: int = 200) -> list[dict[str, Any]]:
+    return _reg_list("robots", limit=limit)
+
+
+def get_robot(rid: str) -> dict[str, Any] | None: return _reg_get("robots", rid)
+
+
+def update_robot(rid: str, fields: dict[str, Any]) -> dict[str, Any] | None:
+    fields["updated_at"] = utc_iso(); return _reg_update("robots", rid, fields)
+
+
+def add_robot_mission(robot_id: str, objective: str, steps_json: str = "[]",
+                      safe_stop_criteria: str = "", return_to_base: bool = False) -> dict[str, Any]:
+    _refuse_sensitive(objective); _refuse_sensitive(safe_stop_criteria)
+    return _reg_insert("robot_missions", _stamp_new({
+        "robot_id": robot_id, "objective": objective, "status": "planned",
+        "steps_json": steps_json, "safe_stop_criteria": safe_stop_criteria,
+        "return_to_base": 1 if return_to_base else 0}))
+
+
+def list_robot_missions(status: str = "", limit: int = 200) -> list[dict[str, Any]]:
+    where = "status=?" if status else ""
+    return _reg_list("robot_missions", where=where, params=(status,) if status else (), limit=limit)
+
+
+def get_robot_mission(mid: str) -> dict[str, Any] | None: return _reg_get("robot_missions", mid)
+
+
+def update_robot_mission(mid: str, fields: dict[str, Any]) -> dict[str, Any] | None:
+    fields["updated_at"] = utc_iso(); return _reg_update("robot_missions", mid, fields)
+
+
+def add_agent_conflict(division_a: str, division_b: str, topic: str, positions_json: str = "[]",
+                       escalated: bool = False) -> dict[str, Any]:
+    _refuse_sensitive(topic); _refuse_sensitive(division_a); _refuse_sensitive(division_b)
+    return _reg_insert("agent_conflicts", _stamp_new({
+        "division_a": division_a, "division_b": division_b, "topic": topic,
+        "positions_json": positions_json, "resolution": "",
+        "escalated": 1 if escalated else 0, "status": "open"}))
+
+
+def list_agent_conflicts(status: str = "", limit: int = 200) -> list[dict[str, Any]]:
+    where = "status=?" if status else ""
+    return _reg_list("agent_conflicts", where=where, params=(status,) if status else (), limit=limit)
+
+
+def get_agent_conflict(cid: str) -> dict[str, Any] | None: return _reg_get("agent_conflicts", cid)
+
+
+def update_agent_conflict(cid: str, fields: dict[str, Any]) -> dict[str, Any] | None:
+    fields["updated_at"] = utc_iso(); return _reg_update("agent_conflicts", cid, fields)
+
+
+def add_improvement_proposal(limitation: str, proposal: str, division: str = "") -> dict[str, Any]:
+    _refuse_sensitive(limitation); _refuse_sensitive(proposal); _refuse_sensitive(division)
+    return _reg_insert("improvement_proposals", _stamp_new({
+        "limitation": limitation, "proposal": proposal, "division": division,
+        "status": "proposed", "approval_ref": ""}))
+
+
+def list_improvement_proposals(status: str = "", limit: int = 200) -> list[dict[str, Any]]:
+    where = "status=?" if status else ""
+    return _reg_list("improvement_proposals", where=where, params=(status,) if status else (), limit=limit)
+
+
+def get_improvement_proposal(pid: str) -> dict[str, Any] | None: return _reg_get("improvement_proposals", pid)
+
+
+def update_improvement_proposal(pid: str, fields: dict[str, Any]) -> dict[str, Any] | None:
+    fields["updated_at"] = utc_iso(); return _reg_update("improvement_proposals", pid, fields)
 
 
 def add_watch_topic(topic: str, bureau: str = "foresight", why_it_matters: str = "",

@@ -43,6 +43,9 @@ DIVISION_MAP: dict[str, str] = {
     "Decision Intelligence": "decisions.py",
     "Evolution Intelligence": "evolution.py + learning.py",
     "Strategic Intelligence Institute": "intel.py",
+    "Governance Intelligence": "governance.py",
+    "Safety Intelligence": "safety.py",
+    "Autonomous Systems Intelligence": "robotics.py",
 }
 
 

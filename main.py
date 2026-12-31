@@ -1150,6 +1150,16 @@ def create_app() -> FastAPI:
             "research_reports": list_research_reports(limit=20),
         }
 
+    def _http_safety_gate(tool_name: str, arguments: dict[str, Any] | None = None, approval: bool = False):
+        """Safety-plane gate for direct-DB HTTP endpoints (tasks/missions/
+        assets) that bypass execute_tool. Tool-path endpoints are gated in
+        execute_tool itself; this closes the HTTP bypass (§27)."""
+        import safety as safety_module
+
+        allowed, reason = safety_module.check_tool(tool_name, arguments or {}, approval=approval)
+        if not allowed:
+            raise HTTPException(400, reason)
+
     @app.get("/api/tasks", dependencies=[Depends(auth)])
     def tasks_list(status_filter: str = "", q: str = ""):
         try:
@@ -1159,6 +1169,7 @@ def create_app() -> FastAPI:
 
     @app.post("/api/tasks", dependencies=[Depends(auth)])
     def task_create(body: TaskIn):
+        _http_safety_gate("create_task", body.model_dump(exclude_none=True))
         _check_sensitive_fields(body.model_dump(exclude_none=True))
         due_at = body.due_at
         if body.due:
@@ -1175,6 +1186,7 @@ def create_app() -> FastAPI:
 
     @app.patch("/api/tasks/{task_id}", dependencies=[Depends(auth)])
     def task_patch(task_id: str, body: dict[str, Any]):
+        _http_safety_gate("update_task", body)
         allowed = {"title", "details", "project_id", "due_at", "due", "status", "priority"}
         unknown = set(body) - allowed
         if unknown:
@@ -1197,6 +1209,7 @@ def create_app() -> FastAPI:
 
     @app.delete("/api/tasks/{task_id}", dependencies=[Depends(auth)])
     def task_remove(task_id: str):
+        _http_safety_gate("delete_task", {}, approval=True)
         if not delete_task(task_id):
             raise HTTPException(404, "Task not found.")
         return {"ok": True}
@@ -1210,6 +1223,7 @@ def create_app() -> FastAPI:
 
     @app.post("/api/missions", dependencies=[Depends(auth)])
     def mission_create(body: MissionIn):
+        _http_safety_gate("create_mission", body.model_dump())
         import planning as planning_module
 
         _check_sensitive_fields(body.model_dump())
@@ -1227,6 +1241,7 @@ def create_app() -> FastAPI:
 
     @app.patch("/api/missions/{mission_id}", dependencies=[Depends(auth)])
     def mission_patch(mission_id: str, body: dict[str, Any]):
+        _http_safety_gate("update_mission", body)
         allowed = {"title", "objective", "status", "specialist", "project_id"}
         unknown = set(body) - allowed
         if unknown:
@@ -1242,12 +1257,14 @@ def create_app() -> FastAPI:
 
     @app.delete("/api/missions/{mission_id}", dependencies=[Depends(auth)])
     def mission_remove(mission_id: str):
+        _http_safety_gate("delete_mission", {}, approval=True)
         if not delete_mission(mission_id):
             raise HTTPException(404, "Mission not found.")
         return {"ok": True}
 
     @app.post("/api/missions/{mission_id}/steps", dependencies=[Depends(auth)])
     def mission_step_create(mission_id: str, body: MissionStepIn):
+        _http_safety_gate("create_mission_step", body.model_dump())
         _check_sensitive_fields(body.model_dump())
         try:
             mission = add_mission_step(mission_id, body.title.strip(), body.specialist.strip(), body.detail.strip(), body.order_index)
@@ -1257,6 +1274,7 @@ def create_app() -> FastAPI:
 
     @app.patch("/api/missions/{mission_id}/steps/{step_id}", dependencies=[Depends(auth)])
     def mission_step_patch(mission_id: str, step_id: str, body: dict[str, Any]):
+        _http_safety_gate("update_mission_step", body)
         allowed = {"title", "specialist", "status", "detail", "order_index"}
         unknown = set(body) - allowed
         if unknown:
@@ -1358,6 +1376,7 @@ def create_app() -> FastAPI:
 
     @app.post("/api/assets", dependencies=[Depends(auth)])
     def asset_create(body: AssetIn):
+        _http_safety_gate("register_equipment", body.model_dump())
         _check_sensitive_fields({"name": body.name, "location": body.location, "notes": body.notes})
         try:
             return {"asset": add_asset(body.name.strip(), body.kind.strip(), body.location.strip(), body.status.strip(),
@@ -1367,6 +1386,7 @@ def create_app() -> FastAPI:
 
     @app.patch("/api/assets/{asset_id}", dependencies=[Depends(auth)])
     def asset_patch(asset_id: str, body: dict[str, Any]):
+        _http_safety_gate("update_equipment", body)
         allowed = {"name", "kind", "location", "status", "maintenance_due_at", "notes"}
         unknown = set(body) - allowed
         if unknown:
@@ -1382,6 +1402,7 @@ def create_app() -> FastAPI:
 
     @app.delete("/api/assets/{asset_id}", dependencies=[Depends(auth)])
     def asset_remove(asset_id: str):
+        _http_safety_gate("delete_equipment", {}, approval=True)
         if not delete_asset(asset_id):
             raise HTTPException(404, "Asset not found.")
         return {"ok": True}
@@ -1394,6 +1415,7 @@ def create_app() -> FastAPI:
 
     @app.post("/api/assets/{asset_id}/events", dependencies=[Depends(auth)])
     def asset_event_create(asset_id: str, body: AssetEventIn):
+        _http_safety_gate("record_asset_event", body.model_dump())
         _check_sensitive_fields({"event_type": body.event_type, "message": body.message})
         try:
             row = record_asset_event(asset_id, body.event_type.strip(), body.message.strip(), body.data, body.status, body.telemetry)
@@ -2130,6 +2152,111 @@ def create_app() -> FastAPI:
     @app.post("/api/intel/weekly-report", dependencies=[Depends(auth)])
     def weekly_intel_report_endpoint():
         return _tool_post("weekly_intel_report", {})
+
+    # ---- OMEGA governance, safety plane, autonomous systems ----
+    @app.post("/api/omega/classify", dependencies=[Depends(auth)])
+    def omega_classify_endpoint(body: dict[str, Any]):
+        return _tool_post("classify_command", body)
+
+    @app.get("/api/omega/classification", dependencies=[Depends(auth)])
+    def omega_classification_endpoint():
+        return _tool_get("command_classification", {})
+
+    @app.get("/api/omega/capabilities", dependencies=[Depends(auth)])
+    def omega_capabilities_endpoint():
+        return _tool_get("capability_register", {})
+
+    @app.get("/api/omega/transparency", dependencies=[Depends(auth)])
+    def omega_transparency_endpoint(limit: int = 50):
+        return _tool_get("transparency_report", {"limit": limit})
+
+    @app.post("/api/omega/conflicts", dependencies=[Depends(auth)])
+    def omega_record_conflict_endpoint(body: dict[str, Any]):
+        return _tool_post("record_conflict", body)
+
+    @app.get("/api/omega/conflicts", dependencies=[Depends(auth)])
+    def omega_list_conflicts_endpoint(status: str = ""):
+        return _tool_get("list_conflicts", {"status": status})
+
+    @app.post("/api/omega/conflicts/{cid}/resolve", dependencies=[Depends(auth)])
+    def omega_resolve_conflict_endpoint(cid: str, body: dict[str, Any]):
+        return _tool_post("resolve_conflict", {**body, "id": cid})
+
+    @app.post("/api/omega/conflicts/{cid}/escalate", dependencies=[Depends(auth)])
+    def omega_escalate_conflict_endpoint(cid: str):
+        return _tool_post("escalate_conflict", {"id": cid})
+
+    @app.post("/api/omega/improvements", dependencies=[Depends(auth)])
+    def omega_propose_improvement_endpoint(body: dict[str, Any]):
+        return _tool_post("propose_improvement", body)
+
+    @app.get("/api/omega/improvements", dependencies=[Depends(auth)])
+    def omega_list_improvements_endpoint(status: str = ""):
+        return _tool_get("list_improvements", {"status": status})
+
+    @app.patch("/api/omega/improvements/{pid}", dependencies=[Depends(auth)])
+    def omega_set_improvement_endpoint(pid: str, body: dict[str, Any]):
+        return _tool_post("set_improvement_status", {**body, "id": pid})
+
+    @app.get("/api/omega/safety", dependencies=[Depends(auth)])
+    def omega_safety_status_endpoint():
+        return _tool_get("safety_status", {})
+
+    @app.get("/api/omega/safety/report", dependencies=[Depends(auth)])
+    def omega_safety_report_endpoint():
+        return _tool_get("safety_report", {})
+
+    @app.post("/api/omega/safety/engage", dependencies=[Depends(auth)])
+    def omega_safety_engage_endpoint(body: dict[str, Any]):
+        return _tool_post("safety_engage", body)
+
+    @app.post("/api/omega/safety/release", dependencies=[Depends(auth)])
+    def omega_safety_release_endpoint(body: dict[str, Any]):
+        return _tool_post("safety_release", body)
+
+    @app.post("/api/omega/interlocks", dependencies=[Depends(auth)])
+    def omega_add_interlock_endpoint(body: dict[str, Any]):
+        return _tool_post("add_interlock", body)
+
+    @app.get("/api/omega/interlocks", dependencies=[Depends(auth)])
+    def omega_list_interlocks_endpoint():
+        return _tool_get("list_interlocks", {})
+
+    @app.post("/api/omega/interlocks/{iid}/test", dependencies=[Depends(auth)])
+    def omega_test_interlock_endpoint(iid: str):
+        return _tool_post("test_interlock", {"id": iid})
+
+    @app.get("/api/omega/safety/procedures", dependencies=[Depends(auth)])
+    def omega_safety_procedures_endpoint():
+        return _tool_get("safety_procedures", {})
+
+    @app.get("/api/omega/safety/shutdown-checklist", dependencies=[Depends(auth)])
+    def omega_shutdown_checklist_endpoint():
+        return _tool_get("safe_shutdown_checklist", {})
+
+    @app.post("/api/omega/robots", dependencies=[Depends(auth)])
+    def omega_register_robot_endpoint(body: dict[str, Any]):
+        return _tool_post("register_robot", body)
+
+    @app.get("/api/omega/robots", dependencies=[Depends(auth)])
+    def omega_list_robots_endpoint():
+        return _tool_get("list_robots", {})
+
+    @app.get("/api/omega/robots/fleet", dependencies=[Depends(auth)])
+    def omega_fleet_report_endpoint():
+        return _tool_get("fleet_report", {})
+
+    @app.post("/api/omega/robots/{rid}/telemetry", dependencies=[Depends(auth)])
+    def omega_record_telemetry_endpoint(rid: str, body: dict[str, Any]):
+        return _tool_post("record_telemetry", {**body, "robot_id": rid})
+
+    @app.post("/api/omega/missions", dependencies=[Depends(auth)])
+    def omega_plan_mission_endpoint(body: dict[str, Any]):
+        return _tool_post("plan_mission", body)
+
+    @app.post("/api/omega/missions/{mid}/action", dependencies=[Depends(auth)])
+    def omega_mission_action_endpoint(mid: str, body: dict[str, Any]):
+        return _tool_post("mission_action", {**body, "id": mid})
 
     @app.post("/api/intel/products/{pid}/correct", dependencies=[Depends(auth)])
     def correct_intel_product_endpoint(pid: str, body: dict[str, Any]):

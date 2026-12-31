@@ -33,7 +33,7 @@ configure calendar/email credentials, and the one-week daily-use trial (M3).
 - [x] Action log view
 
 ## M3: Prove it
-- [x] Automated suite: 145 tests (`python -m pytest -q`), incl. restore round-trip, the capability pack, Mission Control, Access/Security/News/Learning, the operating-partner divisions, the Strategic Intelligence Institute and secure storage
+- [x] Automated suite: 161 tests (`python -m pytest -q`), incl. restore round-trip, the capability pack, Mission Control, Access/Security/News/Learning, the operating-partner divisions, the Strategic Intelligence Institute, secure storage and the OMEGA core
 
 ## Communication protocol — all divisions (built)
 Sir's Investigative Communication and Findings Protocol filed at `docs/COMMUNICATION_PROTOCOL.md`.
@@ -45,6 +45,9 @@ Sir's Investigative Communication and Findings Protocol filed at `docs/COMMUNICA
 - [x] Five-case rerun same day (`docs/CASE_RERUN_2026-12-31.md`): all outcomes reproduced; forecast fix and communication protocol verified live; exposed and fixed HTTP `/api/tasks` silently dropping the `due` field (now parsed like the tool layer, unknown fields 422, regression-tested)
 - [ ] Audit remaining `*In` request models for the same silent unknown-field drop fixed on `TaskIn`; apply `extra="forbid"` (or explicit handlers) where a dropped field could lose data
 - [x] Sir's Intelligence Reporting and Investigative Reasoning Standard (`docs/REPORTING_STANDARD.md`) applied across all divisions: `REPORTING_STANDARD` appended to every prompt after the communication protocol (+ specialist reminder tail); dossiers carry `judgement`/`risk_assessment` rendered in exports; weekly digest returns `judgement`; briefing `decisions_for_sir` separates Sir's decisions from register-evidence actions. Findings before technical records; passing tests never presented as analytical proof
+- [x] JARVIS OMEGA core built from `docs/JARVIS_OMEGA_Master_Architecture.pdf` (roadmap/states in `docs/OMEGA_ROADMAP.md`): governance (L1–L4 command classification, §40 capability register, §37 transparency, §38 conflict register, §§21–22 controlled improvements), safety control plane (§27 — modes gate all tool execution incl. direct HTTP endpoints; emergency stop halts robot missions; interlocks register), autonomous-systems core (§16 — robot/telemetry/mission registers with honest connection states). PDF filed under `docs/`
+- [ ] Sir-side OMEGA provisioning: robot/drone hardware + SDK (ROS 2 or vendor), Home Assistant token, search provider, model keys — each flips its capability-register state only when verified end-to-end
+- [ ] Physical interlock tests on real devices (recorded via `test_interlock`), safe-shutdown drill, backup-restore drill on Sir's PC
 - [x] Back up the database and restore it (Settings → Backup & restore)
 - [ ] Use daily for one week and log failures *(Sir)*
 - [ ] Fix the top five failures from that week *(after the trial)*

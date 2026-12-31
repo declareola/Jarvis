@@ -162,6 +162,29 @@ def collect_alerts(now: datetime | None = None) -> list[dict[str, Any]]:
     except Exception:  # noqa: BLE001 - Institute alerts must never break the scan
         pass
 
+    # OMEGA: safety plane, robot fleet faults, escalated agent conflicts
+    try:
+        import governance as governance_module
+        import robotics as robotics_module
+        import safety as safety_module
+
+        state = safety_module.get_state()
+        if state["mode"] == "emergency_stop":
+            alert("critical", "safety_emergency_stop", "Emergency stop engaged",
+                  state.get("reason") or "All non-safety commands are refused until Sir releases the stop.")
+        elif state["mode"] == "safe_mode":
+            alert("high", "safety_safe_mode", "Safe mode is on",
+                  state.get("reason") or "Level 3/4 commands are refused while safe mode is on.")
+        for fault in robotics_module.faults(moment):
+            alert(fault["priority"], fault["kind"], fault["title"], fault["detail"], fault["ref"])
+        escalated = governance_module.escalated_open_count()
+        if escalated:
+            alert("high", "agent_conflict_escalated",
+                  f"{escalated} agent conflict(s) escalated unresolved",
+                  "Consequential disagreements need Sir's ruling; see the conflict register.", "")
+    except Exception:  # noqa: BLE001 - OMEGA alerts must never break the scan
+        pass
+
     alerts.sort(key=lambda a: (PRIORITY_ORDER.get(a["priority"], 9), a["title"]))
     return alerts
 

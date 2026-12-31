@@ -267,6 +267,29 @@ def build_briefing(now: datetime | None = None, calendar_days: int = 7) -> dict[
             notes.append(f"{partner['intel']['watch_reviews_overdue']} intelligence watch topic(s) are overdue for review.")
     except Exception:  # noqa: BLE001
         partner["intel"] = {}
+    try:
+        import governance as governance_module
+        import robotics as robotics_module
+        import safety as safety_module
+
+        safety_state = safety_module.get_state()
+        partner["omega"] = {
+            "safety_mode": safety_state["mode"],
+            "safety_reason": safety_state.get("reason") or "",
+            "escalated_conflicts": governance_module.escalated_open_count(),
+            "improvement_proposals_proposed": len(governance_module.list_improvements(status="proposed")),
+            "robots_registered": len(robotics_module.list_robots()),
+            "active_robot_missions": len(db.list_robot_missions(status="active", limit=500)),
+            "robot_faults": len(robotics_module.faults(moment)),
+        }
+        if safety_state["mode"] == "emergency_stop":
+            notes.append("Emergency stop is ENGAGED — only safety actions, protective aborts and read-only monitoring are permitted.")
+        elif safety_state["mode"] == "safe_mode":
+            notes.append("Safe mode is on — consequential (Level 3/4) commands are refused.")
+        if partner["omega"]["escalated_conflicts"]:
+            notes.append(f"{partner['omega']['escalated_conflicts']} agent conflict(s) escalated unresolved — see the OMEGA conflict register.")
+    except Exception:  # noqa: BLE001
+        partner["omega"] = {}
     proactive_alerts: list[dict[str, Any]] = []
     try:
         import proactive as proactive_module

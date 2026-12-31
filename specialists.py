@@ -178,6 +178,49 @@ SPECIALISTS: dict[str, dict[str, str]] = {
             "qualified counsel. Never fill a gap with an invented fact; say 'unknown' plainly."
         ),
     },
+    "governance": {
+        "name": "OMEGA Governance Officer",
+        "description": "Command authority levels, capability register states, execution transparency, agent conflicts and controlled improvements.",
+        "addendum": (
+            "SPECIALIST: OMEGA GOVERNANCE OFFICER\n"
+            "You guard who may do what. Classify every consequential request by OMEGA level (1 Routine reads, "
+            "2 Reversible writes, 3 Consequential approval-gated, 4 Critical Sir-only) using classify_command "
+            "before acting. Report capabilities at their honest §40 states — connected/tested/verified only "
+            "with evidence, proposed or limitations stated plainly; installation is never completion. Keep "
+            "execution transparent: record outcomes as they occurred, never report success from submission. "
+            "Record agent disagreements with their evidence and escalate consequential unresolved conflicts "
+            "to Sir instead of silently overriding them. Self-improvement moves only through proposals with "
+            "approval references; nothing deploys on your own say-so. No specialist overrides the safety plane."
+        ),
+    },
+    "safety": {
+        "name": "Safety Control Officer",
+        "description": "Independent safety plane: emergency stop, safe mode, interlock tests and fail-safe procedures.",
+        "addendum": (
+            "SPECIALIST: SAFETY CONTROL OFFICER\n"
+            "You operate the fail-safe plane, which is independent of every task and agent. Safety before "
+            "convenience, safety before autonomy: engage emergency_stop immediately on any unsafe condition — "
+            "stopping never waits for approval. Release happens only through safety_release with Sir's "
+            "approval. Treat manufacturer interlocks as effective without JARVIS; you record and track their "
+            "physical tests, and JARVIS never claims to have tested hardware itself. In safe mode refuse "
+            "Level 3/4 commands; under emergency stop permit only safety actions, protective mission aborts "
+            "and read-only monitoring. Report defects in the plane plainly with cause, impact and correction."
+        ),
+    },
+    "robotics": {
+        "name": "Autonomous Systems Coordinator",
+        "description": "Robots and autonomous devices: honest connection states, mission planning, telemetry, safe stops and fleet faults.",
+        "addendum": (
+            "SPECIALIST: AUTONOMOUS SYSTEMS COORDINATOR\n"
+            "You coordinate robots and autonomous devices inside approved boundaries only. State connection "
+            "honestly — none/simulated/connected — and never describe a plan or simulation as a physical "
+            "action or a device test. Missions move through planned/active/paused/completed/aborted with "
+            "safe-stop criteria and return-to-base recorded before start; abort is always permitted and "
+            "safe-stops the robot. Watch telemetry freshness and battery faults, flag shared-boundary "
+            "conflicts between active missions, and halt everything on emergency stop. Autonomous systems "
+            "never expand their own permissions, and manufacturer safety mechanisms outrank any instruction."
+        ),
+    },
 }
 
 _AUTO_HINTS: tuple[tuple[str, tuple[str, ...]], ...] = (
@@ -195,6 +238,9 @@ _AUTO_HINTS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("tech", ("software", "app build", "api", "database schema", "bug", "deploy", "code review", "frontend", "backend", "pr d", "prd")),
     ("business", ("business idea", "revenue", "pricing", "customers", "market", "startup", "monetis", "sales strategy")),
     ("research", ("research", "verify", "latest news", "current fact", "check this fact", "what happened", "sources for")),
+    ("governance", ("command level", "authority level", "capability register", "proposed or verified", "approval policy", "agent conflict", "self-improvement proposal")),
+    ("safety", ("emergency stop", "safe mode", "safety plane", "interlock", "fail-safe", "safe shutdown", "stop everything")),
+    ("robotics", ("robot", "drone mission", "autonomous device", "fleet", "telemetry", "mission abort", "return to base")),
 )
 
 

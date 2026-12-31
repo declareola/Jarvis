@@ -771,6 +771,9 @@
               (b.recommended_actions || []).forEach(a => lines.push(`<li><strong>Recommended [${esc(a.priority)}]:</strong> ${esc(a.action)} — ${esc(a.reason)} <em>Owner: ${esc(a.owner)}. Still required: ${esc(a.information_required)}</em></li>`));
               (b.decisions_for_sir || []).forEach(a => lines.push(`<li><strong>Decision requiring Sir:</strong> ${esc(a)}</li>`));
               if (p.intel?.watch_reviews_overdue) lines.push(`<li>${esc(p.intel.watch_reviews_overdue)} intelligence watch review(s) overdue.</li>`);
+              if (p.omega?.safety_mode && p.omega.safety_mode !== 'normal') lines.push(`<li><strong>Safety plane: ${esc(p.omega.safety_mode)}</strong>${p.omega.safety_reason ? ' — ' + esc(p.omega.safety_reason) : ''}</li>`);
+              if (p.omega?.escalated_conflicts) lines.push(`<li>${esc(p.omega.escalated_conflicts)} agent conflict(s) escalated unresolved (OMEGA governance).</li>`);
+              if (p.omega?.active_robot_missions) lines.push(`<li>${esc(p.omega.active_robot_missions)} active robot mission(s)${p.omega.robot_faults ? `, ${esc(p.omega.robot_faults)} fleet fault(s)` : ''}.</li>`);
               return lines.length ? '<ul>' + lines.join('') + '</ul>' : '<div class="muted">Registers quiet. Open Mission Control for the full partner picture.</div>'; })()}
           </div>
           <div class="card"><h4>Breaking news</h4>
