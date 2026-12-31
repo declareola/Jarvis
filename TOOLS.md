@@ -86,6 +86,9 @@
 | add_watch_topic / list_watch_topics / update_watch_topic | 5 | topic, bureau, review_due_at… | Add/list: No; update: Yes |
 | record_advantage_position / list_advantage_positions / advantage_report | 5 | area, subject, viewpoint… | No |
 | institute_dashboard | 5 | — | No (live register counts only) |
+| storage_report | 10 | — | No (database/permissions/backups/disk inventory; passphrase value never shown) |
+| create_encrypted_backup | 30 | — | Yes (writes .db.enc; passphrase from env/file only, never an argument) |
+| restore_encrypted_backup | 30 | name | Yes (decrypts + integrity-checks + replaces the live database) |
 | run_command | Not planned | | |
 
 ## Contract for every tool
@@ -114,7 +117,7 @@ Pick one provider with a free tier or a self-hosted SearXNG. Confirm current lim
 - Web-dependent scans (`scan_opportunities`, `scan_brand_mentions`) use the configured search provider and fail plainly when none is configured — nothing is invented. Opportunity briefs include a "DRAFT ONLY — never submitted automatically" application outline.
 - Money tools only record and compute: payments and investments always need Sir's explicit authorisation outside JARVIS. Health tools organise logs and never diagnose, prescribe or touch medication. Legal scans flag clauses as a reading aid; final legal decisions stay with qualified professionals.
 - `proactive_scan` collects cross-register alerts (commitments, invoices, budgets, opportunities, leads, legal deadlines, stalled projects, offline equipment, failed workflows) prioritised by urgency, and notifies with a 20-hour dedupe window. It runs hourly in the scheduler chores (local loop and `/api/cron/tick`).
-- `evolution_report` measures tool reliability, completion rates and dependency drift, and maps the 25 divisions. `run_system_tests` is approval-gated. JARVIS never rewrites its own instructions, permissions or code: proposals stay records until Sir approves a reviewed change.
+- `evolution_report` measures tool reliability, completion rates and dependency drift, and maps the 26 divisions. `run_system_tests` is approval-gated. JARVIS never rewrites its own instructions, permissions or code: proposals stay records until Sir approves a reviewed change.
 - The same operations are exposed as `/api/life/*`, `/api/finance/*`, `/api/opportunities*`, `/api/brands*`, `/api/reputation/report`, `/api/negotiations*`, `/api/legal/*`, `/api/twin/*`, `/api/business/*`, `/api/content*`, `/api/education/*`, `/api/science/*`, `/api/health-log*`, `/api/cyber/*`, `/api/projects-owner/*`, `/api/proactive/*`, `/api/decisions/*`, `/api/collab/*`, `/api/evolution/*` endpoints behind `Depends(auth)` (password strength is endpoint-only so passwords never enter chat tool logs).
 
 ## Strategic Intelligence Institute notes
@@ -126,3 +129,9 @@ Pick one provider with a free tier or a self-hosted SearXNG. Confirm current lim
 - Publication gate (§11): `build_dossier` saves a `draft` product; `verify_investigation` requires a verifier role different from the investigator and checks traceable sources, corroboration, contradictions and (for high impact) conflict-of-interest disclosure; only then do products become `verified`. `publish_intel_product` is approval-gated and refuses unverified products even after approval. `correct_intel_product` appends to the permanent correction history.
 - Confidential sources are registered by codename with handling notes (`confidential=1`); secret-looking text is refused by the same pre-gate scan as every other register, so real identities/credentials never enter the database.
 - `institute_dashboard` counts live register figures only — no invented performance metrics (§15). Watch-topic reviews and investigation deadlines feed the proactive scan and the briefing partner section.
+
+## Secure storage notes
+
+- Architecture and Sir's operating procedure: `docs/STORAGE.md`. The PC is the vault; the cloud copy is a viewer (its `/tmp` data dir is ephemeral).
+- `create_encrypted_backup` writes AES-256-GCM `.db.enc` files (PBKDF2-HMAC-SHA256, 600k iterations, per-file salt/nonce) into the 0700 backups directory and deletes the temporary plaintext snapshot. The passphrase resolves from `JARVIS_BACKUP_PASSPHRASE` or `data/backup_passphrase` (0600, ≥12 chars) — it is **never** accepted as a tool argument and never logged, because tool arguments go to the action log.
+- `restore_encrypted_backup` decrypts, runs SQLite `integrity_check`, and only then swaps the live database; a wrong passphrase or corrupt file fails plainly with nothing restored. Both backup tools are approval-gated; endpoints: `GET /api/storage/report`, `POST /api/storage/encrypted-backup`, `POST /api/storage/restore-encrypted`.

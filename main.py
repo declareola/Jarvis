@@ -2130,6 +2130,22 @@ def create_app() -> FastAPI:
     def institute_dashboard_endpoint():
         return _tool_get("institute_dashboard", {})
 
+    # ---- Secure storage & encrypted backups ----
+    # The passphrase is never accepted here: it resolves from the
+    # JARVIS_BACKUP_PASSPHRASE env var or data/backup_passphrase (0600).
+
+    @app.get("/api/storage/report", dependencies=[Depends(auth)])
+    def storage_report_endpoint():
+        return _tool_get("storage_report", {})
+
+    @app.post("/api/storage/encrypted-backup", dependencies=[Depends(auth)])
+    def create_encrypted_backup_endpoint():
+        return _tool_post("create_encrypted_backup", {})
+
+    @app.post("/api/storage/restore-encrypted", dependencies=[Depends(auth)])
+    def restore_encrypted_backup_endpoint(body: dict[str, Any]):
+        return _tool_post("restore_encrypted_backup", body)
+
     @app.get("/api/cron/tick", include_in_schema=False)
     def cron_tick(request: Request):
         """Secret-guarded scheduled chores for web deploys (Vercel Cron).

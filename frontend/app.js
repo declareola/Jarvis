@@ -1010,7 +1010,7 @@
     try {
       const [d, contacts] = await Promise.all([api('/api/mission-control'), api('/api/contacts')]);
       refreshNews(); refreshLearning();
-      refreshLifeCard(); refreshFinanceCard(); refreshPipelineCard(); refreshGuardCard(); refreshInstituteCard();
+      refreshLifeCard(); refreshFinanceCard(); refreshPipelineCard(); refreshGuardCard(); refreshInstituteCard(); refreshStorageCard();
       const o = d.overview || {};
       $('#mc-overview').innerHTML = [
         mcCard('Open tasks', o.tasks?.open ?? 0, `${o.tasks?.overdue ?? 0} overdue · ${o.tasks?.due_next_7_days ?? 0} due in 7 days`),
@@ -1312,6 +1312,42 @@
       investigationForm.reset();
       await refreshInstituteCard();
     } catch (err) { toast('Could not open investigation: ' + err.message); }
+  });
+
+  async function refreshStorageCard() {
+    const box = $('#storage-output');
+    if (!box) return;
+    try {
+      const r = await api('/api/storage/report');
+      const dbSize = ((r.database?.size_bytes || 0) / 1024 / 1024).toFixed(1);
+      const free = r.disk?.free_bytes ? (r.disk.free_bytes / 1024 / 1024 / 1024).toFixed(1) + ' GB free' : '';
+      const b = r.backups || {};
+      const problems = (r.problems || []).map(p => `<div class="briefing-note">${esc(p)}</div>`).join('');
+      const advice = (r.advice || []).slice(0, 2).map(p => `<div class="item-meta" style="margin-top:4px">${esc(p)}</div>`).join('');
+      box.innerHTML =
+        `<div class="item-meta">Database: <strong>${esc(dbSize)} MB</strong> · ${esc(r.database?.tables)} tables · integrity ${esc(r.database?.integrity_check)} (${esc(r.database?.journal_mode)}) · ${free}</div>`
+        + `<div class="item-meta" style="margin-top:4px">Permissions — data dir ${esc(r.permissions?.data_dir)}, session token ${esc(r.permissions?.session_token)} · Backups: ${esc(b.plain_count)} plain, ${esc(b.encrypted_count)} encrypted${b.plain_latest_age_days != null ? ` (latest ${esc(b.plain_latest_age_days)}d old)` : ''} · Backup passphrase: ${r.passphrase?.configured ? 'configured (' + esc(r.passphrase.source) + ')' : '<strong>not configured</strong>'}</div>`
+        + problems + advice
+        + `<div class="muted" style="margin-top:4px">Only encrypted backups (.db.enc) may leave this machine. The passphrase never passes through chat — it lives in JARVIS_BACKUP_PASSPHRASE or data/backup_passphrase (0600).</div>`;
+    } catch (err) { box.innerHTML = `<div class="empty">${esc(err.message)}</div>`; }
+  }
+  const storageRefreshBtn = $('#storage-refresh');
+  if (storageRefreshBtn) storageRefreshBtn.addEventListener('click', refreshStorageCard);
+  const storageEncBtn = $('#storage-encrypted-btn');
+  if (storageEncBtn) storageEncBtn.addEventListener('click', async () => {
+    storageEncBtn.disabled = true;
+    try {
+      const r = await api('/api/storage/encrypted-backup', { method: 'POST', body: {} });
+      toast(`Encrypted backup created: ${r.name || 'done'}`);
+    } catch (err) {
+      let gated = false;
+      try { gated = JSON.parse(err.message)?.approval_required === true; } catch (_) { /* plain error text */ }
+      if (gated) toast('Approval requested — approve "create_encrypted_backup" in Approvals to write the encrypted copy.');
+      else toast('Encrypted backup: ' + err.message);
+    } finally {
+      storageEncBtn.disabled = false;
+      await refreshStorageCard();
+    }
   });
 
   const newsRefreshBtn = $('#news-refresh');

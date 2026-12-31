@@ -38,6 +38,7 @@ One orchestrator and no sub-agents in version 1.
 | Breaking news | `news.py`: scheduled SSRF-guarded RSS/Atom polling (`webread.fetch_feed_entries`), URL dedupe, breaking heuristics, notifications + briefing section; local loop or secret-guarded `/api/cron/tick` on web deploys |
 | Learning loop | `learning.py`: reply feedback, memory-use counters on recall, weekly evidence-based self-review saved to `learning_reviews`; proposals stay advisory until Sir approves tasks |
 | Access | PWA (`manifest.webmanifest` + `service-worker.js`): installable, offline shell cache, API never cached, offline chat queue flushed on reconnect. Security headers + CSP + auth lockout in `security.py`/`main.py` middleware |
+| Secure storage | `storage.py`: local-first vault model — SQLite WAL live store in the 0700 data dir, secrets in 0600 files outside the DB/Git, plain local backups for fast restore, AES-256-GCM encrypted backups (PBKDF2, passphrase from env/0600 file only — never tool arguments or logs) as the sole off-machine form, live storage report (integrity/permissions/backup generations/disk). Full design + Sir's 3-2-1 procedure: `docs/STORAGE.md`. Cloud mode (`/tmp/jarvis-data`) is documented as a viewer, not the vault; PostgreSQL migration path runs through `db.py` when concurrency ever demands it |
 
 Check licences before any commercial use. The maintained Piper project is GPL-3.0, voice models have their own terms, and openWakeWord's ready-made models are limited to non-commercial use.
 

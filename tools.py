@@ -2602,6 +2602,35 @@ def _institute_dashboard(_args):
     return _tool_result(True, intel.institute_dashboard())
 
 
+# ---- Secure storage & encrypted backups ----
+
+def _storage_call(fn, *a, **kw):
+    import storage as storage_module
+
+    try:
+        return fn(*a, **kw)
+    except storage_module.StorageError as exc:
+        raise ToolError(str(exc)) from exc
+
+
+def _storage_report(_args):
+    import storage as storage_module
+
+    return _tool_result(True, storage_module.storage_report())
+
+
+def _create_encrypted_backup(_args):
+    import storage as storage_module
+
+    return _tool_result(True, _storage_call(storage_module.create_encrypted_backup))
+
+
+def _restore_encrypted_backup(args):
+    import storage as storage_module
+
+    return _tool_result(True, _storage_call(storage_module.restore_encrypted_backup, args["name"]))
+
+
 # ---- Registry ----
 
 
@@ -4099,6 +4128,20 @@ TOOLS: dict[str, dict[str, Any]] = {
     "institute_dashboard": {
         "description": "Intelligence command-centre figures counted live from the registers: investigations by bureau/status, verification backlog, product pipeline, evidence primary-share, watchlist due.",
         "parameters": _schema({}, []), "handler": _institute_dashboard, "approval": False, "timeout": 15.0,
+    },
+    # ---- Secure storage & encrypted backups ----
+    "storage_report": {
+        "description": "Where everything is stored and how well it is protected: database size/integrity/journal, file permissions (data dir, session token, .env, passphrase file), plain vs encrypted backups, approved-dir sizes, disk free, and problems/advice.",
+        "parameters": _schema({}, []), "handler": _storage_report, "approval": False, "timeout": 60.0,
+    },
+    "create_encrypted_backup": {
+        "description": "Create an AES-256-GCM encrypted backup (.db.enc) of the whole database — the only backup form safe to copy off this machine. The passphrase comes from JARVIS_BACKUP_PASSPHRASE or data/backup_passphrase, never from chat. Requires approval.",
+        "parameters": _schema({}, []), "handler": _create_encrypted_backup, "approval": True, "timeout": 300.0,
+    },
+    "restore_encrypted_backup": {
+        "description": "Restore the live database from an encrypted backup: decrypts with the configured passphrase, integrity-checks, then swaps. Requires approval — this replaces the current database.",
+        "parameters": _schema({"name": {"type": "string", "minLength": 1}}, ["name"]),
+        "handler": _restore_encrypted_backup, "approval": True, "timeout": 300.0,
     },
 }
 

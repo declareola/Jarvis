@@ -187,7 +187,7 @@ _AUTO_HINTS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("scientist", ("hypothesis", "experiment", "feasibility", "reproducib", "methodology", "research question")),
     ("chief_editor", ("investigat", "dossier", "osint", "verify this claim", "fact-check", "intelligence brief", "due diligence", "background check", "who is behind")),
     ("operations", ("deadline", "overdue", "mission", "weekly review", "plan my day", "focus now", "blocked", "equipment maintenance", "what should i do today")),
-    ("security", ("security audit", "system health", "self diagnos", "codebase scan", "file integrity", "who is connected", "listening ports")),
+    ("security", ("security audit", "system health", "self diagnos", "codebase scan", "file integrity", "who is connected", "listening ports", "encrypted backup", "storage report", "where is my data", "where do you store")),
     ("intelligence", ("forecast", "predict", "anomal", "scenario", "what if", "correlation", "trend analysis")),
     ("prime_time", ("prime time", "football", "match preview", "lineup", "tiktok", "premier league", "transfer news", "goal scorer", "fixtures")),
     ("bible", ("bible", "scripture", "verse", "kjv", "sermon", "church", "prayer", "biblical")),

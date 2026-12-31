@@ -121,6 +121,7 @@ def build_system_prompt(user_message: str, include_full_charter: bool = False, s
         "brand", "reputation", "skill", "study", "health", "sleep", "trip", "travel",
         "decision", "scenario", "stalled", "proactive", "alert",
         "investigat", "dossier", "osint", "evidence", "intelligence brief", "verify this", "background",
+        "backup", "storage", "stored", "encrypted backup",
     ))
     if mission_intent:
         try:

@@ -33,7 +33,7 @@ configure calendar/email credentials, and the one-week daily-use trial (M3).
 - [x] Action log view
 
 ## M3: Prove it
-- [x] Automated suite: 125 tests (`python -m pytest -q`), incl. restore round-trip, the capability pack, Mission Control, Access/Security/News/Learning, the operating-partner divisions and the Strategic Intelligence Institute
+- [x] Automated suite: 131 tests (`python -m pytest -q`), incl. restore round-trip, the capability pack, Mission Control, Access/Security/News/Learning, the operating-partner divisions, the Strategic Intelligence Institute and secure storage
 - [x] Back up the database and restore it (Settings → Backup & restore)
 - [ ] Use daily for one week and log failures *(Sir)*
 - [ ] Fix the top five failures from that week *(after the trial)*
@@ -120,3 +120,12 @@ Blueprint filed at `docs/JARVIS_Strategic_Investigative_Intelligence.pdf` (index
 - [x] Personal Strategic Advantage Engine (§13): professional/intellectual/commercial positions with evidence refs, coverage gaps, open-opportunity pipeline context
 - [x] Command centre: Mission Control Institute card + quick-open investigation form; dashboard figures counted live from registers only (§15); Chief Intelligence Editor specialist with auto-hints
 - [ ] Sir-side: pick the first subjects (a bank, a bill, a proposal) and open real investigations; configure web search so source collection can be populated from live public records *(Sir's machine)*
+
+## Secure storage — the vault architecture (built)
+Full design and operating procedure: `docs/STORAGE.md`.
+- [x] Local-first vault: live SQLite (WAL) + all registers in the `0700` data dir on Sir's machine; secrets (`.env`, `session_token`, backup passphrase) in `0600` files outside the database, all Git-ignored
+- [x] Plain local backups with consistent online snapshots + integrity-checked restore (existing, now inventoried)
+- [x] Encrypted backups (`.db.enc`): AES-256-GCM + PBKDF2-HMAC-SHA256 (600k), per-file salt/nonce, plaintext snapshot deleted after encryption; passphrase from `JARVIS_BACKUP_PASSPHRASE` env or `data/backup_passphrase` only — never tool arguments/logs; wrong/missing passphrase fails plainly
+- [x] Encrypted restore: decrypt → integrity check → swap, approval-gated; `storage_report` flags permission drift, missing passphrase, stale backups; Mission Control storage card; `/api/storage/*` endpoints
+- [x] Cloud honesty documented: Vercel `/tmp` is ephemeral — viewer surface, not the vault; PostgreSQL (Supabase) migration path specified through `db.py` for when concurrency requires it
+- [ ] Sir-side one-time setup *(Sir's machine)*: full-disk encryption on; set the backup passphrase (env or 0600 file) and store a separate copy; tighten `.env` to 0600; run "storage report", create the first encrypted backup, copy it off-machine (3-2-1), and run one decrypt-only drill

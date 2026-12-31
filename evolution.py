@@ -28,7 +28,7 @@ DIVISION_MAP: dict[str, str] = {
     "Technical Intelligence": "codeintel.py + engineering.py",
     "Agent Intelligence": "specialists.py",
     "Automation Intelligence": "workflows.py",
-    "Security Intelligence": "cyber.py",
+    "Security Intelligence": "cyber.py + storage.py",
     "Predictive Intelligence": "analytics.py",
     "Creative Intelligence": "textintel.py",
     "Communication Intelligence": "integrations.py + voice.py",

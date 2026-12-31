@@ -1,7 +1,15 @@
 # Security
 
+Storage architecture (where everything lives across devices and years, backup tiers
+and passphrase custody): see [`docs/STORAGE.md`](docs/STORAGE.md). Short version: the PC
+is the vault; plain backups stay on it; anything copied off-machine travels only as an
+AES-256-GCM encrypted backup whose passphrase never passes through chat, logs or Git.
+
 | Threat | Control |
 |---|---|
+| Backup files stolen (USB, synced folder, cloud drive) | Only encrypted backups (.db.enc, AES-256-GCM + PBKDF2) may leave the machine; plain backups never leave the 0700 data dir; the passphrase lives in env/0600 file, never in chat or logs |
+| Cloud instance treated as the database | Cloud mode stores data in ephemeral /tmp; documented as a viewer surface, not the vault (docs/STORAGE.md) |
+| Loose file permissions exposing secrets/data | data dir 0700, session_token/passphrase/backups 0600; storage_report flags drift live |
 | Hidden instructions in web pages, files or email | Treat as data. Risky tools still need approval |
 | Model deletes or overwrites files | Approved folders, approval, keep a backup copy |
 | Other devices or websites reaching JARVIS | Bind to localhost by default, require a session token, check the request origin |
