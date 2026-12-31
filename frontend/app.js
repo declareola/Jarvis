@@ -66,6 +66,7 @@
     try { await loadStatus(); } catch {}
     await Promise.all([loadMessages(), refreshAll()]);
     refreshOmega(); startOmegaClock();
+    try { if (localStorage.getItem('jarvis_wake') === '1') startWakeWord(true); } catch {}
     flushPendingChat();
     pollNotifications();
     setInterval(refreshApprovals, 12000);
@@ -527,9 +528,15 @@
   // ---- Voice: push-to-talk, wake word, read-aloud ----
   function voiceStatus(msg) {
     const el = $('#voice-status');
-    if (!el) return;
-    el.textContent = msg || '';
-    el.classList.toggle('hidden', !msg);
+    if (el) {
+      el.textContent = msg || '';
+      el.classList.toggle('hidden', !msg);
+    }
+    const omegaEl = $('#omega-voice-status');
+    if (omegaEl) {
+      omegaEl.textContent = msg || '';
+      omegaEl.classList.toggle('hidden', !msg);
+    }
   }
   function speakText(text) {
     const clean = String(text || '').trim();
@@ -563,6 +570,10 @@
   async function submitVoiceText(text) {
     const clean = String(text || '').trim();
     if (!clean) { voiceStatus('No speech was heard.'); return; }
+    // Voice commands land in chat so Sir sees the exchange, even when spoken
+    // from the OMEGA dashboard.
+    const omegaView = $('#view-omega');
+    if (omegaView && omegaView.classList.contains('active')) omegaSwitchView('chat');
     const input = $('#chat-input');
     input.value = clean;
     voiceStatus(`Heard: “${clean}”`);
@@ -573,6 +584,9 @@
     pttActive = false;
     $('#mic-btn').classList.remove('active');
     $('#mic-btn').textContent = 'Voice input';
+    const omegaMic = $('#omega-mic-btn');
+    if (omegaMic) omegaMic.classList.remove('active');
+    resumeWakeLoop();
     if (pttRecognition) { try { pttRecognition.stop(); } catch {} pttRecognition = null; }
     if (mediaRecorder && mediaRecorder.state !== 'inactive') { try { mediaRecorder.stop(); } catch {} }
     if (mediaStream) { mediaStream.getTracks().forEach(t => t.stop()); mediaStream = null; }
@@ -581,9 +595,12 @@
   async function togglePushToTalk() {
     if (pttActive) { stopPushToTalk(); return; }
     if (SR) {
+      pauseWakeLoop();
       pttActive = true;
       $('#mic-btn').classList.add('active');
       $('#mic-btn').textContent = 'Listening…';
+      const omegaMic = $('#omega-mic-btn');
+      if (omegaMic) omegaMic.classList.add('active');
       voiceStatus('Listening. Speak now, then tap Voice input again to stop.');
       const rec = new SR();
       pttRecognition = rec;
@@ -615,10 +632,13 @@
       toast('Microphone access was refused. Type your message instead.');
       return;
     }
+    pauseWakeLoop();
     pttActive = true;
     mediaChunks = [];
     $('#mic-btn').classList.add('active');
     $('#mic-btn').textContent = 'Recording…';
+    const omegaMic = $('#omega-mic-btn');
+    if (omegaMic) omegaMic.classList.add('active');
     voiceStatus('Recording. Tap Voice input again when finished.');
     mediaRecorder = new MediaRecorder(mediaStream);
     mediaRecorder.ondataavailable = (e) => { if (e.data.size) mediaChunks.push(e.data); };
@@ -641,53 +661,181 @@
   }
   $('#mic-btn').addEventListener('click', togglePushToTalk);
 
+  // Voice activation: say "Hey JARVIS" (or "OK JARVIS") → JARVIS greets,
+  // listens for the command, executes it in chat, then resumes listening.
   let wakeOn = false;
   let wakeRecognition = null;
+  let commandRecognition = null;
+  let commandTimer = null;
+  let wakePausedByPtt = false;
+
+  function setWakeUi() {
+    const chatBtn = $('#wake-btn');
+    if (chatBtn) {
+      chatBtn.classList.toggle('on', wakeOn);
+      chatBtn.textContent = wakeOn ? 'Wake word: On' : 'Wake word: Off';
+    }
+    const omegaBtn = $('#omega-wake-btn');
+    if (omegaBtn) {
+      omegaBtn.classList.toggle('on', wakeOn);
+      omegaBtn.textContent = wakeOn ? 'Wake: On' : 'Wake: Off';
+    }
+    const view = $('#view-omega');
+    if (view) view.classList.toggle('wake-listening', wakeOn);
+  }
+
+  function speakGreeting() {
+    try {
+      if (!('speechSynthesis' in window)) return;
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance('At your service, Sir.');
+      utter.lang = 'en-NG';
+      utter.rate = 1.02;
+      window.speechSynthesis.speak(utter);
+    } catch { /* greeting is a courtesy; activation never depends on it */ }
+  }
+
+  function flashActivated() {
+    const view = $('#view-omega');
+    if (!view) return;
+    view.classList.add('jarvis-activated');
+    setTimeout(() => view.classList.remove('jarvis-activated'), 2200);
+  }
+
   function stopWakeWord(silent = false) {
     wakeOn = false;
-    $('#wake-btn').classList.remove('on');
-    $('#wake-btn').textContent = 'Wake word: Off';
+    wakePausedByPtt = false;
+    try { localStorage.setItem('jarvis_wake', '0'); } catch {}
+    if (commandTimer) { clearTimeout(commandTimer); commandTimer = null; }
+    if (commandRecognition) { try { commandRecognition.abort(); } catch {} commandRecognition = null; }
     if (wakeRecognition) { try { wakeRecognition.abort(); } catch {} wakeRecognition = null; }
-    if (!silent) voiceStatus('Wake word off.');
+    setWakeUi();
+    if (!silent) voiceStatus('Wake word off. Tap Wake to listen for “Hey JARVIS” again.');
   }
-  function startWakeWord() {
-    if (!SR) {
-      toast('Wake word needs the Web Speech API (Chrome or Edge). Server wake word (openWakeWord) is not configured.');
+
+  function pauseWakeLoop() {
+    if (!wakeOn) return;
+    wakePausedByPtt = true;
+    if (wakeRecognition) { try { wakeRecognition.abort(); } catch {} wakeRecognition = null; }
+  }
+
+  function resumeWakeLoop() {
+    if (!wakeOn || pttActive || commandRecognition) return;
+    wakePausedByPtt = false;
+    startWakeLoop();
+  }
+
+  function finishCommand(text) {
+    if (commandTimer) { clearTimeout(commandTimer); commandTimer = null; }
+    if (commandRecognition) { try { commandRecognition.abort(); } catch {} commandRecognition = null; }
+    const view = $('#view-omega');
+    if (view) view.classList.remove('command-listening');
+    if (text && text.trim()) {
+      submitVoiceText(text.trim());
+      voiceStatus(`Heard: “${text.trim()}”`);
+    } else if (wakeOn) {
+      voiceStatus('No command heard. Still listening for “Hey JARVIS”.');
+    }
+    // Resume wake listening after a short beat so the greeting/TTS tail and
+    // JARVIS's own reply are not mistaken for a wake phrase.
+    setTimeout(resumeWakeLoop, 1200);
+  }
+
+  function listenForCommand() {
+    if (!SR) { finishCommand(''); return; }
+    const view = $('#view-omega');
+    if (view) view.classList.add('command-listening');
+    const rec = new SR();
+    commandRecognition = rec;
+    rec.lang = 'en-NG';
+    rec.interimResults = true;
+    rec.continuous = false;
+    let finalText = '';
+    rec.onresult = (e) => {
+      let interim = '';
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        if (e.results[i].isFinal) finalText += e.results[i][0].transcript;
+        else interim += e.results[i][0].transcript;
+      }
+      if (interim) voiceStatus('Hearing: ' + interim);
+      if (finalText.trim()) finishCommand(finalText);
+    };
+    rec.onerror = (e) => {
+      if (e.error === 'not-allowed') { toast('Microphone permission refused.'); stopWakeWord(); return; }
+      finishCommand(finalText);
+    };
+    rec.onend = () => { if (commandRecognition === rec) finishCommand(finalText); };
+    commandTimer = setTimeout(() => finishCommand(finalText), 9000);
+    try { rec.start(); } catch { finishCommand(finalText); }
+  }
+
+  function activateJarvis(sameUtteranceCommand) {
+    // Stop the wake loop while activated so we never hear ourselves.
+    if (wakeRecognition) { try { wakeRecognition.abort(); } catch {} wakeRecognition = null; }
+    flashActivated();
+    speakGreeting();
+    if (sameUtteranceCommand) {
+      voiceStatus(`Heard: “${sameUtteranceCommand}”`);
+      submitVoiceText(sameUtteranceCommand);
+      setTimeout(resumeWakeLoop, 1500);
       return;
     }
-    wakeOn = true;
-    $('#wake-btn').classList.add('on');
-    $('#wake-btn').textContent = 'Wake word: On';
-    voiceStatus('Wake word on. Say “Hey JARVIS”, then speak your command.');
+    voiceStatus('At your service, Sir. Speak your command…');
+    listenForCommand();
+  }
+
+  function startWakeLoop() {
     const rec = new SR();
     wakeRecognition = rec;
     rec.lang = 'en-NG';
     rec.interimResults = true;
     rec.continuous = true;
     rec.onresult = (e) => {
-      let sawWake = false;
-      let command = '';
-      for (const result of e.results) {
-        const transcript = result[0].transcript.toLowerCase();
-        const at = transcript.search(/\bjarvis\b/);
-        if (at >= 0) {
-          sawWake = true;
-          if (result.isFinal) command = result[0].transcript.slice(at + 'jarvis'.length).trim();
-        }
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        const result = e.results[i];
+        const transcript = result[0].transcript;
+        const match = transcript.toLowerCase().match(/\bjarvis\b/);
+        if (!match) continue;
+        const after = transcript.slice(match.index + match[0].length).trim();
+        if (result.isFinal && after) { activateJarvis(after); return; }
+        if (!result.isFinal) { activateJarvis(''); return; }
+        // Bare final "Hey JARVIS" with nothing after it: activate and listen.
+        activateJarvis('');
+        return;
       }
-      if (sawWake && command) { stopWakeWord(true); voiceStatus('Hey JARVIS heard.'); submitVoiceText(command); }
-      else if (sawWake) voiceStatus('Hey JARVIS heard. Speak your command now…');
     };
-    rec.onerror = (e) => { if (e.error === 'not-allowed') { toast('Microphone permission refused for wake word.'); stopWakeWord(); } };
+    rec.onerror = (e) => {
+      if (e.error === 'not-allowed') {
+        toast('Microphone permission refused for wake word. Allow microphone access, then toggle Wake again.');
+        stopWakeWord();
+      }
+    };
     rec.onend = () => {
-      if (wakeOn && wakeRecognition === rec) {
-        // Continuous recognition ends on its own in some browsers; restart while enabled.
+      if (wakeOn && wakeRecognition === rec && !pttActive && !commandRecognition) {
         try { rec.start(); } catch {}
       }
     };
-    try { rec.start(); } catch { stopWakeWord(); }
+    try { rec.start(); } catch {
+      voiceStatus('Wake word could not start here. Use the mic button, or tap Wake again.');
+    }
+  }
+
+  function startWakeWord(auto = false) {
+    if (!SR) {
+      if (!auto) toast('Wake word needs the Web Speech API (Chrome or Edge). Server wake word (openWakeWord) can be enabled with the download_wake_models tool.');
+      return;
+    }
+    wakeOn = true;
+    try { localStorage.setItem('jarvis_wake', '1'); } catch {}
+    setWakeUi();
+    voiceStatus('Listening for “Hey JARVIS”… then speak your command.');
+    startWakeLoop();
   }
   $('#wake-btn').addEventListener('click', () => (wakeOn ? stopWakeWord() : startWakeWord()));
+  const omegaWakeBtn = $('#omega-wake-btn');
+  if (omegaWakeBtn) omegaWakeBtn.addEventListener('click', () => (wakeOn ? stopWakeWord() : startWakeWord()));
+  const omegaMicBtn = $('#omega-mic-btn');
+  if (omegaMicBtn) omegaMicBtn.addEventListener('click', togglePushToTalk);
 
   // ---- Priorities ----
   async function refreshPriorities() {

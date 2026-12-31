@@ -3251,6 +3251,26 @@ def _business_transaction_delete(args):
         db.delete_business_transaction, args.get("id", ""))})
 
 
+def _voice_status(_args):
+    import voice as voice_module
+
+    return _tool_result(True, {
+        "wakeword": voice_module.wakeword_status(),
+        "server_transcription": voice_module.stt_available(),
+        "server_speech": voice_module.tts_available(),
+        "browser": "Push-to-talk and the 'Hey JARVIS' browser wake word work in Chrome/Edge with microphone permission; the server wake word needs openWakeWord models (download_wake_models).",
+    })
+
+
+def _download_wake_models(_args):
+    import voice as voice_module
+
+    try:
+        return _tool_result(True, voice_module.download_wake_models())
+    except voice_module.VoiceError as exc:
+        raise ToolError(str(exc)) from exc
+
+
 # ---- Registry ----
 
 
@@ -5187,6 +5207,14 @@ TOOLS: dict[str, dict[str, Any]] = {
         "description": "Delete a recorded business transaction. Requires approval.",
         "parameters": _schema({"id": {"type": "string", "minLength": 1}}, ["id"]),
         "handler": _business_transaction_delete, "approval": True, "timeout": 10.0,
+    },
+    "voice_status": {
+        "description": "Voice capability report: server wake word (openWakeWord library/models), server transcription (faster-whisper), server speech (Piper), and what the browser provides. Honest states only.",
+        "parameters": _schema({}, []), "handler": _voice_status, "approval": False, "timeout": 10.0,
+    },
+    "download_wake_models": {
+        "description": "One-time download of openWakeWord model files on this machine so the server wake word can run. Requires approval (network fetch + file writes). Fails plainly without the library.",
+        "parameters": _schema({}, []), "handler": _download_wake_models, "approval": True, "timeout": 180.0,
     },
 }
 

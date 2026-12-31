@@ -25,7 +25,8 @@ Companion docs: `docs/STORAGE.md` (backups/secrets), `docs/OMEGA_ROADMAP.md`,
   jobs, robotics (honest states), governance/safety registers.
 - Encrypted backups (AES-256-GCM); secrets live only in `.env` /
   `data/session_token` / passphrase file (0600), never in the database or Git.
-- Test suite: **199 tests** (`python -m pytest -q`) — see last run in README.
+- Test suite: **204 tests** (`python -m pytest -q`) — see last run in README.
+- Voice activation: tap **Wake: Off → Wake: On** (dashboard voice bar or Chat), then say **"Hey JARVIS"** — JARVIS greets you ("At your service, Sir"), listens for the command, executes it in chat, and resumes listening. The mic button is push-to-talk. Works in Chrome/Edge with microphone permission; preference persists across reloads. For the server wake word, ask JARVIS to run `download_wake_models` once (approval-gated). Compare capabilities honestly in `docs/JARVIS_VS_STARK_ANALYSIS.md`.
 - Default landing view is the animated OMEGA Executive Dashboard (live-fed from the registers; classic Chat/Briefing/Mission Control/Wealth views unchanged beneath it).
 - Live smoke verified: wealth endpoints, approval-gated target, safety stop
   refusing new tools, frontend Wealth 2027 view.

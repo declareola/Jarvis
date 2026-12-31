@@ -155,10 +155,15 @@
 
               <form id="omega-ask-form" class="omega-ask hud-panel" style="--d:.2s">
                 <span class="wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+                <button class="btn ghost voice-btn small" id="omega-mic-btn" type="button" title="Push-to-talk: tap, speak your command">
+                  <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M12 14a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v5a3 3 0 0 0 3 3zM5 11a7 7 0 0 0 14 0M12 18v3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+                </button>
+                <button class="btn ghost voice-btn small" id="omega-wake-btn" type="button" title="Wake word: say Hey JARVIS to activate">Wake: Off</button>
                 <input id="omega-ask-input" type="text" placeholder="What would you like me to do, Sir?" autocomplete="off">
                 <button class="btn primary small" type="submit">Ask</button>
               </form>
 
+              <div id="omega-voice-status" class="hint voice-status hidden" style="margin-top:-4px"></div>
               <div class="omega-tiles omega-panel-plain" style="--d:.3s">
                 <button class="hud-tile" data-nav="briefing"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-8M22 20H2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>Analyse Data</span></button>
                 <button class="hud-tile" data-prompt="Run a wealth radar scan for grants, procurement and commercial opportunities, then show my top scored opportunities with deadlines."><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="M21 21l-4.3-4.3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>Find Opportunities</span></button>

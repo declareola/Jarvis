@@ -326,3 +326,16 @@ body { background:
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+
+/* Voice activation states (Hey JARVIS) */
+@keyframes activatedPulse { 0% { transform: scale(1); } 35% { transform: scale(1.045); } 100% { transform: scale(1); } }
+.wake-listening .globe-nameplate { border-color: rgba(247,183,49,.8); box-shadow: 0 0 26px rgba(247,183,49,.4); }
+.wake-listening .globe-svg { filter: drop-shadow(0 0 22px rgba(62,198,255,.45)); }
+.wake-listening .wave i { animation-duration: .55s; }
+.command-listening .globe-svg { filter: drop-shadow(0 0 34px rgba(247,183,49,.55)); }
+.command-listening .globe-nameplate { border-color: var(--gold); box-shadow: 0 0 34px rgba(247,183,49,.65); }
+.command-listening .wave i { animation-duration: .4s; background: var(--gold); }
+.jarvis-activated .globe-stage { animation: hudFadeUp .7s both, floatY 7s ease-in-out infinite, activatedPulse 1.1s ease-out 2; }
+.jarvis-activated .globe-nameplate { border-color: #ffe1a1; box-shadow: 0 0 44px rgba(247,183,49,.85); }
+.omega-ask .voice-btn { flex: none; }
+.omega-ask .voice-btn.on { background: rgba(247,183,49,.16); border-color: rgba(247,183,49,.65); color: #ffe1a1; box-shadow: 0 0 14px rgba(247,183,49,.3); animation: livePulse 2.2s infinite; }
