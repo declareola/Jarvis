@@ -546,6 +546,101 @@ CREATE TABLE IF NOT EXISTS improvement_proposals (
     approval_ref TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL
 );
 
+-- Prompt Library v2 agent framework + Billionaire 2027 wealth charter:
+-- agent definitions/evaluations, technology evaluations, pricing analyses,
+-- job applications, household inventory + meal plans, itineraries,
+-- meetings + actions, wealth opportunities/positions/target/assessments.
+CREATE TABLE IF NOT EXISTS agent_definitions (
+    id TEXT PRIMARY KEY, key TEXT NOT NULL UNIQUE, name TEXT NOT NULL,
+    mission TEXT NOT NULL DEFAULT '', target_user TEXT NOT NULL DEFAULT '',
+    expected_outcome TEXT NOT NULL DEFAULT '', scope TEXT NOT NULL DEFAULT '',
+    limitations TEXT NOT NULL DEFAULT '', inputs_json TEXT NOT NULL DEFAULT '{}',
+    permissions_json TEXT NOT NULL DEFAULT '{}', output_structure_json TEXT NOT NULL DEFAULT '[]',
+    qa_json TEXT NOT NULL DEFAULT '[]', created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS agent_evaluations (
+    id TEXT PRIMARY KEY, agent_key TEXT NOT NULL, scores_json TEXT NOT NULL DEFAULT '{}',
+    total REAL NOT NULL DEFAULT 0, band TEXT NOT NULL DEFAULT '', security_override INTEGER NOT NULL DEFAULT 0,
+    notes TEXT NOT NULL DEFAULT '', evaluator TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_agent_evals_key ON agent_evaluations(agent_key);
+CREATE TABLE IF NOT EXISTS tech_evaluations (
+    id TEXT PRIMARY KEY, repo_name TEXT NOT NULL, repo_url TEXT NOT NULL DEFAULT '',
+    responsibility TEXT NOT NULL DEFAULT '', criteria_json TEXT NOT NULL DEFAULT '{}',
+    verdict TEXT NOT NULL DEFAULT 'candidate', assessment TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS pricing_analyses (
+    id TEXT PRIMARY KEY, name TEXT NOT NULL DEFAULT '', inputs_json TEXT NOT NULL DEFAULT '{}',
+    results_json TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS job_applications (
+    id TEXT PRIMARY KEY, role_title TEXT NOT NULL, company TEXT NOT NULL DEFAULT '',
+    source_url TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'researching',
+    deadline_at TEXT, requirements_json TEXT NOT NULL DEFAULT '{}',
+    cv_match_json TEXT NOT NULL DEFAULT '{}', gaps_json TEXT NOT NULL DEFAULT '[]',
+    notes TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS household_items (
+    id TEXT PRIMARY KEY, name TEXT NOT NULL, category TEXT NOT NULL DEFAULT 'pantry',
+    quantity REAL NOT NULL DEFAULT 1, unit TEXT NOT NULL DEFAULT '', expiry_at TEXT,
+    location TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS meal_plans (
+    id TEXT PRIMARY KEY, name TEXT NOT NULL DEFAULT '', household_size INTEGER NOT NULL DEFAULT 1,
+    days INTEGER NOT NULL DEFAULT 5, meals_json TEXT NOT NULL DEFAULT '[]',
+    shopping_json TEXT NOT NULL DEFAULT '[]', estimated_cost REAL,
+    allergy_flags_json TEXT NOT NULL DEFAULT '[]', created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS itineraries (
+    id TEXT PRIMARY KEY, trip_name TEXT NOT NULL, legs_json TEXT NOT NULL DEFAULT '[]',
+    stays_json TEXT NOT NULL DEFAULT '[]', costs_json TEXT NOT NULL DEFAULT '[]',
+    buffers_json TEXT NOT NULL DEFAULT '[]', checklist_json TEXT NOT NULL DEFAULT '[]',
+    created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS meetings (
+    id TEXT PRIMARY KEY, title TEXT NOT NULL, meeting_at TEXT,
+    attendees_json TEXT NOT NULL DEFAULT '[]', source_kind TEXT NOT NULL DEFAULT 'notes',
+    summary TEXT NOT NULL DEFAULT '', brief_json TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS meeting_actions (
+    id TEXT PRIMARY KEY, meeting_id TEXT NOT NULL REFERENCES meetings(id) ON DELETE CASCADE,
+    action TEXT NOT NULL, owner TEXT NOT NULL DEFAULT '', deadline_hint TEXT NOT NULL DEFAULT '',
+    due_at TEXT, priority TEXT NOT NULL DEFAULT 'normal', status TEXT NOT NULL DEFAULT 'open',
+    classification TEXT NOT NULL DEFAULT 'action', created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_meeting_actions_meeting ON meeting_actions(meeting_id);
+CREATE TABLE IF NOT EXISTS wealth_opportunities (
+    id TEXT PRIMARY KEY, name TEXT NOT NULL, organisation TEXT NOT NULL DEFAULT '',
+    source_url TEXT NOT NULL DEFAULT '', country TEXT NOT NULL DEFAULT '', industry TEXT NOT NULL DEFAULT '',
+    opp_type TEXT NOT NULL DEFAULT 'commercial', amount_estimate REAL, amount_label TEXT NOT NULL DEFAULT 'unknown',
+    deadline_at TEXT, eligibility TEXT NOT NULL DEFAULT '', gaps TEXT NOT NULL DEFAULT '',
+    effort_hours REAL, status TEXT NOT NULL DEFAULT 'discovered', stage TEXT NOT NULL DEFAULT '',
+    scores_json TEXT NOT NULL DEFAULT '{}', total_score REAL, gates_json TEXT NOT NULL DEFAULT '{}',
+    commercial_value_est REAL, value_label TEXT NOT NULL DEFAULT 'estimate', notes TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_wealth_opps_status ON wealth_opportunities(status);
+CREATE TABLE IF NOT EXISTS wealth_positions (
+    id TEXT PRIMARY KEY, label TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'asset',
+    amount REAL NOT NULL DEFAULT 0, currency TEXT NOT NULL DEFAULT '', verified INTEGER NOT NULL DEFAULT 0,
+    source_note TEXT NOT NULL DEFAULT '', as_of TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS wealth_target (
+    id INTEGER PRIMARY KEY CHECK (id = 1), amount REAL, currency TEXT NOT NULL DEFAULT '',
+    target_date TEXT, confirmed INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS commercialisation_assessments (
+    id TEXT PRIMARY KEY, project_name TEXT NOT NULL, what_exists TEXT NOT NULL DEFAULT '',
+    sellable_now TEXT NOT NULL DEFAULT '', buyer TEXT NOT NULL DEFAULT '',
+    price_hypothesis TEXT NOT NULL DEFAULT '', price_label TEXT NOT NULL DEFAULT 'estimate',
+    delivery_route TEXT NOT NULL DEFAULT '', resources_needed TEXT NOT NULL DEFAULT '',
+    first_customer_step TEXT NOT NULL DEFAULT '', classification TEXT NOT NULL DEFAULT 'unassessed',
+    priority INTEGER NOT NULL DEFAULT 3, notes TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS document_chunks (
     id TEXT PRIMARY KEY,
     path TEXT NOT NULL,
@@ -1148,6 +1243,10 @@ DATA_TABLES = [
     "intel_sources", "intel_products", "intel_watch_topics", "advantage_positions",
     "safety_state", "safety_interlocks", "robots", "robot_missions",
     "agent_conflicts", "improvement_proposals",
+    "agent_definitions", "agent_evaluations", "tech_evaluations",
+    "pricing_analyses", "job_applications", "household_items", "meal_plans",
+    "itineraries", "meetings", "meeting_actions", "wealth_opportunities",
+    "wealth_positions", "wealth_target", "commercialisation_assessments",
 ]
 
 
@@ -3254,3 +3353,269 @@ def get_advantage_position(aid: str) -> dict[str, Any] | None: return _reg_get("
 def update_advantage_position(aid: str, fields: dict[str, Any]) -> dict[str, Any] | None:
     fields["updated_at"] = utc_iso(); return _reg_update("advantage_positions", aid, fields)
 def delete_advantage_position(aid: str) -> bool: return _reg_delete("advantage_positions", aid)
+
+
+# ---- Prompt Library v2 + Billionaire 2027 (agent framework, wealth, life ops) ----
+
+def add_agent_definition(key: str, name: str, mission: str = "", target_user: str = "",
+                         expected_outcome: str = "", scope: str = "", limitations: str = "",
+                         inputs_json: str = "{}", permissions_json: str = "{}",
+                         output_structure_json: str = "[]", qa_json: str = "[]") -> dict[str, Any]:
+    _refuse_sensitive(mission)
+    existing = _reg_list("agent_definitions", where="key=?", params=(key,), limit=1)
+    if existing:
+        return existing[0]
+    return _reg_insert("agent_definitions", _stamp_new({
+        "key": key, "name": name, "mission": mission, "target_user": target_user,
+        "expected_outcome": expected_outcome, "scope": scope, "limitations": limitations,
+        "inputs_json": inputs_json, "permissions_json": permissions_json,
+        "output_structure_json": output_structure_json, "qa_json": qa_json}))
+
+
+def get_agent_definition(key: str) -> dict[str, Any] | None:
+    rows = _reg_list("agent_definitions", where="key=?", params=(key,), limit=1)
+    return rows[0] if rows else None
+
+
+def list_agent_definitions(limit: int = 200) -> list[dict[str, Any]]:
+    return _reg_list("agent_definitions", order="key ASC", limit=limit)
+
+
+def add_agent_evaluation(agent_key: str, scores_json: str, total: float, band: str,
+                         security_override: bool = False, notes: str = "",
+                         evaluator: str = "") -> dict[str, Any]:
+    return _reg_insert("agent_evaluations", _stamp_new({
+        "agent_key": agent_key, "scores_json": scores_json, "total": total, "band": band,
+        "security_override": 1 if security_override else 0, "notes": notes,
+        "evaluator": evaluator}))
+
+
+def list_agent_evaluations(agent_key: str = "", limit: int = 200) -> list[dict[str, Any]]:
+    return _reg_list("agent_evaluations", where="agent_key=?" if agent_key else "",
+                     params=(agent_key,) if agent_key else (), limit=limit)
+
+
+def add_tech_evaluation(repo_name: str, repo_url: str = "", responsibility: str = "",
+                        criteria_json: str = "{}", verdict: str = "candidate",
+                        assessment: str = "") -> dict[str, Any]:
+    existing = _reg_list("tech_evaluations", where="repo_name=?", params=(repo_name,), limit=1)
+    if existing:
+        return existing[0]
+    return _reg_insert("tech_evaluations", _stamp_new({
+        "repo_name": repo_name, "repo_url": repo_url, "responsibility": responsibility,
+        "criteria_json": criteria_json, "verdict": verdict, "assessment": assessment}))
+
+
+def list_tech_evaluations(limit: int = 200) -> list[dict[str, Any]]:
+    return _reg_list("tech_evaluations", order="repo_name ASC", limit=limit)
+
+
+def add_pricing_analysis(name: str, inputs_json: str, results_json: str) -> dict[str, Any]:
+    return _reg_insert("pricing_analyses", _stamp_new({
+        "name": name, "inputs_json": inputs_json, "results_json": results_json}))
+
+
+def get_pricing_analysis(pid: str) -> dict[str, Any] | None: return _reg_get("pricing_analyses", pid)
+def list_pricing_analyses(limit: int = 200) -> list[dict[str, Any]]:
+    return _reg_list("pricing_analyses", limit=limit)
+
+
+def add_job_application(role_title: str, company: str = "", source_url: str = "",
+                        deadline_at: str | None = None, requirements_json: str = "{}",
+                        notes: str = "") -> dict[str, Any]:
+    return _reg_insert("job_applications", _stamp_new({
+        "role_title": role_title, "company": company, "source_url": source_url,
+        "status": "researching", "deadline_at": deadline_at,
+        "requirements_json": requirements_json, "cv_match_json": "{}",
+        "gaps_json": "[]", "notes": notes}))
+
+
+def get_job_application(jid: str) -> dict[str, Any] | None: return _reg_get("job_applications", jid)
+def list_job_applications(status: str = "", limit: int = 200) -> list[dict[str, Any]]:
+    return _reg_list("job_applications", where="status=?" if status else "",
+                     params=(status,) if status else (), limit=limit)
+def update_job_application(jid: str, fields: dict[str, Any]) -> dict[str, Any] | None:
+    fields["updated_at"] = utc_iso(); return _reg_update("job_applications", jid, fields)
+def delete_job_application(jid: str) -> bool: return _reg_delete("job_applications", jid)
+
+
+def add_household_item(name: str, category: str = "pantry", quantity: float = 1,
+                       unit: str = "", expiry_at: str | None = None,
+                       location: str = "") -> dict[str, Any]:
+    return _reg_insert("household_items", _stamp_new({
+        "name": name, "category": category, "quantity": quantity, "unit": unit,
+        "expiry_at": expiry_at, "location": location}))
+
+
+def list_household_items(category: str = "", limit: int = 300) -> list[dict[str, Any]]:
+    return _reg_list("household_items", where="category=?" if category else "",
+                     params=(category,) if category else (), limit=limit)
+def get_household_item(hid: str) -> dict[str, Any] | None: return _reg_get("household_items", hid)
+def update_household_item(hid: str, fields: dict[str, Any]) -> dict[str, Any] | None:
+    fields["updated_at"] = utc_iso(); return _reg_update("household_items", hid, fields)
+def delete_household_item(hid: str) -> bool: return _reg_delete("household_items", hid)
+
+
+def add_meal_plan(name: str, household_size: int, days: int, meals_json: str,
+                  shopping_json: str, estimated_cost: float | None,
+                  allergy_flags_json: str) -> dict[str, Any]:
+    return _reg_insert("meal_plans", _stamp_new({
+        "name": name, "household_size": household_size, "days": days, "meals_json": meals_json,
+        "shopping_json": shopping_json, "estimated_cost": estimated_cost,
+        "allergy_flags_json": allergy_flags_json}))
+
+
+def get_meal_plan(mid: str) -> dict[str, Any] | None: return _reg_get("meal_plans", mid)
+def list_meal_plans(limit: int = 100) -> list[dict[str, Any]]:
+    return _reg_list("meal_plans", limit=limit)
+def delete_meal_plan(mid: str) -> bool: return _reg_delete("meal_plans", mid)
+
+
+def add_itinerary(trip_name: str, legs_json: str = "[]", stays_json: str = "[]",
+                  costs_json: str = "[]", buffers_json: str = "[]",
+                  checklist_json: str = "[]") -> dict[str, Any]:
+    return _reg_insert("itineraries", _stamp_new({
+        "trip_name": trip_name, "legs_json": legs_json, "stays_json": stays_json,
+        "costs_json": costs_json, "buffers_json": buffers_json, "checklist_json": checklist_json}))
+
+
+def get_itinerary(iid: str) -> dict[str, Any] | None: return _reg_get("itineraries", iid)
+def list_itineraries(limit: int = 100) -> list[dict[str, Any]]:
+    return _reg_list("itineraries", limit=limit)
+def update_itinerary(iid: str, fields: dict[str, Any]) -> dict[str, Any] | None:
+    fields["updated_at"] = utc_iso(); return _reg_update("itineraries", iid, fields)
+def delete_itinerary(iid: str) -> bool: return _reg_delete("itineraries", iid)
+
+
+def add_meeting(title: str, meeting_at: str | None = None,
+                attendees_json: str = "[]", source_kind: str = "notes",
+                summary: str = "", brief_json: str = "{}") -> dict[str, Any]:
+    return _reg_insert("meetings", _stamp_new({
+        "title": title, "meeting_at": meeting_at, "attendees_json": attendees_json,
+        "source_kind": source_kind, "summary": summary, "brief_json": brief_json}))
+
+
+def get_meeting(mid: str) -> dict[str, Any] | None: return _reg_get("meetings", mid)
+def list_meetings(limit: int = 100) -> list[dict[str, Any]]:
+    return _reg_list("meetings", limit=limit)
+def delete_meeting(mid: str) -> bool: return _reg_delete("meetings", mid)
+
+
+def add_meeting_action(meeting_id: str, action: str, owner: str = "",
+                       deadline_hint: str = "", due_at: str | None = None,
+                       priority: str = "normal", classification: str = "action") -> dict[str, Any]:
+    return _reg_insert("meeting_actions", _stamp_new({
+        "meeting_id": meeting_id, "action": action, "owner": owner,
+        "deadline_hint": deadline_hint, "due_at": due_at, "priority": priority,
+        "status": "open", "classification": classification}))
+
+
+def list_meeting_actions(meeting_id: str = "", status: str = "", limit: int = 300) -> list[dict[str, Any]]:
+    if meeting_id and status:
+        return _reg_list("meeting_actions", where="meeting_id=? AND status=?",
+                         params=(meeting_id, status), limit=limit)
+    if meeting_id:
+        return _reg_list("meeting_actions", where="meeting_id=?", params=(meeting_id,), limit=limit)
+    if status:
+        return _reg_list("meeting_actions", where="status=?", params=(status,), limit=limit)
+    return _reg_list("meeting_actions", limit=limit)
+
+
+def get_meeting_action(aid: str) -> dict[str, Any] | None: return _reg_get("meeting_actions", aid)
+def update_meeting_action(aid: str, fields: dict[str, Any]) -> dict[str, Any] | None:
+    fields["updated_at"] = utc_iso(); return _reg_update("meeting_actions", aid, fields)
+def delete_meeting_action(aid: str) -> bool: return _reg_delete("meeting_actions", aid)
+
+
+def add_wealth_opportunity(name: str, organisation: str = "", source_url: str = "",
+                           country: str = "", industry: str = "",
+                           opp_type: str = "commercial", amount_estimate: float | None = None,
+                           amount_label: str = "unknown", deadline_at: str | None = None,
+                           eligibility: str = "", gaps: str = "", effort_hours: float | None = None,
+                           notes: str = "") -> dict[str, Any]:
+    return _reg_insert("wealth_opportunities", _stamp_new({
+        "name": name, "organisation": organisation, "source_url": source_url,
+        "country": country, "industry": industry, "opp_type": opp_type,
+        "amount_estimate": amount_estimate, "amount_label": amount_label,
+        "deadline_at": deadline_at, "eligibility": eligibility, "gaps": gaps,
+        "effort_hours": effort_hours, "status": "discovered", "stage": "",
+        "scores_json": "{}", "total_score": None, "gates_json": "{}",
+        "commercial_value_est": None, "value_label": "estimate", "notes": notes}))
+
+
+def get_wealth_opportunity(wid: str) -> dict[str, Any] | None: return _reg_get("wealth_opportunities", wid)
+def list_wealth_opportunities(status: str = "", opp_type: str = "", limit: int = 300) -> list[dict[str, Any]]:
+    if status and opp_type:
+        return _reg_list("wealth_opportunities", where="status=? AND opp_type=?",
+                         params=(status, opp_type), order="total_score DESC, created_at DESC", limit=limit)
+    if status:
+        return _reg_list("wealth_opportunities", where="status=?", params=(status,),
+                         order="total_score DESC, created_at DESC", limit=limit)
+    if opp_type:
+        return _reg_list("wealth_opportunities", where="opp_type=?", params=(opp_type,),
+                         order="total_score DESC, created_at DESC", limit=limit)
+    return _reg_list("wealth_opportunities", order="total_score DESC, created_at DESC", limit=limit)
+def update_wealth_opportunity(wid: str, fields: dict[str, Any]) -> dict[str, Any] | None:
+    fields["updated_at"] = utc_iso(); return _reg_update("wealth_opportunities", wid, fields)
+def delete_wealth_opportunity(wid: str) -> bool: return _reg_delete("wealth_opportunities", wid)
+
+
+def add_wealth_position(label: str, kind: str = "asset", amount: float = 0,
+                        currency: str = "", verified: bool = False,
+                        source_note: str = "", as_of: str | None = None) -> dict[str, Any]:
+    return _reg_insert("wealth_positions", _stamp_new({
+        "label": label, "kind": kind, "amount": amount, "currency": currency,
+        "verified": 1 if verified else 0, "source_note": source_note, "as_of": as_of}))
+
+
+def list_wealth_positions(limit: int = 300) -> list[dict[str, Any]]:
+    return _reg_list("wealth_positions", limit=limit)
+def get_wealth_position(pid: str) -> dict[str, Any] | None: return _reg_get("wealth_positions", pid)
+def update_wealth_position(pid: str, fields: dict[str, Any]) -> dict[str, Any] | None:
+    fields["updated_at"] = utc_iso(); return _reg_update("wealth_positions", pid, fields)
+def delete_wealth_position(pid: str) -> bool: return _reg_delete("wealth_positions", pid)
+
+
+def get_wealth_target() -> dict[str, Any] | None:
+    with connect() as conn:
+        row = conn.execute("SELECT * FROM wealth_target WHERE id=1").fetchone()
+    return dict(row) if row else None
+
+
+def set_wealth_target(amount: float | None, currency: str, target_date: str | None,
+                      confirmed: bool) -> dict[str, Any]:
+    with connect() as conn:
+        conn.execute(
+            """INSERT INTO wealth_target(id, amount, currency, target_date, confirmed, updated_at)
+               VALUES (1, ?, ?, ?, ?, ?)
+               ON CONFLICT(id) DO UPDATE SET amount=excluded.amount,
+                   currency=excluded.currency, target_date=excluded.target_date,
+                   confirmed=excluded.confirmed, updated_at=excluded.updated_at""",
+            (amount, currency, target_date, 1 if confirmed else 0, utc_iso()))
+    return get_wealth_target() or {}
+
+
+def add_commercialisation_assessment(project_name: str, what_exists: str = "",
+                                     sellable_now: str = "", buyer: str = "",
+                                     price_hypothesis: str = "",
+                                     price_label: str = "estimate",
+                                     delivery_route: str = "", resources_needed: str = "",
+                                     first_customer_step: str = "",
+                                     classification: str = "unassessed",
+                                     priority: int = 3, notes: str = "") -> dict[str, Any]:
+    return _reg_insert("commercialisation_assessments", _stamp_new({
+        "project_name": project_name, "what_exists": what_exists, "sellable_now": sellable_now,
+        "buyer": buyer, "price_hypothesis": price_hypothesis, "price_label": price_label,
+        "delivery_route": delivery_route, "resources_needed": resources_needed,
+        "first_customer_step": first_customer_step, "classification": classification,
+        "priority": priority, "notes": notes}))
+
+
+def get_commercialisation_assessment(cid: str) -> dict[str, Any] | None:
+    return _reg_get("commercialisation_assessments", cid)
+def list_commercialisation_assessments(limit: int = 200) -> list[dict[str, Any]]:
+    return _reg_list("commercialisation_assessments", order="priority ASC, created_at DESC", limit=limit)
+def update_commercialisation_assessment(cid: str, fields: dict[str, Any]) -> dict[str, Any] | None:
+    fields["updated_at"] = utc_iso(); return _reg_update("commercialisation_assessments", cid, fields)
+def delete_commercialisation_assessment(cid: str) -> bool:
+    return _reg_delete("commercialisation_assessments", cid)

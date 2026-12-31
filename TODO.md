@@ -33,7 +33,7 @@ configure calendar/email credentials, and the one-week daily-use trial (M3).
 - [x] Action log view
 
 ## M3: Prove it
-- [x] Automated suite: 161 tests (`python -m pytest -q`), incl. restore round-trip, the capability pack, Mission Control, Access/Security/News/Learning, the operating-partner divisions, the Strategic Intelligence Institute, secure storage and the OMEGA core
+- [x] Automated suite: 187 tests (`python -m pytest -q`), incl. restore round-trip, the capability pack, Mission Control, Access/Security/News/Learning, the operating-partner divisions, the Strategic Intelligence Institute, secure storage, the OMEGA core, and the Prompt Library/Billionaire 2027 build
 
 ## Communication protocol — all divisions (built)
 Sir's Investigative Communication and Findings Protocol filed at `docs/COMMUNICATION_PROTOCOL.md`.
@@ -46,6 +46,8 @@ Sir's Investigative Communication and Findings Protocol filed at `docs/COMMUNICA
 - [ ] Audit remaining `*In` request models for the same silent unknown-field drop fixed on `TaskIn`; apply `extra="forbid"` (or explicit handlers) where a dropped field could lose data
 - [x] Sir's Intelligence Reporting and Investigative Reasoning Standard (`docs/REPORTING_STANDARD.md`) applied across all divisions: `REPORTING_STANDARD` appended to every prompt after the communication protocol (+ specialist reminder tail); dossiers carry `judgement`/`risk_assessment` rendered in exports; weekly digest returns `judgement`; briefing `decisions_for_sir` separates Sir's decisions from register-evidence actions. Findings before technical records; passing tests never presented as analytical proof
 - [x] JARVIS OMEGA core built from `docs/JARVIS_OMEGA_Master_Architecture.pdf` (roadmap/states in `docs/OMEGA_ROADMAP.md`): governance (L1–L4 command classification, §40 capability register, §37 transparency, §38 conflict register, §§21–22 controlled improvements), safety control plane (§27 — modes gate all tool execution incl. direct HTTP endpoints; emergency stop halts robot missions; interlocks register), autonomous-systems core (§16 — robot/telemetry/mission registers with honest connection states). PDF filed under `docs/`
+- [x] Prompt Library v2 + Billionaire 2027 built from both supplied PDFs (`docs/PROMPT_LIBRARY_WEALTH_ROADMAP.md`): agent framework/scorecard/delegation/tech register, 18 mega-prompts mapped to divisions, wealth radar/scoring/gates/grant office/command centre, life & content workbench; PDFs filed under `docs/`
+- [ ] Sir decisions for the wealth charter: confirm billionaire definition (₦1bn vs US$1bn), seed verified starting net worth per currency, confirm ITECH GROUPS NIGERIA relationship, choose first productised services with pricing
 - [ ] Sir-side OMEGA provisioning: robot/drone hardware + SDK (ROS 2 or vendor), Home Assistant token, search provider, model keys — each flips its capability-register state only when verified end-to-end
 - [ ] Physical interlock tests on real devices (recorded via `test_interlock`), safe-shutdown drill, backup-restore drill on Sir's PC
 - [x] Back up the database and restore it (Settings → Backup & restore)

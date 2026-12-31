@@ -39,6 +39,7 @@
         <button class="nav-item active" data-view="chat"><span>Chat</span></button>
         <button class="nav-item" data-view="briefing"><span>Briefing</span></button>
         <button class="nav-item" data-view="mission"><span>Mission Control</span><em id="badge-mission"></em></button>
+        <button class="nav-item" data-view="wealth"><span>Wealth 2027</span></button>
         <button class="nav-item" data-view="memory"><span>Memory</span><em id="badge-memory"></em></button>
         <button class="nav-item" data-view="projects"><span>Projects</span></button>
         <button class="nav-item" data-view="reminders"><span>Reminders</span></button>
@@ -337,6 +338,14 @@
       </section>
 
       <!-- MEMORY -->
+      <section id="view-wealth" class="view">
+        <header class="topbar"><div><h2>Wealth 2027 — Billionaire Charter</h2><p class="muted">Opportunity radar, wealth command centre and commercialisation pipeline. Every figure comes from a recorded register; nothing is submitted or spent without your approval.</p></div>
+          <div class="topbar-actions"><button class="btn" id="wealth-refresh">Refresh</button></div></header>
+        <div class="panel-scroll">
+          <div id="wealth-overview" class="briefing-grid"><div class="empty">Loading…</div></div>
+        </div>
+      </section>
+
       <section id="view-memory" class="view">
         <header class="topbar"><div><h2>Memory</h2><p class="muted">Confirmed facts only. Passwords, ID and bank numbers are rejected.</p></div></header>
         <div class="panel-scroll">

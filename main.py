@@ -2258,6 +2258,186 @@ def create_app() -> FastAPI:
     def omega_mission_action_endpoint(mid: str, body: dict[str, Any]):
         return _tool_post("mission_action", {**body, "id": mid})
 
+    # ---- Prompt Library v2 framework + Billionaire 2027 + life/content ----
+    @app.get("/api/library/framework", dependencies=[Depends(auth)])
+    def library_framework_endpoint():
+        return _tool_get("library_framework", {})
+
+    @app.post("/api/library/agents/register", dependencies=[Depends(auth)])
+    def library_register_agents_endpoint():
+        return _tool_post("register_library_agents", {})
+
+    @app.get("/api/library/agents", dependencies=[Depends(auth)])
+    def library_agents_endpoint():
+        import db as _db
+        return {"agents": _db.list_agent_definitions()}
+
+    @app.post("/api/library/agents/evaluate", dependencies=[Depends(auth)])
+    def library_evaluate_agent_endpoint(body: dict[str, Any]):
+        return _tool_post("evaluate_agent", body)
+
+    @app.post("/api/library/route", dependencies=[Depends(auth)])
+    def library_route_endpoint(body: dict[str, Any]):
+        return _tool_post("route_task", body)
+
+    @app.post("/api/library/permission", dependencies=[Depends(auth)])
+    def library_permission_endpoint(body: dict[str, Any]):
+        return _tool_post("permission_level", body)
+
+    @app.post("/api/library/technology", dependencies=[Depends(auth)])
+    def library_evaluate_technology_endpoint(body: dict[str, Any]):
+        return _tool_post("evaluate_technology", body)
+
+    @app.get("/api/library/technology", dependencies=[Depends(auth)])
+    def library_technology_endpoint():
+        import db as _db
+        return {"evaluations": _db.list_tech_evaluations()}
+
+    @app.post("/api/library/technology/seed", dependencies=[Depends(auth)])
+    def library_seed_technology_endpoint():
+        return _tool_post("seed_tech_candidates", {})
+
+    @app.get("/api/wealth/command-centre", dependencies=[Depends(auth)])
+    def wealth_command_centre_endpoint():
+        return _tool_get("wealth_command_centre", {})
+
+    @app.get("/api/wealth/daily-briefing", dependencies=[Depends(auth)])
+    def daily_wealth_briefing_endpoint():
+        return _tool_get("daily_wealth_briefing", {})
+
+    @app.get("/api/wealth/strategy", dependencies=[Depends(auth)])
+    def wealth_strategy_endpoint():
+        return _tool_get("wealth_strategy", {})
+
+    @app.get("/api/wealth/first-assignment", dependencies=[Depends(auth)])
+    def first_assignment_endpoint():
+        return _tool_get("first_assignment_status", {})
+
+    @app.post("/api/wealth/opportunities", dependencies=[Depends(auth)])
+    def wealth_opportunity_add_endpoint(body: dict[str, Any]):
+        return _tool_post("wealth_opportunity_add", body)
+
+    @app.get("/api/wealth/opportunities", dependencies=[Depends(auth)])
+    def wealth_opportunity_list_endpoint(status: str = "", opp_type: str = ""):
+        return _tool_get("wealth_opportunity_list",
+                         {"status": status, "opp_type": opp_type})
+
+    @app.post("/api/wealth/opportunities/{oid}/score", dependencies=[Depends(auth)])
+    def wealth_opportunity_score_endpoint(oid: str, body: dict[str, Any]):
+        return _tool_post("wealth_opportunity_score", {**body, "id": oid})
+
+    @app.post("/api/wealth/radar/scan", dependencies=[Depends(auth)])
+    def wealth_radar_scan_endpoint(body: dict[str, Any]):
+        return _tool_post("wealth_radar_scan", body)
+
+    @app.post("/api/wealth/grants/prepare", dependencies=[Depends(auth)])
+    def prepare_grant_package_endpoint(body: dict[str, Any]):
+        return _tool_post("prepare_grant_package", body)
+
+    @app.post("/api/wealth/target", dependencies=[Depends(auth)])
+    def set_wealth_target_endpoint(body: dict[str, Any]):
+        return _tool_post("set_wealth_target", body)
+
+    @app.post("/api/wealth/positions", dependencies=[Depends(auth)])
+    def wealth_position_add_endpoint(body: dict[str, Any]):
+        return _tool_post("wealth_position_add", body)
+
+    @app.get("/api/wealth/positions", dependencies=[Depends(auth)])
+    def wealth_position_list_endpoint():
+        return _tool_get("wealth_position_list", {})
+
+    @app.patch("/api/wealth/positions/{pid}", dependencies=[Depends(auth)])
+    def wealth_position_update_endpoint(pid: str, body: dict[str, Any]):
+        return _tool_post("wealth_position_update", {**body, "id": pid})
+
+    @app.delete("/api/wealth/positions/{pid}", dependencies=[Depends(auth)])
+    def wealth_position_delete_endpoint(pid: str):
+        return _tool_post("wealth_position_delete", {"id": pid})
+
+    @app.post("/api/wealth/assessments", dependencies=[Depends(auth)])
+    def commercialisation_add_endpoint(body: dict[str, Any]):
+        return _tool_post("commercialisation_add", body)
+
+    @app.get("/api/wealth/assessments", dependencies=[Depends(auth)])
+    def commercialisation_list_endpoint():
+        return _tool_get("commercialisation_list", {})
+
+    @app.patch("/api/wealth/assessments/{aid}", dependencies=[Depends(auth)])
+    def commercialisation_update_endpoint(aid: str, body: dict[str, Any]):
+        return _tool_post("commercialisation_update", {**body, "id": aid})
+
+    @app.post("/api/wealth/assessments/seed", dependencies=[Depends(auth)])
+    def seed_charter_data_endpoint():
+        return _tool_post("seed_charter_data", {})
+
+    @app.post("/api/wealth/value-business", dependencies=[Depends(auth)])
+    def value_business_endpoint(body: dict[str, Any]):
+        return _tool_post("value_business", body)
+
+    @app.post("/api/life/pricing", dependencies=[Depends(auth)])
+    def price_analysis_endpoint(body: dict[str, Any]):
+        return _tool_post("price_analysis", body)
+
+    @app.post("/api/life/jobs", dependencies=[Depends(auth)])
+    def job_application_add_endpoint(body: dict[str, Any]):
+        return _tool_post("job_application_add", body)
+
+    @app.get("/api/life/jobs", dependencies=[Depends(auth)])
+    def job_application_list_endpoint(status: str = ""):
+        return _tool_get("job_application_list", {"status": status})
+
+    @app.post("/api/life/jobs/{jid}/cv-match", dependencies=[Depends(auth)])
+    def cv_match_endpoint(jid: str, body: dict[str, Any]):
+        return _tool_post("cv_match", {**body, "job_id": jid})
+
+    @app.post("/api/life/household/items", dependencies=[Depends(auth)])
+    def household_item_add_endpoint(body: dict[str, Any]):
+        return _tool_post("household_item_add", body)
+
+    @app.get("/api/life/household/report", dependencies=[Depends(auth)])
+    def household_report_endpoint():
+        return _tool_get("household_report", {})
+
+    @app.patch("/api/life/household/items/{hid}", dependencies=[Depends(auth)])
+    def household_item_update_endpoint(hid: str, body: dict[str, Any]):
+        return _tool_post("household_item_update", {**body, "id": hid})
+
+    @app.delete("/api/life/household/items/{hid}", dependencies=[Depends(auth)])
+    def household_item_delete_endpoint(hid: str):
+        return _tool_post("household_item_delete", {"id": hid})
+
+    @app.post("/api/life/meals/plan", dependencies=[Depends(auth)])
+    def plan_meals_endpoint(body: dict[str, Any]):
+        return _tool_post("plan_meals", body)
+
+    @app.post("/api/life/travel/itinerary", dependencies=[Depends(auth)])
+    def build_itinerary_endpoint(body: dict[str, Any]):
+        return _tool_post("build_itinerary", body)
+
+    @app.post("/api/life/meetings/process", dependencies=[Depends(auth)])
+    def process_meeting_endpoint(body: dict[str, Any]):
+        return _tool_post("process_meeting", body)
+
+    @app.get("/api/life/email/triage", dependencies=[Depends(auth)])
+    def email_triage_endpoint(limit: int = 10):
+        return _tool_get("email_triage", {"limit": limit})
+
+    @app.post("/api/content/hooks", dependencies=[Depends(auth)])
+    def generate_hooks_endpoint(body: dict[str, Any]):
+        return _tool_post("generate_hooks", body)
+
+    @app.post("/api/content/edit", dependencies=[Depends(auth)])
+    def edit_text_endpoint(body: dict[str, Any]):
+        return _tool_post("edit_text", body)
+
+    @app.post("/api/content/repurpose", dependencies=[Depends(auth)])
+    def repurpose_text_endpoint(body: dict[str, Any]):
+        return _tool_post("repurpose_text", body)
+
+    @app.post("/api/content/plan", dependencies=[Depends(auth)])
+    def content_plan_endpoint(body: dict[str, Any]):
+        return _tool_post("content_plan", body)
+
     @app.post("/api/intel/products/{pid}/correct", dependencies=[Depends(auth)])
     def correct_intel_product_endpoint(pid: str, body: dict[str, Any]):
         return _tool_post("correct_intel_product", {**body, "id": pid})

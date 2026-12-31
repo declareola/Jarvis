@@ -123,6 +123,7 @@
     if (btn.dataset.view === 'projects') refreshDecisions();
     if (btn.dataset.view === 'settings') { refreshBackups(); refreshMcp(); }
     if (btn.dataset.view === 'mission') refreshMissionControl();
+    if (btn.dataset.view === 'wealth') refreshWealth();
   });
 
   // ---- Chat ----
@@ -774,6 +775,8 @@
               if (p.omega?.safety_mode && p.omega.safety_mode !== 'normal') lines.push(`<li><strong>Safety plane: ${esc(p.omega.safety_mode)}</strong>${p.omega.safety_reason ? ' — ' + esc(p.omega.safety_reason) : ''}</li>`);
               if (p.omega?.escalated_conflicts) lines.push(`<li>${esc(p.omega.escalated_conflicts)} agent conflict(s) escalated unresolved (OMEGA governance).</li>`);
               if (p.omega?.active_robot_missions) lines.push(`<li>${esc(p.omega.active_robot_missions)} active robot mission(s)${p.omega.robot_faults ? `, ${esc(p.omega.robot_faults)} fleet fault(s)` : ''}.</li>`);
+              if (b.wealth?.top_opportunity) lines.push(`<li><strong>Top wealth opportunity:</strong> ${esc(b.wealth.top_opportunity.name)} (score ${esc(b.wealth.top_opportunity.score)}) — see Wealth command centre.</li>`);
+              if (b.wealth?.deadlines_30d) lines.push(`<li><strong>${esc(b.wealth.deadlines_30d)} wealth deadline(s) within 30 days.</strong></li>`);
               return lines.length ? '<ul>' + lines.join('') + '</ul>' : '<div class="muted">Registers quiet. Open Mission Control for the full partner picture.</div>'; })()}
           </div>
           <div class="card"><h4>Breaking news</h4>
@@ -963,6 +966,47 @@
         box.classList.remove('hidden');
       } catch (err) { toast(err.message); }
     }
+  });
+
+  // ---- Wealth 2027 (Billionaire charter) ----
+  async function refreshWealth() {
+    const box = $('#wealth-overview');
+    if (!box) return;
+    try {
+      const [centre, daily] = await Promise.all([
+        api('/api/wealth/command-centre'),
+        api('/api/wealth/daily-briefing')]);
+      const pos = centre.dashboard_1_wealth_position || {};
+      const target = (centre.dashboard_5_wealth_target || {}).target || {};
+      const gap = (centre.dashboard_5_wealth_target || {}).gap_to_target;
+      const opps = (centre.dashboard_3_opportunities || {}).top_scored || [];
+      const assessments = (centre.dashboard_4_projects || {}).assessments || [];
+      const deadlines = daily.approaching_deadlines || [];
+      box.innerHTML = `
+        <div class="card"><h4>Verified net worth (mixed currencies — split before relying)</h4>
+          <div class="briefing-note">${esc(pos.verified_net_worth_mixed_currencies ?? 0)}</div>
+          <div class="item-meta">${esc(pos.warning || '')}</div></div>
+        <div class="card"><h4>Billionaire target</h4>
+          <div class="briefing-note">${target.status === 'not_set'
+            ? 'Not set — Sir to confirm NGN 1bn vs USD 1bn (never assumed).'
+            : `${esc(target.amount)} ${esc(target.currency || '')} by ${esc(target.target_date || '')}${target.confirmed ? '' : ' (UNCONFIRMED)'}`}</div>
+          <div class="item-meta">${gap === null || gap === undefined ? 'Gap shown only for a confirmed target.' : 'Gap to target: ' + esc(gap)}</div></div>
+        <div class="card"><h4>Top opportunities (score /100)</h4>
+          ${opps.length ? '<ul>' + opps.map(o => `<li><strong>${esc(o.name)}</strong> — ${esc(o.organisation || '')} (score ${esc(o.total_score ?? 'unscored')}, amount ${esc(o.amount_label || 'unknown')})</li>`).join('') + '</ul>'
+            : '<div class="muted">No opportunities recorded yet. Run a radar scan or add one via chat.</div>'}</div>
+        <div class="card"><h4>Deadlines within 30 days</h4>
+          ${deadlines.length ? '<ul>' + deadlines.map(d => `<li><strong>${esc(d.name)}</strong> — ${esc(d.deadline_at)} (in ${esc(d.days_remaining)} day(s))</li>`).join('') + '</ul>'
+            : '<div class="muted">None recorded.</div>'}
+          <div class="item-meta">${esc(centre.honesty_note || '')}</div></div>
+        <div class="card"><h4>Commercialisation pipeline</h4>
+          ${assessments.length ? '<ul>' + assessments.map(a => `<li><strong>${esc(a.project_name)}</strong> — class ${esc(a.classification)}, priority ${esc(a.priority)}: ${esc(a.buyer || 'buyer to validate')}</li>`).join('') + '</ul>'
+            : '<div class="muted">Seed the charter projects via chat: “seed the billionaire charter data”.</div>'}</div>`;
+    } catch (err) {
+      box.innerHTML = `<div class="empty">Wealth centre could not be loaded: ${esc(err.message)}</div>`;
+    }
+  }
+  document.addEventListener('click', (e) => {
+    if (e.target && e.target.id === 'wealth-refresh') refreshWealth();
   });
 
   // ---- Mission Control ----

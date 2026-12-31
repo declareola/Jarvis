@@ -111,6 +111,12 @@ def build_system_prompt(user_message: str, include_full_charter: bool = False, s
         parts.append(addendum)
     parts.append(COMMUNICATION_PROTOCOL)
     parts.append(REPORTING_STANDARD)
+    try:
+        import agentframework
+
+        parts.append(agentframework.framework_prompt())
+    except Exception:  # noqa: BLE001 - framework text must never break a turn
+        pass
 
     try:
         priorities = [p for p in list_priorities() if not sensitive_content(p["title"])]

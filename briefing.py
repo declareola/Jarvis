@@ -343,6 +343,22 @@ def build_briefing(now: datetime | None = None, calendar_days: int = 7) -> dict[
     if recommended:
         notes.append(f"Suggested next step (from the register; verify before relying): {recommended}")
 
+    # Billionaire 2027: top scored opportunity + approaching deadlines only —
+    # the full command centre lives at GET /api/wealth/command-centre.
+    wealth_section: dict[str, Any] = {"configured": True, "top_opportunity": None,
+                                       "deadlines_30d": 0, "error": None}
+    try:
+        import wealth as wealth_module
+
+        daily = wealth_module.daily_wealth_briefing(moment)
+        wealth_section["top_opportunity"] = (daily["top_opportunities"][0]
+                                             if daily["top_opportunities"] else None)
+        wealth_section["deadlines_30d"] = daily["counts"]["deadlines_30d"]
+        wealth_section["opportunity_count"] = daily["counts"]["total_opportunities"]
+    except Exception as exc:  # noqa: BLE001 - wealth section must never break the briefing
+        wealth_section = {"configured": False, "top_opportunity": None,
+                          "deadlines_30d": 0, "error": str(exc)}
+
     return {
         "generated_at": utc_iso(moment),
         "generated_lagos": format_lagos(moment),
@@ -381,6 +397,7 @@ def build_briefing(now: datetime | None = None, calendar_days: int = 7) -> dict[
         "recommended_next": recommended,
         "recommended_actions": recommended_actions,
         "decisions_for_sir": decisions_for_sir,
+        "wealth": wealth_section,
         "notes": notes,
     }
 
