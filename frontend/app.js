@@ -65,6 +65,7 @@
     $('#shell').classList.remove('hidden');
     try { await loadStatus(); } catch {}
     await Promise.all([loadMessages(), refreshAll()]);
+    flushPendingChat();
     pollNotifications();
     setInterval(refreshApprovals, 12000);
     setInterval(pollNotifications, 15000);
@@ -91,6 +92,8 @@
       'Home Assistant': status.home_assistant_configured ? 'Configured' : 'Not configured',
       'Browser automation': status.browser ? (status.browser.available ? 'Ready' : status.browser.detail) : 'Unknown',
       'Mission Control': status.mission_control ? `${status.mission_control.tasks?.open || 0} open task(s), ${status.mission_control.missions?.active || 0} active mission(s), ${status.mission_control.assets?.total || 0} equipment asset(s)` : 'Unknown',
+      'Breaking news': status.news ? (status.news.configured ? `${status.news.feeds} feed(s), every ${status.news.poll_every_minutes} min` : 'Off (set JARVIS_NEWS_ENABLED=1)') : 'Unknown',
+      'Access': status.access ? `PWA ${status.access.pwa ? 'ready' : 'no'} · offline queue ${status.access.offline_chat_queue ? 'on' : 'off'} · web cron ${status.access.cron_tick ? 'on' : 'off (local loop runs chores)'}` : 'Unknown',
       'Document index': status.documents ? `${status.documents.files} file(s), ${status.documents.chunks} chunk(s)` : 'Unknown',
       'Embedding model': status.embed_model || '—',
       'Daily briefing time': status.briefing_time || '07:00',
@@ -128,6 +131,24 @@
     wrap.className = `msg ${role}`;
     wrap.innerHTML = `<div class="who">${role === 'user' ? 'Sir' : 'JARVIS'}</div><div class="bubble"></div>`;
     wrap.querySelector('.bubble').textContent = content;
+    if (role === 'assistant') {
+      const fb = document.createElement('div');
+      fb.className = 'feedback-row';
+      fb.innerHTML = '<button type="button" class="btn small ghost" data-fb="1">Helpful</button><button type="button" class="btn small ghost" data-fb="-1">Not helpful</button>';
+      fb.addEventListener('click', async (e) => {
+        const btn = e.target.closest('button');
+        if (!btn || btn.disabled) return;
+        try {
+          await api('/api/feedback', { method: 'POST', body: { message_id: '', rating: Number(btn.dataset.fb), note: '' } });
+          fb.innerHTML = '';
+          const done = document.createElement('span');
+          done.className = 'muted';
+          done.textContent = btn.dataset.fb === '1' ? 'Thanks — noted as helpful.' : 'Thanks — JARVIS will review this pattern.';
+          fb.appendChild(done);
+        } catch (err) { toast('Could not save feedback: ' + err.message); }
+      });
+      wrap.appendChild(fb);
+    }
     $('#chat-messages').appendChild(wrap);
     $('#chat-messages').scrollTop = $('#chat-messages').scrollHeight;
     return wrap;
@@ -164,15 +185,59 @@
     el.style.height = 'auto';
     el.style.height = Math.min(el.scrollHeight, 180) + 'px';
   });
+  // ---- Offline send queue: messages composed without a connection are saved
+  // on this device and delivered automatically when the connection returns.
+  const QUEUE_KEY = 'jarvis_pending_chat';
+  function loadPendingChat() { try { return JSON.parse(localStorage.getItem(QUEUE_KEY) || '[]'); } catch { return []; } }
+  function savePendingChat(items) { try { localStorage.setItem(QUEUE_KEY, JSON.stringify(items)); } catch {} }
+  function queuePendingChat(message) {
+    const items = loadPendingChat();
+    items.push({ message, queued_at: new Date().toISOString() });
+    savePendingChat(items);
+    updateConnPill();
+  }
+  let flushingChat = false;
+  async function flushPendingChat() {
+    if (flushingChat || !navigator.onLine) return;
+    flushingChat = true;
+    try {
+      while (loadPendingChat().length && navigator.onLine) {
+        const [first] = loadPendingChat();
+        const ok = await deliverChatMessage(first.message, true);
+        if (!ok) break; // still offline/unreachable: keep the queue intact
+        savePendingChat(loadPendingChat().slice(1));
+      }
+    } finally { flushingChat = false; updateConnPill(); }
+  }
+  function updateConnPill() {
+    const pill = $('#conn-pill'); const text = $('#conn-text');
+    if (!pill || !text) return;
+    const queued = loadPendingChat().length;
+    const online = navigator.onLine;
+    pill.classList.toggle('offline', !online);
+    text.textContent = online ? (queued ? `Online · ${queued} queued` : 'Online') : (queued ? `Offline · ${queued} queued` : 'Offline');
+  }
+
   $('#chat-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const input = $('#chat-input');
     const message = input.value.trim();
     if (!message) return;
     input.value = ''; input.style.height = 'auto';
+    if (!navigator.onLine) {
+      queuePendingChat(message);
+      appendChip('Offline — message saved on this device. It will send automatically when you reconnect.', true);
+      input.focus();
+      return;
+    }
+    await deliverChatMessage(message, true);
+  });
+
+  async function deliverChatMessage(message, echoUser) {
     $('#send-btn').disabled = true;
-    appendMessage('user', message);
+    const userWrap = echoUser ? appendMessage('user', message) : null;
     const reply = appendMessage('assistant', '');
+    let delivered = false;
     let replyText = '';
     if ('speechSynthesis' in window) window.speechSynthesis.cancel();
     try {
@@ -226,13 +291,23 @@
           }
         }
       }
+      delivered = true;
     } catch (err) {
-      appendWarning('Connection error: ' + err.message);
+      const networkError = err instanceof TypeError || /failed to fetch|network error|load failed/i.test(err.message || '');
+      if (networkError) {
+        if (userWrap) userWrap.remove();
+        reply.remove();
+        queuePendingChat(message);
+        appendChip('Connection lost — message saved on this device and will send automatically when you reconnect.', true);
+      } else {
+        appendWarning('Connection error: ' + err.message);
+      }
     } finally {
       $('#send-btn').disabled = false;
       $('#chat-input').focus();
     }
-  });
+    return delivered;
+  }
   function setApprovalBanner(preview) {
     const b = $('#approval-banner');
     if (!preview) { b.classList.add('hidden'); return; }
@@ -683,6 +758,8 @@
           <div class="card"><h4>Equipment &amp; automation</h4>
             ${briefingList(b.equipment?.maintenance_due, a => `<li>Maintenance due: ${esc(a.name)}</li>`)}
             <div class="item-meta">${esc(b.equipment?.total ?? 0)} asset(s) · ${esc(b.equipment?.offline?.length ?? 0)} offline · ${esc(b.automation?.enabled_workflows ?? 0)} workflow(s) enabled${b.automation?.recent_failed_runs ? ' · ' + esc(b.automation.recent_failed_runs) + ' recent failed run(s)' : ''}</div></div>
+          <div class="card"><h4>Breaking news</h4>
+            ${b.news?.configured ? (b.news.has_breaking ? `<div class="briefing-note">${esc(b.news.breaking_count)} breaking item(s) since last seen:</div>` + briefingList(b.news.breaking, n => `<li><strong>${esc(n.title)}</strong> — ${esc(n.source || '')}</li>`) : briefingList((b.news.latest || []).slice(0, 5), n => `<li>${esc(n.title)} <span class="item-meta">(${esc(n.source || '')})</span></li>`)) : '<div class="muted">Not monitoring. Set JARVIS_NEWS_ENABLED=1 and JARVIS_NEWS_FEEDS.</div>'}</div>
           <div class="card"><h4>Calendar today</h4>
             ${cal.configured ? (cal.error ? `<div class="error">${esc(cal.error)}</div>` : briefingList(cal.today, ev => `<li>${esc(ev.title)} — ${esc(ev.start_lagos)}</li>`) + `<div class="item-meta">Next up: ${esc((cal.upcoming || []).slice(0,3).map(e => e.title).join('; ') || 'none')}</div>`) : '<div class="muted">Not configured. Set JARVIS_CALENDAR_ICS_URL, JARVIS_CALENDAR_ICS_FILE, or GOOGLE_ACCESS_TOKEN.</div>'}</div>
           <div class="card"><h4>Recent email</h4>
@@ -919,6 +996,7 @@
   async function refreshMissionControl() {
     try {
       const [d, contacts] = await Promise.all([api('/api/mission-control'), api('/api/contacts')]);
+      refreshNews(); refreshLearning();
       const o = d.overview || {};
       $('#mc-overview').innerHTML = [
         mcCard('Open tasks', o.tasks?.open ?? 0, `${o.tasks?.overdue ?? 0} overdue · ${o.tasks?.due_next_7_days ?? 0} due in 7 days`),
@@ -1000,6 +1078,67 @@
       $('#mc-overview').innerHTML = `<div class="empty">Mission Control could not be loaded: ${esc(err.message)}</div>`;
     }
   }
+  // ---- Breaking news & learning cards (Mission Control) ----
+  async function refreshNews() {
+    const box = $('#news-output');
+    if (!box) return;
+    try {
+      const [breaking, latest] = await Promise.all([api('/api/news/breaking?limit=5'), api('/api/news?limit=10')]);
+      const list = (items, tag) => (items || []).length ? items.map(n => `
+        <div class="item"><div class="item-main">
+          <div class="item-title">${tag ? '<span class="tag warn">BREAKING</span>' : ''}${esc(n.title)}</div>
+          <div class="item-meta">${esc(n.source || '')}${n.published_at ? ' · ' + esc(timeShort(n.published_at)) : ''} · fetched ${esc(timeShort(n.fetched_at))}${n.link ? ` · <a href="${esc(n.link)}" target="_blank" rel="noopener">source</a>` : ''}</div>
+          ${n.summary ? `<div class="item-meta">${esc(String(n.summary).slice(0, 220))}</div>` : ''}
+        </div></div>`).join('') : '<div class="empty">Nothing here yet.</div>';
+      let html = '';
+      if (!breaking.configured) html += '<div class="empty">Breaking-news monitoring is off. Set JARVIS_NEWS_ENABLED=1 and JARVIS_NEWS_FEEDS in .env (defaults: BBC, Al Jazeera, Premium Times, Guardian).</div>';
+      html += `<h4>Breaking${breaking.unseen_count ? ` (${breaking.unseen_count} unseen)` : ''}</h4>` + list(breaking.items, true);
+      html += '<h4 style="margin-top:12px">Latest headlines</h4>' + list(latest.items, false);
+      box.innerHTML = html;
+    } catch (err) { box.innerHTML = `<div class="empty">${esc(err.message)}</div>`; }
+  }
+  async function refreshLearning() {
+    const box = $('#learning-output');
+    if (!box) return;
+    try {
+      const r = await api('/api/learning/review');
+      const fb = r.feedback || {};
+      const mu = r.memory_usage || {};
+      const proposals = r.proposals || [];
+      box.innerHTML = `<div class="muted">${esc(r.summary || '')}</div>`
+        + `<div class="item-meta" style="margin-top:6px">Feedback: ${esc(fb.up ?? 0)} helpful · ${esc(fb.down ?? 0)} not helpful · Memories in active use: ${esc(mu.ever_used ?? 0)}/${esc(mu.total ?? 0)}${r.created_at ? ' · last review ' + esc(timeShort(r.created_at)) : ''}</div>`
+        + (proposals.length ? proposals.map(p => `
+          <div class="item"><div class="item-main">
+            <div class="item-title"><span class="tag ${p.priority === 'high' ? 'warn' : ''}">${esc(p.priority)}</span>${esc(p.title)}</div>
+            <div class="item-meta">${esc(p.evidence)}</div><div class="item-meta">${esc(p.action)}</div>
+          </div></div>`).join('') : '<div class="empty">No improvement proposals right now.</div>');
+    } catch (err) { box.innerHTML = `<div class="empty">${esc(err.message)}</div>`; }
+  }
+  const newsRefreshBtn = $('#news-refresh');
+  if (newsRefreshBtn) newsRefreshBtn.addEventListener('click', refreshNews);
+  const newsPollBtn = $('#news-poll');
+  if (newsPollBtn) newsPollBtn.addEventListener('click', async () => {
+    newsPollBtn.disabled = true;
+    try {
+      const r = await api('/api/news/poll', { method: 'POST', body: {} });
+      toast(`Feeds polled: ${r.new_items} new item(s), ${r.breaking_new} breaking.`);
+      await refreshNews();
+    } catch (err) { toast('News poll failed: ' + err.message); }
+    finally { newsPollBtn.disabled = false; }
+  });
+  const newsSeenBtn = $('#news-seen');
+  if (newsSeenBtn) newsSeenBtn.addEventListener('click', async () => {
+    try { await api('/api/news/seen', { method: 'POST', body: {} }); await refreshNews(); }
+    catch (err) { toast('Could not mark news seen: ' + err.message); }
+  });
+  const learningRunBtn = $('#learning-run');
+  if (learningRunBtn) learningRunBtn.addEventListener('click', async () => {
+    learningRunBtn.disabled = true;
+    try { await api('/api/learning/review', { method: 'POST', body: {} }); await refreshLearning(); toast('Learning review saved.'); }
+    catch (err) { toast('Learning review failed: ' + err.message); }
+    finally { learningRunBtn.disabled = false; }
+  });
+
   $('#mc-refresh').addEventListener('click', refreshMissionControl);
 
   $('#task-form').addEventListener('submit', async (e) => {
@@ -1311,6 +1450,29 @@
     }
   }
   $('#mcp-refresh').addEventListener('click', () => refreshMcp(true));
+
+  // ---- Connection awareness, offline flush, PWA install ----
+  window.addEventListener('online', () => { updateConnPill(); toast('Back online.'); flushPendingChat(); });
+  window.addEventListener('offline', () => { updateConnPill(); toast('You are offline. Messages will queue on this device.'); });
+  let deferredInstall = null;
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferredInstall = e;
+    const btn = $('#install-btn');
+    if (btn) btn.classList.remove('hidden');
+  });
+  const installBtn = $('#install-btn');
+  if (installBtn) installBtn.addEventListener('click', async () => {
+    if (!deferredInstall) return;
+    deferredInstall.prompt();
+    try { await deferredInstall.userChoice; } catch {}
+    deferredInstall = null;
+    installBtn.classList.add('hidden');
+  });
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('/service-worker.js').catch(() => {});
+  }
+  updateConnPill();
 
   // ---- Boot ----
   (async () => {

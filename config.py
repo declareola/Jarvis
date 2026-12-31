@@ -44,6 +44,14 @@ def _optional_path(name: str) -> Path | None:
     return value.resolve()
 
 
+DEFAULT_NEWS_FEEDS = [
+    "http://feeds.bbci.co.uk/news/world/rss.xml",
+    "https://www.aljazeera.com/xml/rss/all.xml",
+    "https://www.premiumtimesng.com/feed",
+    "https://www.theguardian.com/world/rss",
+]
+
+
 @dataclass
 class Config:
     mode: str = field(default_factory=lambda: _env("JARVIS_MODE", "local").lower())
@@ -102,6 +110,24 @@ class Config:
     homeassistant_url: str = field(default_factory=lambda: _env("JARVIS_HOMEASSISTANT_URL").rstrip("/"))
     homeassistant_token: str = field(default_factory=lambda: _env("JARVIS_HOMEASSISTANT_TOKEN"))
 
+    # Breaking-news monitor: public RSS/Atom feeds polled on a schedule.
+    # Sir can override with JARVIS_NEWS_FEEDS (comma-separated URLs) or turn
+    # polling off with JARVIS_NEWS_ENABLED=0. Feeds are fetched through the
+    # SSRF guard, so loopback/private hosts are refused.
+    news_enabled: bool = field(default_factory=lambda: _env("JARVIS_NEWS_ENABLED", "1") not in {"0", "false", "no", "off"})
+    news_poll_minutes: int = field(default_factory=lambda: int(_env("JARVIS_NEWS_POLL_MINUTES", "15") or "15"))
+    news_feeds: list[str] = field(default_factory=list)
+
+    # Auth throttling: after this many presented-but-invalid tokens from one
+    # client in the lockout window, further attempts get HTTP 429 until the
+    # window passes. Successful logins clear the counter.
+    auth_max_failures: int = field(default_factory=lambda: int(_env("JARVIS_AUTH_MAX_FAILURES", "5") or "5"))
+    auth_lockout_seconds: int = field(default_factory=lambda: int(_env("JARVIS_AUTH_LOCKOUT_SECONDS", "60") or "60"))
+
+    # Shared secret for the scheduled cron tick (Vercel Cron on web deploys).
+    # Falls back to Vercel's built-in CRON_SECRET. Empty = cron tick disabled.
+    cron_secret: str = field(default_factory=lambda: _env("JARVIS_CRON_SECRET") or _env("CRON_SECRET"))
+
     # Optional Playwright browser automation. The Python package alone is not
     # enough: a Chromium build must also be installed (playwright install).
     browser_headless: bool = field(default_factory=lambda: _env("JARVIS_BROWSER_HEADLESS", "1") not in {"0", "false", "no", "off"})
@@ -131,6 +157,11 @@ class Config:
                 # the caller should point JARVIS_DATA_DIR at /tmp.
                 pass
         self.allowed_origins = [o.strip().rstrip("/") for o in _env("JARVIS_ALLOWED_ORIGINS").split(",") if o.strip()]
+        raw_feeds = _env("JARVIS_NEWS_FEEDS")
+        if raw_feeds:
+            self.news_feeds = [f.strip() for f in raw_feeds.split(",") if f.strip()]
+        else:
+            self.news_feeds = list(DEFAULT_NEWS_FEEDS)
         env_token = _env("JARVIS_SESSION_TOKEN")
         if env_token:
             self.session_token = env_token
@@ -220,6 +251,10 @@ class Config:
         return bool(self.homeassistant_url and self.homeassistant_token)
 
     @property
+    def news_configured(self) -> bool:
+        return self.news_enabled and bool(self.news_feeds)
+
+    @property
     def integrations_status(self) -> dict[str, bool]:
         return {
             "search": self.search_configured,
@@ -227,6 +262,7 @@ class Config:
             "email_read": self.email_read_configured,
             "email_send": self.email_send_configured,
             "home_assistant": self.homeassistant_configured,
+            "breaking_news": self.news_configured,
         }
 
     @property

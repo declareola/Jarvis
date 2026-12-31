@@ -33,6 +33,9 @@ One orchestrator and no sub-agents in version 1.
 | Semantic memory | optional embeddings endpoint (`semantic.py`, graceful fallback to FTS5) |
 | External tools | MCP bridge over stdio (`mcp_bridge.py`); approval-gated unless read-only |
 | Departments (Mission Control) | `planning.py` (missions, executive plan, risks), `research.py` (cited reports), `knowledge.py` (record graph), `analytics.py` (forecasts/anomalies/scenarios), `textintel.py` (meeting/text analysis), `engineering.py` (calculators + OpenSCAD generation), `codeintel.py` (codebase scan), `integrity.py` (SHA-256 baselines), `sysmon.py` (psutil status + security audit), `workflows.py` (validated step runs + schedules), `home.py` (Home Assistant REST), `browserops.py` (optional Playwright) — all behind the same approval/safety gates |
+| Breaking news | `news.py`: scheduled SSRF-guarded RSS/Atom polling (`webread.fetch_feed_entries`), URL dedupe, breaking heuristics, notifications + briefing section; local loop or secret-guarded `/api/cron/tick` on web deploys |
+| Learning loop | `learning.py`: reply feedback, memory-use counters on recall, weekly evidence-based self-review saved to `learning_reviews`; proposals stay advisory until Sir approves tasks |
+| Access | PWA (`manifest.webmanifest` + `service-worker.js`): installable, offline shell cache, API never cached, offline chat queue flushed on reconnect. Security headers + CSP + auth lockout in `security.py`/`main.py` middleware |
 
 Check licences before any commercial use. The maintained Piper project is GPL-3.0, voice models have their own terms, and openWakeWord's ready-made models are limited to non-commercial use.
 
@@ -57,6 +60,11 @@ Check licences before any commercial use. The maintained Piper project is GPL-3.
 | research_reports | id, title, question, report JSON (findings, evidence, gaps) |
 | knowledge_links | id, source_kind, source_id, source_label, relation, target_kind, target_id, target_label (unique per triple) |
 | file_snapshots | path (PK), scope, sha256, size, modified_at — integrity baselines by folder scope |
+| news_items | id, url (unique), title, source, summary, published_at, fetched_at, is_breaking, seen |
+| security_events | id, kind (auth_lockout, origin_rejected…), detail, created_at |
+| feedback | id, message_id, rating (1/-1), note, created_at |
+| learning_reviews | id, report JSON, created_at |
+| memories (+use_count, last_used_at) | recall counters feeding the learning loop |
 
 Backups are dated SQLite files under `data/backups/` (online backup API);
 deleted files move to `data/trash/` instead of being erased.

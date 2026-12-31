@@ -33,7 +33,7 @@ configure calendar/email credentials, and the one-week daily-use trial (M3).
 - [x] Action log view
 
 ## M3: Prove it
-- [x] Automated suite: 84 tests (`python -m pytest -q`), incl. restore round-trip, the capability pack and Mission Control
+- [x] Automated suite: 94 tests (`python -m pytest -q`), incl. restore round-trip, the capability pack, Mission Control and Access/Security/News/Learning
 - [x] Back up the database and restore it (Settings → Backup & restore)
 - [ ] Use daily for one week and log failures *(Sir)*
 - [ ] Fix the top five failures from that week *(after the trial)*
@@ -76,3 +76,13 @@ configure calendar/email credentials, and the one-week daily-use trial (M3).
 - [x] Browser automation via Playwright (`browserops.py`), SSRF-guarded, plain failure until Chromium is installed
 - [ ] Install Playwright Chromium on the target PC: `python -m playwright install chromium` *(Sir's machine)*
 - [ ] Optionally configure Home Assistant token and register real equipment/contacts *(Sir's machine)*
+
+## Access everywhere, news & learning (built)
+- [x] PWA: installable on phones, offline app shell, offline chat queue with auto-send on reconnect, connection pill
+- [x] Web deploy: Vercel static PWA routes + secret-guarded cron tick for scheduled chores
+- [x] Hardening: CSP/nosniff/no-frame/HSTS headers, API no-store, per-device token lockout, security-event log, exposure checks in the audit
+- [x] Breaking-news monitor: scheduled feed polling, dedupe, breaking flags, notifications, briefing + Mission Control cards
+- [x] Learning loop: reply feedback buttons, memory-use tracking on recall, weekly/on-demand learning reviews, `record_learning` lessons
+- [ ] Install JARVIS on Sir's phone from the browser (Add to Home Screen) and test offline there *(Sir's machine)*
+- [ ] On Vercel, set `JARVIS_SESSION_TOKEN` + `JARVIS_CRON_SECRET` (and model/search keys) *(Sir's hosting account)*
+- [ ] Tune `JARVIS_NEWS_FEEDS` to Sir's preferred sources *(Sir's machine; defaults work out of the box)*

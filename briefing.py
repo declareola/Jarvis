@@ -176,7 +176,23 @@ def build_briefing(now: datetime | None = None, calendar_days: int = 7) -> dict[
     else:
         notes.append("Email is not configured. Set GOOGLE_ACCESS_TOKEN for Gmail, or the JARVIS_IMAP_* settings.")
 
-    recommended = _recommend(priorities, projects, due_now, stale, overdue_tasks, blocked_missions)
+    # Breaking news: unseen breaking stories first, then the latest headlines.
+    try:
+        import news as news_module
+
+        news_section = news_module.news_brief()
+    except Exception as exc:  # noqa: BLE001 - news must never break the briefing
+        news_section = {"breaking": [], "latest": [], "breaking_count": 0, "has_breaking": False,
+                        "configured": False, "error": f"News unavailable ({exc.__class__.__name__})"}
+    if news_section.get("has_breaking"):
+        notes.append(
+            f"{news_section['breaking_count']} breaking news item(s) since last seen: "
+            + "; ".join(item["title"][:80] for item in news_section["breaking"][:2])
+        )
+    elif not news_section.get("configured"):
+        notes.append("Breaking-news monitoring is off. Set JARVIS_NEWS_FEEDS (or leave the defaults) and JARVIS_NEWS_ENABLED=1 to follow current headlines.")
+
+    recommended = _recommend(priorities, projects, due_now, stale, overdue_tasks, blocked_missions, news_section)
     if recommended:
         notes.append(f"Suggested next step (from the register; verify before relying): {recommended}")
 
@@ -211,6 +227,7 @@ def build_briefing(now: datetime | None = None, calendar_days: int = 7) -> dict[
             "enabled_workflows": sum(1 for w in db.list_workflows(limit=200) if w.get("enabled")),
             "recent_failed_runs": len(failed_runs),
         },
+        "news": news_section,
         "calendar": calendar,
         "email": email_section,
         "recommended_next": recommended,
@@ -225,7 +242,11 @@ def _recommend(
     stale: list[dict[str, Any]],
     overdue_tasks: list[dict[str, Any]] | None = None,
     blocked_missions: list[dict[str, Any]] | None = None,
+    news_section: dict[str, Any] | None = None,
 ) -> str:
+    if news_section and news_section.get("has_breaking"):
+        first = news_section["breaking"][0]
+        return f"Review the breaking news first: {first['title']} ({first.get('source', '')})."
     if due_now:
         return f"Handle the due reminder: {due_now[0]['text']}."
     if overdue_tasks:

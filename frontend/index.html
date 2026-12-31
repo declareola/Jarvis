@@ -2,8 +2,17 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="description" content="JARVIS — local-first personal intelligence. Chat, memory, tasks, research and breaking news, on web and mobile, online or offline.">
+  <meta name="theme-color" content="#0b1220">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="JARVIS">
   <title>JARVIS · Personal Intelligence</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icons/icon-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
@@ -41,6 +50,8 @@
       </nav>
       <div class="sidebar-foot">
         <div id="status-pill" class="status-pill"><span class="dot"></span><span id="status-text">Checking…</span></div>
+        <div id="conn-pill" class="status-pill conn-pill" title="Messages you send while offline are queued on this device and sent automatically when the connection returns."><span class="dot"></span><span id="conn-text">Online</span></div>
+        <button id="install-btn" class="btn small hidden" type="button">Install app</button>
         <div id="clock" class="clock"></div>
       </div>
     </aside>
@@ -216,6 +227,22 @@
             <div class="form-row"><button class="btn" id="browser-refresh">Check browser status</button></div>
             <form id="browser-form" class="form-row" style="margin-top:12px"><input id="browser-url" placeholder="Public page URL, e.g. https://example.com" required><button class="btn primary" type="submit">Snapshot page</button></form>
             <div id="browser-output" style="margin-top:12px"><div class="muted">Not loaded yet.</div></div>
+          </div>
+
+          <div class="card">
+            <h3>Breaking news &amp; latest headlines</h3>
+            <div class="form-row">
+              <button class="btn" id="news-refresh">Refresh headlines</button>
+              <button class="btn" id="news-poll">Poll feeds now</button>
+              <button class="btn" id="news-seen">Mark breaking as seen</button>
+            </div>
+            <div id="news-output" style="margin-top:12px"><div class="muted">Not loaded yet. Breaking items also appear in the briefing and as notifications.</div></div>
+          </div>
+
+          <div class="card">
+            <h3>Learning &amp; self-improvement</h3>
+            <div class="form-row"><button class="btn" id="learning-run">Run learning review now</button></div>
+            <div id="learning-output" style="margin-top:12px"><div class="muted">Not loaded yet. JARVIS reviews Sir's feedback, memory use and repeated failures weekly.</div></div>
           </div>
 
           <div class="card"><h3>Risks</h3><div id="mc-risks" class="list"><div class="empty">Loading…</div></div></div>

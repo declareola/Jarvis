@@ -11,13 +11,26 @@
     },
     { "src": "frontend/index.html", "use": "@vercel/static" },
     { "src": "frontend/styles.css", "use": "@vercel/static" },
-    { "src": "frontend/app.js", "use": "@vercel/static" }
+    { "src": "frontend/app.js", "use": "@vercel/static" },
+    { "src": "frontend/manifest.webmanifest", "use": "@vercel/static" },
+    { "src": "frontend/service-worker.js", "use": "@vercel/static" },
+    { "src": "frontend/offline.html", "use": "@vercel/static" },
+    { "src": "frontend/icons/icon-192.png", "use": "@vercel/static" },
+    { "src": "frontend/icons/icon-512.png", "use": "@vercel/static" },
+    { "src": "frontend/icons/apple-touch-icon.png", "use": "@vercel/static" }
   ],
   "routes": [
     { "src": "/", "dest": "/frontend/index.html" },
     { "src": "/styles.css", "dest": "/frontend/styles.css" },
     { "src": "/app.js", "dest": "/frontend/app.js" },
+    { "src": "/manifest.webmanifest", "dest": "/frontend/manifest.webmanifest" },
+    { "src": "/service-worker.js", "dest": "/frontend/service-worker.js", "headers": { "Cache-Control": "no-cache", "Service-Worker-Allowed": "/" } },
+    { "src": "/offline.html", "dest": "/frontend/offline.html" },
+    { "src": "/icons/(.*)", "dest": "/frontend/icons/$1" },
     { "src": "/(.*)", "dest": "/api/index.py" }
+  ],
+  "crons": [
+    { "path": "/api/cron/tick", "schedule": "*/15 * * * *" }
   ],
   "env": {
     "JARVIS_MODE": "cloud",

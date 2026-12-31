@@ -6,6 +6,7 @@ import json
 import sqlite3
 import uuid
 from contextlib import contextmanager
+from datetime import timedelta
 from typing import Any, Iterator
 
 from config import CONFIG
@@ -73,7 +74,9 @@ CREATE TABLE IF NOT EXISTS memories (
     source TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'confirmed',
     expires_at TEXT,
-    updated_at TEXT NOT NULL
+    updated_at TEXT NOT NULL,
+    use_count INTEGER NOT NULL DEFAULT 0,
+    last_used_at TEXT
 );
 
 CREATE TABLE IF NOT EXISTS projects (
@@ -270,6 +273,42 @@ CREATE TABLE IF NOT EXISTS knowledge_links (
 CREATE INDEX IF NOT EXISTS idx_links_source ON knowledge_links(source_kind, source_id);
 CREATE INDEX IF NOT EXISTS idx_links_target ON knowledge_links(target_kind, target_id);
 
+CREATE TABLE IF NOT EXISTS news_items (
+    id TEXT PRIMARY KEY,
+    url TEXT NOT NULL UNIQUE,
+    title TEXT NOT NULL,
+    source TEXT NOT NULL DEFAULT '',
+    summary TEXT NOT NULL DEFAULT '',
+    published_at TEXT,
+    fetched_at TEXT NOT NULL,
+    is_breaking INTEGER NOT NULL DEFAULT 0,
+    seen INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_news_fetched ON news_items(fetched_at);
+CREATE INDEX IF NOT EXISTS idx_news_breaking ON news_items(is_breaking, seen);
+
+CREATE TABLE IF NOT EXISTS security_events (
+    id TEXT PRIMARY KEY,
+    kind TEXT NOT NULL,
+    detail TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_security_created ON security_events(created_at);
+
+CREATE TABLE IF NOT EXISTS feedback (
+    id TEXT PRIMARY KEY,
+    message_id TEXT NOT NULL DEFAULT '',
+    rating INTEGER NOT NULL,
+    note TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS learning_reviews (
+    id TEXT PRIMARY KEY,
+    report TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS document_chunks (
     id TEXT PRIMARY KEY,
     path TEXT NOT NULL,
@@ -327,6 +366,11 @@ def _migrate(conn: sqlite3.Connection) -> None:
     project_columns = {row[1] for row in conn.execute("PRAGMA table_info(projects)").fetchall()}
     if project_columns and "deadline_at" not in project_columns:
         conn.execute("ALTER TABLE projects ADD COLUMN deadline_at TEXT")
+    memory_columns = {row[1] for row in conn.execute("PRAGMA table_info(memories)").fetchall()}
+    if memory_columns and "use_count" not in memory_columns:
+        conn.execute("ALTER TABLE memories ADD COLUMN use_count INTEGER NOT NULL DEFAULT 0")
+    if memory_columns and "last_used_at" not in memory_columns:
+        conn.execute("ALTER TABLE memories ADD COLUMN last_used_at TEXT")
 
 
 def init_db(seed_if_empty: bool = True) -> None:
@@ -457,8 +501,11 @@ def search_memories(query: str, limit: int = 6) -> list[dict[str, Any]]:
                 (now,),
             ).fetchall()
             hits = [dict(r) for r in all_rows if any(t in r["content"].lower() for t in tokens)]
+            record_memory_use([h["id"] for h in hits[:limit]])
             return hits[:limit]
-    return rows_to_dicts(rows)
+    results = rows_to_dicts(rows)
+    record_memory_use([r["id"] for r in results])
+    return results
 
 
 def get_memory(memory_id: str) -> dict[str, Any] | None:
@@ -491,6 +538,8 @@ def add_memory(category: str, content: str, source: str, status: str = "confirme
             "status": status,
             "expires_at": expires_at,
             "updated_at": now,
+            "use_count": 0,
+            "last_used_at": None,
         }
         conn.execute(
             """INSERT INTO memories(id, category, content, source, status, expires_at, updated_at)
@@ -836,7 +885,8 @@ DATA_TABLES = [
     "notifications", "priorities", "email_drafts", "document_chunks", "tasks",
     "mission_steps", "missions", "workflow_runs", "workflows", "contacts",
     "asset_events", "assets", "research_reports", "file_snapshots",
-    "knowledge_links", "projects",
+    "knowledge_links", "projects", "news_items", "security_events",
+    "feedback", "learning_reviews",
 ]
 
 
@@ -1985,4 +2035,200 @@ def executive_overview() -> dict[str, Any]:
         "research_reports": len(list_research_reports(limit=500)),
         "knowledge_links": knowledge_link_count(),
         "file_snapshots": len(list_file_snapshots()),
+    }
+
+
+# ---- Breaking-news monitor ----
+
+def add_news_item(url: str, title: str, source: str, summary: str,
+                  published_at: str | None, is_breaking: bool) -> dict[str, Any] | None:
+    """Insert a news item; returns None when the URL was already stored."""
+    try:
+        _refuse_sensitive(title)
+    except Exception:  # noqa: BLE001 - a sensitive-looking headline is skipped, never stored
+        return None
+    row = {
+        "id": new_id(), "url": url[:1000], "title": title[:500], "source": source[:200],
+        "summary": summary[:1200], "published_at": published_at or None,
+        "fetched_at": utc_iso(), "is_breaking": 1 if is_breaking else 0, "seen": 0,
+    }
+    try:
+        with connect() as conn:
+            conn.execute(
+                """INSERT INTO news_items(id,url,title,source,summary,published_at,fetched_at,is_breaking,seen)
+                   VALUES (:id,:url,:title,:source,:summary,:published_at,:fetched_at,:is_breaking,:seen)""", row)
+    except Exception:  # noqa: BLE001 - duplicate URL (UNIQUE) means "already known"
+        return None
+    return row
+
+
+def list_news(limit: int = 25, breaking_only: bool = False, unseen_only: bool = False,
+              source: str = "") -> list[dict[str, Any]]:
+    clauses: list[str] = []
+    params: list[Any] = []
+    if breaking_only:
+        clauses.append("is_breaking=1")
+    if unseen_only:
+        clauses.append("seen=0")
+    if source:
+        clauses.append("source=?")
+        params.append(source)
+    where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
+    with connect() as conn:
+        rows = conn.execute(
+            f"SELECT * FROM news_items{where} ORDER BY fetched_at DESC, rowid DESC LIMIT ?", (*params, limit)
+        ).fetchall()
+    return rows_to_dicts(rows)
+
+
+def unseen_breaking_count() -> int:
+    with connect() as conn:
+        return int(conn.execute("SELECT COUNT(*) FROM news_items WHERE is_breaking=1 AND seen=0").fetchone()[0])
+
+
+def mark_news_seen(item_ids: list[str] | None = None) -> int:
+    with connect() as conn:
+        if item_ids:
+            placeholders = ",".join("?" for _ in item_ids)
+            cur = conn.execute(f"UPDATE news_items SET seen=1 WHERE id IN ({placeholders})", item_ids)
+        else:
+            cur = conn.execute("UPDATE news_items SET seen=1 WHERE seen=0")
+        return int(cur.rowcount or 0)
+
+
+def prune_old_news(older_than_days: int = 30) -> int:
+    cutoff = utc_iso(parse_utc(utc_iso()) - timedelta(days=older_than_days))
+    with connect() as conn:
+        cur = conn.execute("DELETE FROM news_items WHERE fetched_at < ?", (cutoff,))
+        return int(cur.rowcount or 0)
+
+
+def latest_news_fetch_at() -> str | None:
+    with connect() as conn:
+        row = conn.execute("SELECT MAX(fetched_at) AS m FROM news_items").fetchone()
+    return row["m"] if row and row["m"] else None
+
+
+# ---- Security events ----
+
+def add_security_event(kind: str, detail: str, dedupe_hours: int = 1) -> dict[str, Any] | None:
+    """Record a security-relevant event. Repeats of the same kind+detail
+    within the dedupe window return None instead of flooding the log."""
+    detail = detail[:300]
+    if dedupe_hours > 0:
+        cutoff = utc_iso(parse_utc(utc_iso()) - timedelta(hours=dedupe_hours))
+        with connect() as conn:
+            row = conn.execute(
+                "SELECT 1 FROM security_events WHERE kind=? AND detail=? AND created_at>? LIMIT 1",
+                (kind, detail, cutoff),
+            ).fetchone()
+        if row:
+            return None
+    row = {"id": new_id(), "kind": kind, "detail": detail, "created_at": utc_iso()}
+    with connect() as conn:
+        conn.execute("INSERT INTO security_events(id,kind,detail,created_at) VALUES (:id,:kind,:detail,:created_at)", row)
+    return row
+
+
+def list_security_events(limit: int = 50, kind: str = "") -> list[dict[str, Any]]:
+    with connect() as conn:
+        if kind:
+            rows = conn.execute(
+                "SELECT * FROM security_events WHERE kind=? ORDER BY created_at DESC LIMIT ?", (kind, limit)
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT * FROM security_events ORDER BY created_at DESC LIMIT ?", (limit,)
+            ).fetchall()
+    return rows_to_dicts(rows)
+
+
+# ---- Feedback & learning ----
+
+FEEDBACK_RATINGS = {1, -1}
+
+
+def add_feedback(message_id: str, rating: int, note: str = "") -> dict[str, Any]:
+    if rating not in FEEDBACK_RATINGS:
+        raise ValueError("rating must be 1 (helpful) or -1 (not helpful).")
+    _refuse_sensitive(note)
+    row = {"id": new_id(), "message_id": (message_id or "")[:100], "rating": rating,
+           "note": note[:500], "created_at": utc_iso()}
+    with connect() as conn:
+        conn.execute(
+            "INSERT INTO feedback(id,message_id,rating,note,created_at) VALUES (:id,:message_id,:rating,:note,:created_at)", row)
+    return row
+
+
+def feedback_stats() -> dict[str, Any]:
+    with connect() as conn:
+        up = int(conn.execute("SELECT COUNT(*) FROM feedback WHERE rating=1").fetchone()[0])
+        down = int(conn.execute("SELECT COUNT(*) FROM feedback WHERE rating=-1").fetchone()[0])
+        notes = [r["note"] for r in conn.execute(
+            "SELECT note FROM feedback WHERE rating=-1 AND note!='' ORDER BY created_at DESC LIMIT 5").fetchall()] if down else []
+    return {"up": up, "down": down, "total": up + down, "down_notes": notes}
+
+
+def save_learning_review(report: dict[str, Any]) -> dict[str, Any]:
+    row = {"id": new_id(), "report": json.dumps(report), "created_at": utc_iso()}
+    with connect() as conn:
+        conn.execute("INSERT INTO learning_reviews(id,report,created_at) VALUES (:id,:report,:created_at)", row)
+    return {**report, "review_id": row["id"], "created_at": row["created_at"]}
+
+
+def list_learning_reviews(limit: int = 5) -> list[dict[str, Any]]:
+    with connect() as conn:
+        rows = conn.execute("SELECT * FROM learning_reviews ORDER BY created_at DESC LIMIT ?", (limit,)).fetchall()
+    reviews = []
+    for row in rows_to_dicts(rows):
+        try:
+            parsed = json.loads(row["report"])
+        except (TypeError, ValueError):
+            parsed = {"raw": row["report"]}
+        reviews.append({**parsed, "review_id": row["id"], "created_at": row["created_at"]})
+    return reviews
+
+
+def latest_learning_review_at() -> str | None:
+    with connect() as conn:
+        row = conn.execute("SELECT MAX(created_at) AS m FROM learning_reviews").fetchone()
+    return row["m"] if row and row["m"] else None
+
+
+# ---- Memory use tracking (learning loop evidence) ----
+
+def record_memory_use(memory_ids: list[str]) -> None:
+    """Best-effort: bump use counters for memories recalled in a search."""
+    ids = [m for m in memory_ids if m]
+    if not ids:
+        return
+    now = utc_iso()
+    try:
+        with connect() as conn:
+            for memory_id in ids[:20]:
+                conn.execute(
+                    "UPDATE memories SET use_count=use_count+1, last_used_at=? WHERE id=?", (now, memory_id))
+    except Exception:  # noqa: BLE001 - usage tracking must never break recall
+        pass
+
+
+def memory_usage_report(limit: int = 10) -> dict[str, Any]:
+    with connect() as conn:
+        total = int(conn.execute("SELECT COUNT(*) FROM memories").fetchone()[0])
+        used = int(conn.execute("SELECT COUNT(*) FROM memories WHERE use_count>0").fetchone()[0])
+        never_rows = conn.execute(
+            "SELECT id, category, content, updated_at FROM memories WHERE use_count=0 ORDER BY updated_at ASC LIMIT ?",
+            (limit,)).fetchall()
+        top_rows = conn.execute(
+            "SELECT id, category, content, use_count, last_used_at FROM memories WHERE use_count>0 ORDER BY use_count DESC LIMIT ?",
+            (limit,)).fetchall()
+        stale_rows = conn.execute(
+            """SELECT id, category, content, updated_at, use_count FROM memories
+               WHERE status='confirmed' AND use_count<=1 AND updated_at < ? ORDER BY updated_at ASC LIMIT ?""",
+            (utc_iso(parse_utc(utc_iso()) - timedelta(days=90)), limit)).fetchall()
+    return {
+        "total": total, "ever_used": used, "never_used": total - used,
+        "most_used": rows_to_dicts(top_rows),
+        "never_used_samples": rows_to_dicts(never_rows),
+        "stale_candidates": rows_to_dicts(stale_rows),
     }

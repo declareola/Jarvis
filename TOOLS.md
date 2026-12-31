@@ -42,6 +42,10 @@
 | create_workflow / list_workflows / update_workflow / delete_workflow / run_workflow | 5 | name, definition {title, schedule, steps[]}, enabled… | Create/update/delete/run: Yes (recursive workflows refused; scheduled safe workflows auto-run, gated ones queue one approval per slot) |
 | home_status / list_home_entities / home_services / call_home_service | 5 | domain, service, entity_id, data | Service calls: Always (needs JARVIS_HOMEASSISTANT_URL + token) |
 | browser_status / browser_snapshot / browser_interact / browser_screenshot | 5 | url, action, selector… | Interact/screenshot: Yes (needs Playwright Chromium; SSRF-guarded) |
+| breaking_news / latest_news / poll_news_now | 6 | limit, source | No (SSRF-guarded public feeds; poll stores headlines and notifies on breaking items) |
+| record_feedback | 6 | message_id, rating (-1/1), note | No (feeds the learning review) |
+| learning_review | 6 | — | No (saves an evidence-based self-review with proposals) |
+| record_learning | 6 | content | No (saved as a long-term `learning` memory; secrets refused) |
 | run_command | Not planned | | |
 
 ## Contract for every tool

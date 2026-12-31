@@ -154,18 +154,42 @@ async def reminder_loop() -> None:
             fire_due_reminders()
             maybe_emit_daily_briefing()
             maybe_maintenance()
-            await asyncio.to_thread(_run_due_workflows)
+            await asyncio.to_thread(_run_due_chores)
         except Exception:  # noqa: BLE001 - keep the polling loop alive
             # The next pass will retry pending reminders; no result is invented.
             pass
         await asyncio.sleep(15)
 
 
-def _run_due_workflows() -> None:
-    """Automation scheduler: safe workflows run; gated ones queue one approval per slot."""
-    import workflows as workflows_module
+def _run_due_chores() -> dict[str, Any]:
+    """All scheduled background work, idempotent and safe to call repeatedly:
+    due workflows (safe ones run, gated ones queue one approval), due
+    breaking-news polls, and the weekly learning review. Used by the local
+    polling loop and by the secret-guarded web cron tick."""
+    results: dict[str, Any] = {}
+    try:
+        import workflows as workflows_module
 
-    workflows_module.run_due_workflows()
+        results["workflows"] = workflows_module.run_due_workflows()
+    except Exception as exc:  # noqa: BLE001 - one failing chore must not stop the rest
+        results["workflows_error"] = f"{exc.__class__.__name__}: {exc}"
+    try:
+        import news as news_module
+
+        polled = news_module.poll_due()
+        if polled is not None:
+            results["news"] = {"new_items": polled.get("new_items", 0), "breaking_new": polled.get("breaking_new", 0)}
+    except Exception as exc:  # noqa: BLE001
+        results["news_error"] = f"{exc.__class__.__name__}: {exc}"
+    try:
+        import learning as learning_module
+
+        review = learning_module.maybe_weekly_review()
+        if review is not None:
+            results["learning_review"] = {"proposals": len(review.get("proposals", []))}
+    except Exception as exc:  # noqa: BLE001
+        results["learning_error"] = f"{exc.__class__.__name__}: {exc}"
+    return results
 
 
 @asynccontextmanager
@@ -352,8 +376,30 @@ def create_app() -> FastAPI:
             try:
                 check_origin(request)
             except HTTPException as exc:
+                try:
+                    from db import add_security_event
+
+                    origin = (request.headers.get("origin") or "")[:120]
+                    add_security_event("origin_rejected", f"Origin '{origin}' refused for {request.url.path}.")
+                except Exception:  # noqa: BLE001 - logging must never break the guard
+                    pass
                 return JSONResponse({"detail": exc.detail}, status_code=exc.status_code)
-        return await call_next(request)
+        response = await call_next(request)
+        # Hardening headers on every response; API data is never cached.
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+            "img-src 'self' data:; font-src 'self'; connect-src 'self'; "
+            "object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+        )
+        if request.url.path.startswith("/api/"):
+            response.headers["Cache-Control"] = "no-store"
+        forwarded_proto = (request.headers.get("x-forwarded-proto") or "").lower()
+        if request.url.scheme == "https" or forwarded_proto == "https":
+            response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+        return response
 
     def auth(request: Request) -> str:
         return verify_token(request)
@@ -379,6 +425,28 @@ def create_app() -> FastAPI:
     @app.get("/app.js", include_in_schema=False)
     def app_js():
         return FileResponse(FRONTEND / "app.js")
+
+    # PWA assets: installable on phones, openable offline (shell is cached by
+    # the service worker; API calls are never cached and fail plainly offline).
+    @app.get("/manifest.webmanifest", include_in_schema=False)
+    def manifest():
+        return FileResponse(FRONTEND / "manifest.webmanifest", media_type="application/manifest+json")
+
+    @app.get("/service-worker.js", include_in_schema=False)
+    def service_worker():
+        return FileResponse(FRONTEND / "service-worker.js", media_type="application/javascript",
+                            headers={"Service-Worker-Allowed": "/"})
+
+    @app.get("/offline.html", include_in_schema=False)
+    def offline_page():
+        return FileResponse(FRONTEND / "offline.html")
+
+    @app.get("/icons/{name}", include_in_schema=False)
+    def pwa_icon(name: str):
+        allowed = {"icon-192.png", "icon-512.png", "apple-touch-icon.png"}
+        if name not in allowed:
+            raise HTTPException(404, "Icon not found.")
+        return FileResponse(FRONTEND / "icons" / name, media_type="image/png")
 
     # ---- Status / auth ----
 
@@ -412,6 +480,18 @@ def create_app() -> FastAPI:
             "home_assistant_configured": CONFIG.homeassistant_configured,
             "browser": __import__("browserops").browser_status(),
             "mission_control": executive_overview(),
+            "news": {
+                "configured": CONFIG.news_configured,
+                "feeds": len(CONFIG.news_feeds),
+                "poll_every_minutes": CONFIG.news_poll_minutes,
+            },
+            "access": {
+                "pwa": True,
+                "offline_shell": True,
+                "offline_chat_queue": True,
+                "auth_throttling": True,
+                "cron_tick": bool(CONFIG.cron_secret),
+            },
         }
 
     @app.get("/api/health", include_in_schema=False)
@@ -500,6 +580,21 @@ def create_app() -> FastAPI:
             }
         except Exception as exc:  # noqa: BLE001
             checks["mission_control"] = {"ok": False, "detail": f"Mission Control registers unreadable ({exc.__class__.__name__})"}
+        try:
+            from db import latest_news_fetch_at, unseen_breaking_count
+
+            checks["breaking_news"] = {
+                "ok": CONFIG.news_configured,
+                "detail": (f"{len(CONFIG.news_feeds)} feed(s), poll every {CONFIG.news_poll_minutes} min; "
+                           f"{unseen_breaking_count()} unseen breaking; last fetch {latest_news_fetch_at() or 'never'}"
+                           if CONFIG.news_configured else "Set JARVIS_NEWS_ENABLED=1 and JARVIS_NEWS_FEEDS in .env"),
+            }
+        except Exception as exc:  # noqa: BLE001
+            checks["breaking_news"] = {"ok": False, "detail": f"News store unreadable ({exc.__class__.__name__})"}
+        checks["access_modes"] = {
+            "ok": True,
+            "detail": f"mode={CONFIG.mode}; PWA shell + offline queue on; cron tick {'enabled' if CONFIG.cron_secret else 'disabled (set JARVIS_CRON_SECRET for web schedules)'}",
+        }
         return {"ok": True, "time_lagos": format_lagos(), "checks": checks}
 
     @app.get("/api/bootstrap")
@@ -1403,6 +1498,96 @@ def create_app() -> FastAPI:
     @app.post("/api/analytics/forecast", dependencies=[Depends(auth)])
     def analytics_forecast_endpoint(body: dict[str, Any]):
         return tool_data(execute_tool("forecast_csv", body))
+
+    # ---- Breaking news / learning / cron ----
+
+    @app.get("/api/news", dependencies=[Depends(auth)])
+    def get_news(limit: int = 25, source: str = ""):
+        import news as news_module
+
+        return news_module.latest_news(limit=limit, source=source)
+
+    @app.get("/api/news/breaking", dependencies=[Depends(auth)])
+    def get_breaking_news(limit: int = 10):
+        import news as news_module
+
+        return news_module.breaking_news(limit=limit)
+
+    @app.post("/api/news/poll", dependencies=[Depends(auth)])
+    def poll_news_now():
+        import news as news_module
+
+        try:
+            return news_module.poll_feeds()
+        except news_module.NewsError as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    @app.post("/api/news/seen", dependencies=[Depends(auth)])
+    def mark_news_seen(body: dict[str, Any]):
+        from db import mark_news_seen as _mark
+
+        ids = body.get("ids") if isinstance(body.get("ids"), list) else None
+        return {"marked": _mark(ids)}
+
+    @app.post("/api/feedback", dependencies=[Depends(auth)])
+    def post_feedback(body: dict[str, Any]):
+        import learning as learning_module
+
+        rating = body.get("rating")
+        if rating not in (1, -1):
+            raise HTTPException(400, "rating must be 1 (helpful) or -1 (not helpful).")
+        try:
+            return learning_module.record_feedback(str(body.get("message_id") or ""), int(rating), str(body.get("note") or ""))
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    @app.get("/api/learning/review", dependencies=[Depends(auth)])
+    def get_learning_review():
+        from db import list_learning_reviews
+
+        reviews = list_learning_reviews(limit=1)
+        if reviews:
+            return reviews[0]
+        import learning as learning_module
+
+        return learning_module.learning_review(save=True)
+
+    @app.post("/api/learning/review", dependencies=[Depends(auth)])
+    def generate_learning_review():
+        import learning as learning_module
+
+        return learning_module.learning_review(save=True)
+
+    @app.get("/api/security/events", dependencies=[Depends(auth)])
+    def get_security_events(limit: int = 50, kind: str = ""):
+        from db import list_security_events
+
+        return {"events": list_security_events(limit=max(1, min(limit, 200)), kind=kind)}
+
+    @app.get("/api/cron/tick", include_in_schema=False)
+    def cron_tick(request: Request):
+        """Secret-guarded scheduled chores for web deploys (Vercel Cron).
+
+        Runs the same idempotent chores as the local polling loop. Disabled
+        (403) until JARVIS_CRON_SECRET or CRON_SECRET is set."""
+        import hmac as _hmac
+
+        secret = CONFIG.cron_secret
+        if not secret:
+            raise HTTPException(403, "Cron tick is disabled. Set JARVIS_CRON_SECRET to enable scheduled chores on web deploys.")
+        provided = ""
+        auth_header = request.headers.get("authorization") or ""
+        if auth_header.lower().startswith("bearer "):
+            provided = auth_header[7:].strip()
+        if not provided:
+            provided = request.headers.get("x-jarvis-cron") or ""
+        if not provided or not _hmac.compare_digest(provided, secret):
+            raise HTTPException(401, "Cron secret missing or invalid.")
+        try:
+            fire_due_reminders()
+        except Exception:  # noqa: BLE001 - chores are reported, not hidden
+            pass
+        return {"ok": True, "chores": _run_due_chores()}
 
     @app.post("/api/voice/wakeword", dependencies=[Depends(auth)])
     async def voice_wakeword(audio: UploadFile = File(...)):

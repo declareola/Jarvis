@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hmac
 import re
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlparse
@@ -136,10 +137,78 @@ def resolve_approved_path(raw_path: str, must_exist: bool = False) -> Path:
     raise ValueError("Refused: path is outside approved folders or does not exist.")
 
 
+# ---- Auth throttling (brute-force guard) ----
+# Presented-but-invalid tokens are counted per client IP in a sliding window.
+# At the configured threshold the client gets HTTP 429 until the window passes.
+# A successful login clears the counter. Missing tokens (the browser gate
+# flow) are not counted, so the unlock screen can never lock Sir out by itself.
+_auth_failures: dict[str, list[float]] = {}
+
+
+def _client_ip(request: Request) -> str:
+    if request.client and request.client.host:
+        return request.client.host
+    return "unknown"
+
+
+def _prune_failures(ip: str, now: float) -> list[float]:
+    window = max(CONFIG.auth_lockout_seconds, 1)
+    stamps = [t for t in _auth_failures.get(ip, []) if now - t < window]
+    if stamps:
+        _auth_failures[ip] = stamps
+    else:
+        _auth_failures.pop(ip, None)
+    return stamps
+
+
+def auth_blocked(request: Request) -> bool:
+    return len(_prune_failures(_client_ip(request), time.monotonic())) >= max(CONFIG.auth_max_failures, 1)
+
+
+def auth_failure_count(request: Request) -> int:
+    return len(_prune_failures(_client_ip(request), time.monotonic()))
+
+
+def record_auth_failure(request: Request) -> int:
+    ip = _client_ip(request)
+    now = time.monotonic()
+    stamps = _prune_failures(ip, now)
+    stamps.append(now)
+    _auth_failures[ip] = stamps
+    return len(stamps)
+
+
+def clear_auth_failures(request: Request) -> None:
+    _auth_failures.pop(_client_ip(request), None)
+
+
+def reset_auth_throttle() -> None:
+    """Test hook: forget every recorded failure."""
+    _auth_failures.clear()
+
+
 def verify_token(request: Request) -> str:
     token = request.headers.get("X-Jarvis-Token") or request.cookies.get("jarvis_token")
-    if not token or not CONFIG.session_token or not hmac.compare_digest(token, CONFIG.session_token):
+    if auth_blocked(request):
+        raise HTTPException(
+            status_code=429,
+            detail="Too many failed unlock attempts from this device. Wait a minute and try again.",
+        )
+    if not CONFIG.session_token or not token or not hmac.compare_digest(token, CONFIG.session_token):
+        if token:  # only presented-but-wrong tokens count toward the lockout
+            failures = record_auth_failure(request)
+            if failures >= max(CONFIG.auth_max_failures, 1):
+                try:
+                    import db as _db
+
+                    _db.add_security_event(
+                        "auth_lockout",
+                        f"Client {_client_ip(request)} locked out after {failures} failed token attempts.",
+                    )
+                except Exception:  # noqa: BLE001 - logging must never break auth
+                    pass
         raise HTTPException(status_code=401, detail="Invalid or missing session token.")
+    clear_auth_failures(request)
     return token
 
 

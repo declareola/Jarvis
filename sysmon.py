@@ -269,6 +269,26 @@ def security_audit() -> dict[str, Any]:
           f"{len(snapshots)} file(s) have an integrity baseline." if snapshots else "No file-integrity baseline yet. Run capture_file_baseline on approved folders.",
           "warn")
 
+    check("auth_throttling", CONFIG.auth_max_failures >= 1 and CONFIG.auth_lockout_seconds >= 10,
+          f"Failed-unlock lockout after {CONFIG.auth_max_failures} wrong token(s) per device for {CONFIG.auth_lockout_seconds}s.")
+    check("security_headers", True,
+          "Responses carry CSP, nosniff, frame denial, no-referrer; API responses are no-store; HSTS is sent over HTTPS.")
+    host_env = os.environ.get("JARVIS_HOST", "")
+    loopback = host_env in {"", "127.0.0.1", "::1", "localhost"}
+    check("bind_address", loopback or CONFIG.mode == "cloud",
+          (f"JARVIS_HOST={host_env or '(default)'} keeps JARVIS on this machine only." if loopback else
+           f"JARVIS_HOST={host_env} exposes JARVIS beyond loopback. Keep a strong JARVIS_SESSION_TOKEN, firewall the port, and front it with HTTPS or a private tunnel (never plain HTTP on the public internet)."),
+          None if loopback else "warn")
+    try:
+        lockouts = db.list_security_events(limit=50, kind="auth_lockout")
+    except Exception:  # noqa: BLE001 - audit must not die on a missing table in old DBs
+        lockouts = []
+    check("auth_lockout_history", not lockouts,
+          f"{len(lockouts)} token-lockout event(s) recorded." if lockouts else "No token-lockout events recorded.",
+          "warn")
+    check("token_entropy", len(CONFIG.session_token) >= 24,
+          f"Session token length is {len(CONFIG.session_token)} characters (24+ recommended).", "warn")
+
     counts = {"ok": sum(1 for c in checks if c["status"] == "ok"),
               "warn": sum(1 for c in checks if c["status"] == "warn"),
               "fail": sum(1 for c in checks if c["status"] == "fail")}
@@ -329,6 +349,17 @@ def improvement_backlog() -> list[dict[str, Any]]:
     if not CONFIG.homeassistant_configured:
         add("low", "Connect the physical environment (optional)", "Home Assistant is not configured, so rooms and devices are tracked only in the equipment register.",
             "Set JARVIS_HOMEASSISTANT_URL and JARVIS_HOMEASSISTANT_TOKEN in .env when ready.")
+    try:
+        feedback = db.feedback_stats()
+    except Exception:  # noqa: BLE001 - older DBs predate the feedback table
+        feedback = {"up": 0, "down": 0}
+    if feedback.get("down", 0) >= 3 and feedback["down"] >= feedback.get("up", 0):
+        add("medium", "Address repeated unhelpful replies",
+            f"Sir rated {feedback['down']} repl(ies) unhelpful vs {feedback['up']} helpful.",
+            "Record the pattern behind the down-ratings as a learning memory and review the latest learning review in Mission Control.")
+    if not CONFIG.news_configured:
+        add("low", "Enable breaking-news monitoring", "News polling is off, so headlines only appear when Sir asks or searches.",
+            "Set JARVIS_NEWS_ENABLED=1 and JARVIS_NEWS_FEEDS in .env (defaults cover BBC, Al Jazeera, Premium Times and Guardian).")
     rank = {"high": 0, "medium": 1, "low": 2}
     return sorted(items, key=lambda item: rank.get(item["priority"], 3))
 

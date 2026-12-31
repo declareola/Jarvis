@@ -1518,6 +1518,57 @@ def _browser_screenshot(args: dict[str, Any]) -> dict[str, Any]:
     return _tool_result(True, result)
 
 
+def _breaking_news(args: dict[str, Any]) -> dict[str, Any]:
+    import news as news_module
+
+    return _tool_result(True, news_module.breaking_news(limit=int(args.get("limit", 10))))
+
+
+def _latest_news(args: dict[str, Any]) -> dict[str, Any]:
+    import news as news_module
+
+    return _tool_result(True, news_module.latest_news(limit=int(args.get("limit", 25)),
+                                                      source=str(args.get("source", ""))))
+
+
+def _poll_news_now(_args: dict[str, Any]) -> dict[str, Any]:
+    import news as news_module
+
+    try:
+        result = news_module.poll_feeds()
+    except news_module.NewsError as exc:
+        raise ToolError(str(exc)) from exc
+    return _tool_result(True, result)
+
+
+def _record_feedback(args: dict[str, Any]) -> dict[str, Any]:
+    import learning as learning_module
+
+    try:
+        result = learning_module.record_feedback(str(args.get("message_id", "")),
+                                                  int(args.get("rating", 0)),
+                                                  str(args.get("note", "")))
+    except ValueError as exc:
+        raise ToolError(str(exc)) from exc
+    return _tool_result(True, result)
+
+
+def _learning_review(_args: dict[str, Any]) -> dict[str, Any]:
+    import learning as learning_module
+
+    return _tool_result(True, learning_module.learning_review(save=True))
+
+
+def _record_learning(args: dict[str, Any]) -> dict[str, Any]:
+    import learning as learning_module
+
+    try:
+        result = learning_module.record_learning(str(args.get("content", "")))
+    except ValueError as exc:
+        raise ToolError(str(exc)) from exc
+    return _tool_result(True, result)
+
+
 # ---- Registry ----
 
 
@@ -2207,6 +2258,43 @@ TOOLS: dict[str, dict[str, Any]] = {
             "url": {"type": "string"}, "path": {"type": "string", "description": "PNG path inside approved folders"},
         }, ["url", "path"]),
         "handler": _browser_screenshot, "approval": True, "timeout": 45.0,
+    },
+    "breaking_news": {
+        "description": "List breaking-news items the monitor has flagged (unseen first in the briefing). Read-only.",
+        "parameters": _schema({"limit": {"type": "integer", "minimum": 1, "maximum": 50}}, []),
+        "handler": _breaking_news, "approval": False, "timeout": 10.0,
+    },
+    "latest_news": {
+        "description": "List the latest headlines from the monitored news feeds, newest first. Read-only.",
+        "parameters": _schema({
+            "limit": {"type": "integer", "minimum": 1, "maximum": 100},
+            "source": {"type": "string"},
+        }, []),
+        "handler": _latest_news, "approval": False, "timeout": 10.0,
+    },
+    "poll_news_now": {
+        "description": "Poll all configured news feeds now, store new headlines and flag breaking stories. SSRF-guarded public feeds only.",
+        "parameters": _schema({}, []),
+        "handler": _poll_news_now, "approval": False, "timeout": 60.0,
+    },
+    "record_feedback": {
+        "description": "Record Sir's up/down rating of a JARVIS reply (1 helpful, -1 not helpful) with an optional note. Feeds the learning review.",
+        "parameters": _schema({
+            "message_id": {"type": "string"},
+            "rating": {"type": "integer", "enum": [-1, 1]},
+            "note": {"type": "string"},
+        }, ["rating"]),
+        "handler": _record_feedback, "approval": False, "timeout": 10.0,
+    },
+    "learning_review": {
+        "description": "Run JARVIS's self-improvement review: feedback balance, memory usage, repeated tool failures and concrete improvement proposals. Saves the review.",
+        "parameters": _schema({}, []),
+        "handler": _learning_review, "approval": False, "timeout": 30.0,
+    },
+    "record_learning": {
+        "description": "Save a durable lesson (a correction or rule Sir states) as a long-term learning memory so future replies honour it.",
+        "parameters": _schema({"content": {"type": "string", "minLength": 1}}, ["content"]),
+        "handler": _record_learning, "approval": False, "timeout": 10.0,
     },
 }
 
