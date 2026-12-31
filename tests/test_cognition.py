@@ -246,6 +246,23 @@ def test_cognition_endpoints_wired():
     assert plans.status_code in (200, 401)
 
 
+def test_autonomy_table_migration_adds_created_at(jarvis_env):
+    """A DB created from the pre-fix schema (no created_at) must heal on
+    init_db instead of failing every autonomy call with OperationalError."""
+    with db.connect() as conn:
+        conn.execute("DROP TABLE autonomy_policies")
+        conn.execute("CREATE TABLE autonomy_policies (id TEXT PRIMARY KEY, "
+                     "domain TEXT NOT NULL UNIQUE, level INTEGER NOT NULL DEFAULT 1, "
+                     "notes TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL)")
+        conn.execute("INSERT INTO autonomy_policies VALUES "
+                     "('x1','legacy_domain',1,'','2026-01-01T00:00:00Z')")
+    db.init_db()
+    policies = db.list_autonomy_policies()
+    assert policies and policies[0]["created_at"] == "2026-01-01T00:00:00Z"
+    # Seeding works after migration too.
+    assert cognition.seed_autonomy_policies()["seeded"] >= 9
+
+
 # ---- Emotive speech filter (frontend) ----
 
 APP_JS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),

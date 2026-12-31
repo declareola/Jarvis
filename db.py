@@ -742,11 +742,15 @@ def _migrate(conn: sqlite3.Connection) -> None:
                            ("mentions", ("created_at",)),
                            ("skills", ("created_at",)),
                            ("study_sessions", ("created_at", "updated_at")),
-                           ("health_logs", ("created_at", "updated_at"))):
+                           ("health_logs", ("created_at", "updated_at")),
+                           ("autonomy_policies", ("created_at",))):
         cols = {row[1] for row in conn.execute(f"PRAGMA table_info({table})").fetchall()}
         for column in missing:
             if cols and column not in cols:
                 conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} TEXT")
+    # Backfill any pre-migration autonomy rows so ordering by created_at is sane.
+    conn.execute("UPDATE autonomy_policies SET created_at = updated_at "
+                 "WHERE created_at IS NULL")
 
 
 def init_db(seed_if_empty: bool = True) -> None:
