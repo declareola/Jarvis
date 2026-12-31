@@ -134,9 +134,9 @@ def cashflow_forecast(periods: int = 3, now: datetime | None = None) -> dict[str
     expenses = db.list_expenses(limit=2000)
     months: list[str] = []
     cursor = moment.replace(day=1)
-    for _ in range(6):
+    for _ in range(6):  # trailing six months ending with the current one
         months.append(_month_key(cursor))
-        cursor = (cursor.replace(day=28) + timedelta(days=4)).replace(day=1)
+        cursor = (cursor - timedelta(days=1)).replace(day=1)
     months = sorted(set(months))
     income_series, expense_series = [], []
     for month in months:

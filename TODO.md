@@ -33,7 +33,8 @@ configure calendar/email credentials, and the one-week daily-use trial (M3).
 - [x] Action log view
 
 ## M3: Prove it
-- [x] Automated suite: 134 tests (`python -m pytest -q`), incl. restore round-trip, the capability pack, Mission Control, Access/Security/News/Learning, the operating-partner divisions, the Strategic Intelligence Institute and secure storage
+- [x] Automated suite: 135 tests (`python -m pytest -q`), incl. restore round-trip, the capability pack, Mission Control, Access/Security/News/Learning, the operating-partner divisions, the Strategic Intelligence Institute and secure storage
+- [x] Live five-case exercise run through JARVIS's own API (interlocking Institute/finance/decision/life cases; results in `docs/CASE_RUN_2026-12-31.md`) — exposed and fixed a forward-stepping forecast-window bug in `finance.cashflow_forecast` (now trailing 6 months, regression-tested)
 - [x] Back up the database and restore it (Settings → Backup & restore)
 - [ ] Use daily for one week and log failures *(Sir)*
 - [ ] Fix the top five failures from that week *(after the trial)*

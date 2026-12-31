@@ -134,6 +134,17 @@ def test_finance_picture_budgets_and_forecast(jarvis_env):
     assert db.get_invoice(invoice["id"])["status"] == "paid"
 
 
+def test_cashflow_forecast_uses_trailing_window(jarvis_env):
+    # Regression from the five-case live run: the forecast window stepped
+    # FORWARD from the current month, so historical income fell outside it
+    # and no series was produced. It must be the trailing six months.
+    for days_ago in (150, 100, 40):
+        db.add_expense(f"Fee {days_ago}d ago", 900, "NGN", "income", "consulting", _iso(-days_ago))
+    forecast = finance.cashflow_forecast(periods=2)
+    assert forecast["months_observed"][-1] == _now().strftime("%Y-%m")
+    assert "income" in forecast  # >=2 nonzero trailing months -> series forecast present
+
+
 # ---- Opportunities ----
 
 def test_opportunity_scoring_brief_and_plain_scan_failure(jarvis_env):
