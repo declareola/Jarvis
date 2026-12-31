@@ -64,3 +64,44 @@ def test_download_wake_models_gated_and_plain_failure(jarvis_env):
         assert out["downloaded"] is False  # already present: no network touched
     # library present but models missing: downloading needs the network, so
     # the suite deliberately does not call it (covered by the gated-tool assert).
+
+
+# ---- Multi-turn voice conversation (Mk II) ----
+
+def test_conversation_state_and_classifier_present(jarvis_env):
+    js = _read("app.js")
+    assert "const conversation" in js
+    assert "function classifyUtterance" in js
+    for intent in ("'greeting'", "'ack'", "'followup'", "'command'", "'end'"):
+        assert intent in js, intent
+
+
+def test_followup_listening_loop_present(jarvis_env):
+    js = _read("app.js")
+    assert "function listenForFollowup" in js
+    assert "function settleFollowup" in js
+    assert "function scheduleFollowupListen" in js
+    assert "function handleVoiceTurn" in js
+    # Silence ends the conversation and returns to wake-word watch.
+    assert "endConversation('')" in js
+    assert "Standing by" in js
+
+
+def test_voice_entry_points_route_through_conversation(jarvis_env):
+    js = _read("app.js")
+    # Post-wake capture, same-breath activation and follow-up settling all
+    # route through the conversation handler.
+    assert js.count("handleVoiceTurn(") >= 4  # def + finishCommand + activateJarvis + settleFollowup
+
+
+def test_done_event_speaks_and_reopens_mic_in_conversation(jarvis_env):
+    js = _read("app.js")
+    assert "noteAssistantReply(spokenReply)" in js
+    assert "scheduleFollowupListen()" in js
+    # Wake loop must not fight an awaiting follow-up.
+    assert "conversation.awaitingFollowup" in js
+
+
+def test_elliptical_followup_carries_antecedent(jarvis_env):
+    js = _read("app.js")
+    assert "following up on my last voice message" in js

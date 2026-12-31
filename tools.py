@@ -2864,6 +2864,7 @@ def _restore_encrypted_backup(args):
 # ---- Prompt Library v2 + Billionaire 2027 + life/content handlers ----
 
 def _fw_call(fn, *a, **kw):
+    import cognition
     import contentwork
     import lifeops
     import wealth
@@ -2871,6 +2872,7 @@ def _fw_call(fn, *a, **kw):
     try:
         return fn(*a, **kw)
     except (wealth.WealthError, lifeops.LifeOpsError,
+            cognition.CognitionError,
             contentwork.ContentError, ValueError) as exc:
         raise ToolError(str(exc)) from exc
 
@@ -3269,6 +3271,65 @@ def _download_wake_models(_args):
         return _tool_result(True, voice_module.download_wake_models())
     except voice_module.VoiceError as exc:
         raise ToolError(str(exc)) from exc
+
+
+def _cognition_situation(_args):
+    import cognition
+
+    return _tool_result(True, _fw_call(cognition.situation_report))
+
+
+def _cognition_foresight(_args):
+    import cognition
+
+    return _tool_result(True, _fw_call(cognition.foresight_report))
+
+
+def _deliberate_proposal(args):
+    import cognition
+
+    return _tool_result(True, _fw_call(
+        cognition.deliberate, args.get("topic", ""), args.get("amount")))
+
+
+def _deliberation_list(_args):
+    return _tool_result(True, _fw_call(db.list_deliberations))
+
+
+def _autonomy_policy_list(_args):
+    import cognition
+
+    return _tool_result(True, _fw_call(cognition.seed_autonomy_policies))
+
+
+def _autonomy_policy_set(args):
+    import cognition
+
+    return _tool_result(True, _fw_call(
+        cognition.set_autonomy_policy, args.get("domain", ""),
+        int(args.get("level") or 1), args.get("notes", "")))
+
+
+def _reliability_report(_args):
+    import cognition
+
+    return _tool_result(True, _fw_call(cognition.reliability_report))
+
+
+def _compile_plan(args):
+    import cognition
+
+    return _tool_result(True, _fw_call(cognition.compile_plan, args.get("goal", "")))
+
+
+def _execute_plan(args):
+    import cognition
+
+    return _tool_result(True, _fw_call(cognition.execute_plan, args.get("plan_id", "")))
+
+
+def _plan_list(_args):
+    return _tool_result(True, _fw_call(db.list_plan_records))
 
 
 # ---- Registry ----
@@ -5215,6 +5276,53 @@ TOOLS: dict[str, dict[str, Any]] = {
     "download_wake_models": {
         "description": "One-time download of openWakeWord model files on this machine so the server wake word can run. Requires approval (network fetch + file writes). Fails plainly without the library.",
         "parameters": _schema({}, []), "handler": _download_wake_models, "approval": True, "timeout": 180.0,
+    },
+    "cognition_situation": {
+        "description": "Mk II situation awareness: fused live picture across tasks, missions, invoices, approvals, intel backlog, projects, wealth deadlines, safety mode and tool reliability, with a heuristic situation score and top alerts.",
+        "parameters": _schema({}, []), "handler": _cognition_situation, "approval": False, "timeout": 20.0,
+    },
+    "cognition_foresight": {
+        "description": "Lookahead predictors: deadline collisions (30d), stalled projects, overdue-invoice cashflow risk, expiring opportunities (14d) and aged approvals — deterministic heuristics over recorded dates, each with a recommended action.",
+        "parameters": _schema({}, []), "handler": _cognition_foresight, "approval": False, "timeout": 20.0,
+    },
+    "deliberate_proposal": {
+        "description": "Deliberation council: run a proposal/goal past finance, risk, operations, intelligence and legal lenses against live registers. Returns stances, consensus and a recommendation with dissent preserved (never averaged away). Sir still decides.",
+        "parameters": _schema({
+            "topic": {"type": "string", "minLength": 1}, "amount": {"type": "number"}}, ["topic"]),
+        "handler": _deliberate_proposal, "approval": False, "timeout": 20.0,
+    },
+    "deliberation_list": {
+        "description": "List past deliberation records with lenses, consensus and dissent.",
+        "parameters": _schema({}, []), "handler": _deliberation_list, "approval": False, "timeout": 10.0,
+    },
+    "autonomy_policy_list": {
+        "description": "Autonomy governor policies per domain (0 observe, 1 internal, 2 external-with-approval, 3 pre-approved). Seeds sensible defaults on first use.",
+        "parameters": _schema({}, []), "handler": _autonomy_policy_list, "approval": False, "timeout": 10.0,
+    },
+    "autonomy_policy_set": {
+        "description": "Set a domain's autonomy level. Raising any domain is a consequential authorisation — requires Sir's approval. Level 3 (pre-approved action) should be granted sparingly.",
+        "parameters": _schema({
+            "domain": {"type": "string", "minLength": 1}, "level": {"type": "integer"},
+            "notes": {"type": "string"}}, ["domain", "level"]),
+        "handler": _autonomy_policy_set, "approval": True, "timeout": 10.0,
+    },
+    "reliability_report": {
+        "description": "Self-reliability model from the live tool log: overall success rate, per-tool reliability, least reliable tools. Approval-pending runs counted separately, never as failures.",
+        "parameters": _schema({}, []), "handler": _reliability_report, "approval": False, "timeout": 15.0,
+    },
+    "compile_plan": {
+        "description": "Compile a goal into an ordered, level-classified step plan mapped to existing tools (7-stage protocol). Approval-gated steps are marked; nothing executes yet.",
+        "parameters": _schema({"goal": {"type": "string", "minLength": 1}}, ["goal"]),
+        "handler": _compile_plan, "approval": False, "timeout": 15.0,
+    },
+    "execute_plan": {
+        "description": "Execute a compiled plan through the normal safety/approval gate: internal steps run and are verified by result; gated steps queue Sir's approval and are recorded awaiting. Results stored on the plan record.",
+        "parameters": _schema({"plan_id": {"type": "string", "minLength": 1}}, ["plan_id"]),
+        "handler": _execute_plan, "approval": False, "timeout": 120.0,
+    },
+    "plan_list": {
+        "description": "List compiled plan records with status and stored step results.",
+        "parameters": _schema({}, []), "handler": _plan_list, "approval": False, "timeout": 10.0,
     },
 }
 

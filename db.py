@@ -652,6 +652,23 @@ CREATE TABLE IF NOT EXISTS business_transactions (
 );
 CREATE INDEX IF NOT EXISTS idx_business_txn_name ON business_transactions(business_name);
 
+-- Mk II cognition core: autonomy policies per domain, deliberation records,
+-- compiled execution plans.
+CREATE TABLE IF NOT EXISTS autonomy_policies (
+    id TEXT PRIMARY KEY, domain TEXT NOT NULL UNIQUE, level INTEGER NOT NULL DEFAULT 1,
+    notes TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS deliberation_records (
+    id TEXT PRIMARY KEY, topic TEXT NOT NULL, lenses_json TEXT NOT NULL DEFAULT '[]',
+    consensus TEXT NOT NULL DEFAULT '', recommendation TEXT NOT NULL DEFAULT '',
+    dissent_json TEXT NOT NULL DEFAULT '[]', created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS plan_records (
+    id TEXT PRIMARY KEY, goal TEXT NOT NULL, steps_json TEXT NOT NULL DEFAULT '[]',
+    status TEXT NOT NULL DEFAULT 'compiled', results_json TEXT NOT NULL DEFAULT '[]',
+    created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS document_chunks (
     id TEXT PRIMARY KEY,
     path TEXT NOT NULL,
@@ -1259,6 +1276,7 @@ DATA_TABLES = [
     "itineraries", "meetings", "meeting_actions", "wealth_opportunities",
     "wealth_positions", "wealth_target", "commercialisation_assessments",
     "business_transactions",
+    "autonomy_policies", "deliberation_records", "plan_records",
 ]
 
 
@@ -3671,3 +3689,56 @@ def update_business_transaction(tid: str, fields: dict[str, Any]) -> dict[str, A
     return _reg_update("business_transactions", tid, fields)
 def delete_business_transaction(tid: str) -> bool:
     return _reg_delete("business_transactions", tid)
+
+
+# ---- Mk II cognition: autonomy policies, deliberations, plans ----
+
+def set_autonomy_policy(domain: str, level: int, notes: str = "") -> dict[str, Any]:
+    level = max(0, min(3, int(level)))
+    existing = _reg_list("autonomy_policies", where="domain=?", params=(domain,), limit=1)
+    if existing:
+        return _reg_update("autonomy_policies", existing[0]["id"],
+                           {"level": level, "notes": notes, "updated_at": utc_iso()}) or {}
+    return _reg_insert("autonomy_policies", _stamp_new({
+        "domain": domain, "level": level, "notes": notes}))
+
+
+def get_autonomy_policy(domain: str, default_level: int = 1) -> dict[str, Any]:
+    rows = _reg_list("autonomy_policies", where="domain=?", params=(domain,), limit=1)
+    if rows:
+        return rows[0]
+    return {"domain": domain, "level": default_level, "notes": "default (no policy set)"}
+
+
+def list_autonomy_policies() -> list[dict[str, Any]]:
+    return _reg_list("autonomy_policies", order="domain ASC", limit=200)
+
+
+def add_deliberation(topic: str, lenses_json: str, consensus: str,
+                     recommendation: str, dissent_json: str) -> dict[str, Any]:
+    return _reg_insert("deliberation_records", _stamp_new({
+        "topic": topic, "lenses_json": lenses_json, "consensus": consensus,
+        "recommendation": recommendation, "dissent_json": dissent_json}))
+
+
+def list_deliberations(limit: int = 100) -> list[dict[str, Any]]:
+    return _reg_list("deliberation_records", limit=limit)
+
+
+def add_plan_record(goal: str, steps_json: str) -> dict[str, Any]:
+    return _reg_insert("plan_records", _stamp_new({
+        "goal": goal, "steps_json": steps_json, "status": "compiled",
+        "results_json": "[]"}))
+
+
+def get_plan_record(pid: str) -> dict[str, Any] | None:
+    return _reg_get("plan_records", pid)
+
+
+def update_plan_record(pid: str, fields: dict[str, Any]) -> dict[str, Any] | None:
+    fields["updated_at"] = utc_iso()
+    return _reg_update("plan_records", pid, fields)
+
+
+def list_plan_records(limit: int = 100) -> list[dict[str, Any]]:
+    return _reg_list("plan_records", limit=limit)

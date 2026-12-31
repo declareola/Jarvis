@@ -68,3 +68,44 @@ on 1 January 2027, Sir can safely let it run his year.
 5. Embodiment: robot hardware + ROS 2 + physical interlock tests (capability
    states flip only when verified end-to-end, per OMEGA §40).
 6. Autonomy: widen scheduled workflows under existing audit/approval rails.
+
+## Mk II addendum — the cognitive core (Dec 2026)
+
+Built after this analysis, in one pass (`cognition.py`, 312 tools, 232 tests):
+
+- **Situation awareness** (`cognition_situation`): one fused live picture —
+  overdue tasks/invoices, blocked missions, pending approvals, verification
+  backlog, stale projects, closing wealth deadlines, safety mode and tool
+  reliability — with a labelled heuristic score and top alerts.
+- **Deliberation council** (`deliberate_proposal`): a proposal is run past
+  finance, risk, operations, intelligence and legal lenses against the live
+  registers. Stances, consensus and *recorded dissent* persist; dissent is
+  never averaged away, and Sir still decides.
+- **Foresight** (`cognition_foresight`): deadline collisions, stalled
+  projects, cashflow risk from overdue invoices, expiring opportunities and
+  aged approvals — deterministic lookahead heuristics with recommended
+  actions. Early warnings to review, not prophecies.
+- **Autonomy governor** (`autonomy_policy_list/set`): per-domain authority
+  levels (0 observe → 3 pre-approved). Raising a level is approval-gated;
+  `financial_commitments` defaults to observe-only.
+- **Self-reliability model** (`reliability_report`): JARVIS measures its own
+  tool success rate from the recorded log — approval-pending runs are never
+  counted as failures.
+- **Plan compiler/executor** (`compile_plan`, `execute_plan`): goals compile
+  into ordered, level-classified steps over existing tools; execution runs
+  internal steps through the same safety gate as chat and queues gated steps
+  for Sir, recording every outcome on the plan record.
+- **Multi-turn voice conversation**: after "Hey JARVIS", JARVIS stays in
+  conversation — greetings, acknowledgements and elliptical follow-ups
+  ("and tomorrow?") resolve against the last exchange, replies are always
+  spoken (with an emotive filter turning percentages/currency into spoken
+  language), and the mic re-opens for Sir's reply. Silence or "stop" returns
+  it to wake-word watch. Consequential speech still hits the same approvals.
+
+Honest status change: reasoning and voice-conversation continuity move up
+materially (the fictional JARVIS deliberates and remembers the thread; now
+ours does too, with its working shown). Perception, embodiment and
+fabrication are unchanged — still hardware/configuration gates, never
+claimed. Where the fiction cannot go, this system still exceeds it: every
+deliberation, plan and autonomy change is recorded, gated and reversible,
+with Sir's authority intact.

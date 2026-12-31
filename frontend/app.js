@@ -291,7 +291,16 @@
             appendWarning(ev.message);
           } else if (ev.type === 'done') {
             await refreshAll();
-            if ($('#read-aloud') && $('#read-aloud').checked) speakText(replyText || reply.querySelector('.bubble').textContent);
+            const spokenReply = replyText || reply.querySelector('.bubble').textContent;
+            if (typeof conversation !== 'undefined' && conversation.active) {
+              // Voice conversation: always speak the reply, then re-open the
+              // mic for Sir's follow-up (unless he has switched wake off).
+              noteAssistantReply(spokenReply);
+              speakReply(spokenReply);
+              scheduleFollowupListen();
+            } else if ($('#read-aloud') && $('#read-aloud').checked) {
+              speakText(spokenReply);
+            }
           }
         }
       }
@@ -538,12 +547,28 @@
       omegaEl.classList.toggle('hidden', !msg);
     }
   }
+  // Emotive speech filter (Stark detail): machine notation becomes spoken
+  // language — percentages, currency, arrows and status tokens read naturally.
+  function emotiveFilter(text) {
+    return String(text || '')
+      .replace(/->/g, ',')
+      .replace(/≥/g, ' at least ')
+      .replace(/≤/g, ' at most ')
+      .replace(/\bOK\b/g, 'all right')
+      .replace(/\d+(\.\d+)?%/g, (m) => `${parseFloat(m)} percent`)
+      .replace(/₦/g, 'naira ')
+      .replace(/&gt;/g, ' greater than ')
+      .replace(/&lt;/g, ' less than ')
+      .replace(/&amp;/g, ' and ');
+  }
+
   function speakText(text) {
-    const clean = String(text || '').trim();
+    const clean = String(text || '').trim().replace(/\s+/g, ' ');
     if (!clean) return;
+    const filtered = emotiveFilter(clean);
     if ('speechSynthesis' in window) {
       window.speechSynthesis.cancel();
-      const utter = new SpeechSynthesisUtterance(clean.slice(0, 4000));
+      const utter = new SpeechSynthesisUtterance(filtered.slice(0, 4000));
       utter.lang = 'en-NG';
       window.speechSynthesis.speak(utter);
       return;
@@ -552,7 +577,7 @@
     fetch('/api/voice/speak', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Jarvis-Token': token },
-      body: JSON.stringify({ text: clean.slice(0, 4000) }),
+      body: JSON.stringify({ text: filtered.slice(0, 4000) }),
     }).then(async (res) => {
       if (!res.ok) throw new Error('unavailable');
       const blob = await res.blob();
@@ -705,6 +730,10 @@
   function stopWakeWord(silent = false) {
     wakeOn = false;
     wakePausedByPtt = false;
+    if (typeof conversation !== 'undefined') {
+      conversation.active = false;
+      conversation.awaitingFollowup = false;
+    }
     try { localStorage.setItem('jarvis_wake', '0'); } catch {}
     if (commandTimer) { clearTimeout(commandTimer); commandTimer = null; }
     if (commandRecognition) { try { commandRecognition.abort(); } catch {} commandRecognition = null; }
@@ -721,6 +750,7 @@
 
   function resumeWakeLoop() {
     if (!wakeOn || pttActive || commandRecognition) return;
+    if (typeof conversation !== 'undefined' && conversation.awaitingFollowup) return;
     wakePausedByPtt = false;
     startWakeLoop();
   }
@@ -731,7 +761,7 @@
     const view = $('#view-omega');
     if (view) view.classList.remove('command-listening');
     if (text && text.trim()) {
-      submitVoiceText(text.trim());
+      handleVoiceTurn(text.trim());
       voiceStatus(`Heard: “${text.trim()}”`);
     } else if (wakeOn) {
       voiceStatus('No command heard. Still listening for “Hey JARVIS”.');
@@ -769,6 +799,146 @@
     try { rec.start(); } catch { finishCommand(finalText); }
   }
 
+  // ---- Multi-turn voice conversation (Stark-style continuity) ----
+  // After a wake activation, JARVIS stays in conversation: follow-ups like
+  // "and tomorrow?" or "what about the other one?" resolve against the last
+  // exchange, and the mic re-opens briefly after each spoken reply. Sir ends
+  // it by saying "stop" / "that's all", by silence, or by turning wake off.
+  // Typed chat is untouched; every consequential command still passes the
+  // normal approval gates inside the chat pipeline.
+  const conversation = {
+    active: false,
+    awaitingFollowup: false,
+    lastUser: '',
+    lastAssistant: '',
+  };
+
+  function classifyUtterance(text) {
+    const t = String(text || '').trim().toLowerCase().replace(/^jarvis[, ]+/, '');
+    const words = t.split(/\s+/).filter(Boolean);
+    if (/^(stop|never mind|that's all|that is all|no thanks|goodbye|bye)\b/.test(t)) return 'end';
+    if (/^(hi+|hello|hey|good (morning|afternoon|evening)|how are you|how's it going)/.test(t) && words.length <= 6) return 'greeting';
+    if (/^(yes|yeah|yep|ok|okay|sure|go ahead|please do|correct|absolutely|of course)\b/.test(t) && words.length <= 5) return 'ack';
+    if (/^(and|then|what about|how about)\b/.test(t)) return 'followup';
+    if (/\b(i meant|not that|the other one|that one|it|them|those|this)\b/.test(t) && words.length <= 9) return 'followup';
+    if (/^(how|what|when|where|who|why|can|could|would|should|do|does|is|are|will|give me|show me|tell me)\b/.test(t)) {
+      return conversation.active ? 'followup' : 'question';
+    }
+    return 'command';
+  }
+
+  function speakReply(text) {
+    // Voice conversation replies are always spoken (that is the point of the
+    // mode); typed chat keeps the read-aloud checkbox behaviour.
+    speakText(text);
+  }
+
+  function handleVoiceTurn(rawText) {
+    const text = String(rawText || '').trim().replace(/^jarvis[, ]+/i, '');
+    if (!text) return;
+    const intent = classifyUtterance(text);
+    if (intent === 'end') {
+      endConversation('Very well, Sir. Standing by.');
+      return;
+    }
+    if (intent === 'greeting' && !conversation.active) {
+      conversation.active = true;
+      conversation.lastUser = text;
+      const hour = new Date().getHours();
+      const part = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
+      const greeting = `${part}, Sir. Always a pleasure. What can I do for you?`;
+      conversation.lastAssistant = greeting;
+      speakReply(greeting);
+      voiceStatus('In conversation. Speak freely — say “stop” to end.');
+      scheduleFollowupListen();
+      return;
+    }
+    if (intent === 'ack' && conversation.active && words_short(text)) {
+      speakReply('Very good, Sir.');
+      scheduleFollowupListen();
+      return;
+    }
+    // Follow-ups and questions travel into chat with their antecedent attached
+    // so elliptical speech ("and tomorrow?") resolves correctly.
+    let payload = text;
+    if (intent === 'followup' && conversation.lastUser) {
+      payload = `(following up on my last voice message: “${conversation.lastUser}”) ${text}`;
+    }
+    conversation.active = true;
+    conversation.lastUser = text;
+    submitVoiceText(payload);
+  }
+
+  function words_short(text) {
+    return String(text || '').trim().split(/\s+/).filter(Boolean).length <= 5;
+  }
+
+  function noteAssistantReply(text) {
+    conversation.lastAssistant = String(text || '').slice(0, 400);
+  }
+
+  function endConversation(spokenLine) {
+    conversation.active = false;
+    conversation.awaitingFollowup = false;
+    if (spokenLine) speakReply(spokenLine);
+    voiceStatus('Standing by, Sir. Say “Hey JARVIS” when you need me.');
+    setTimeout(resumeWakeLoop, 900);
+  }
+
+  function scheduleFollowupListen() {
+    if (!conversation.active) return;
+    conversation.awaitingFollowup = true;
+    const reply = conversation.lastAssistant || '';
+    // Estimate spoken duration (~15 chars/sec) so the mic opens just after
+    // JARVIS finishes talking, never over its own voice.
+    const waitMs = Math.min(20000, 900 + (reply.length / 15) * 1000);
+    setTimeout(() => {
+      if (conversation.active && wakeOn && !pttActive) listenForFollowup();
+    }, waitMs);
+  }
+
+  function listenForFollowup() {
+    if (!SR) { endConversation(''); return; }
+    const view = $('#view-omega');
+    if (view) view.classList.add('command-listening');
+    voiceStatus('Listening for your reply, Sir. Say “stop” to end the conversation.');
+    const rec = new SR();
+    commandRecognition = rec;
+    rec.lang = 'en-NG';
+    rec.interimResults = true;
+    rec.continuous = false;
+    let finalText = '';
+    let heard = false;
+    rec.onresult = (e) => {
+      let interim = '';
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        if (e.results[i].isFinal) { finalText += e.results[i][0].transcript; heard = true; }
+        else interim += e.results[i][0].transcript;
+      }
+      if (interim) voiceStatus('Hearing: ' + interim);
+    };
+    rec.onerror = (e) => {
+      if (e.error === 'not-allowed') { toast('Microphone permission refused.'); stopWakeWord(); return; }
+      settleFollowup(heard ? finalText : '');
+    };
+    rec.onend = () => { if (commandRecognition === rec) settleFollowup(heard ? finalText : ''); };
+    try { rec.start(); } catch { settleFollowup(''); }
+  }
+
+  function settleFollowup(text) {
+    if (commandRecognition) { try { commandRecognition.abort(); } catch {} commandRecognition = null; }
+    const view = $('#view-omega');
+    if (view) view.classList.remove('command-listening');
+    conversation.awaitingFollowup = false;
+    const clean = String(text || '').trim();
+    if (clean) {
+      handleVoiceTurn(clean);
+    } else {
+      // Silence ends the conversation politely and returns to wake-word watch.
+      endConversation('');
+    }
+  }
+
   function activateJarvis(sameUtteranceCommand) {
     // Stop the wake loop while activated so we never hear ourselves.
     if (wakeRecognition) { try { wakeRecognition.abort(); } catch {} wakeRecognition = null; }
@@ -776,7 +946,7 @@
     speakGreeting();
     if (sameUtteranceCommand) {
       voiceStatus(`Heard: “${sameUtteranceCommand}”`);
-      submitVoiceText(sameUtteranceCommand);
+      handleVoiceTurn(sameUtteranceCommand);
       setTimeout(resumeWakeLoop, 1500);
       return;
     }

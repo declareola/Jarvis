@@ -2395,6 +2395,47 @@ def create_app() -> FastAPI:
     def business_transaction_delete_endpoint(tid: str):
         return _tool_post("business_transaction_delete", {"id": tid})
 
+    # ---- Mk II cognition core ----
+    @app.get("/api/cognition/situation", dependencies=[Depends(auth)])
+    def cognition_situation_endpoint():
+        return _tool_get("cognition_situation", {})
+
+    @app.get("/api/cognition/foresight", dependencies=[Depends(auth)])
+    def cognition_foresight_endpoint():
+        return _tool_get("cognition_foresight", {})
+
+    @app.get("/api/cognition/reliability", dependencies=[Depends(auth)])
+    def cognition_reliability_endpoint():
+        return _tool_get("reliability_report", {})
+
+    @app.post("/api/cognition/deliberate", dependencies=[Depends(auth)])
+    def deliberate_proposal_endpoint(body: dict[str, Any]):
+        return _tool_post("deliberate_proposal", body)
+
+    @app.get("/api/cognition/deliberations", dependencies=[Depends(auth)])
+    def deliberation_list_endpoint():
+        return _tool_get("deliberation_list", {})
+
+    @app.get("/api/cognition/autonomy", dependencies=[Depends(auth)])
+    def autonomy_policy_list_endpoint():
+        return _tool_get("autonomy_policy_list", {})
+
+    @app.post("/api/cognition/autonomy", dependencies=[Depends(auth)])
+    def autonomy_policy_set_endpoint(body: dict[str, Any]):
+        return _tool_post("autonomy_policy_set", body)
+
+    @app.post("/api/cognition/plans/compile", dependencies=[Depends(auth)])
+    def compile_plan_endpoint(body: dict[str, Any]):
+        return _tool_post("compile_plan", body)
+
+    @app.post("/api/cognition/plans/{pid}/execute", dependencies=[Depends(auth)])
+    def execute_plan_endpoint(pid: str):
+        return _tool_post("execute_plan", {"plan_id": pid})
+
+    @app.get("/api/cognition/plans", dependencies=[Depends(auth)])
+    def cognition_plan_list_endpoint():
+        return _tool_get("plan_list", {})
+
     @app.post("/api/life/pricing", dependencies=[Depends(auth)])
     def price_analysis_endpoint(body: dict[str, Any]):
         return _tool_post("price_analysis", body)
