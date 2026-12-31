@@ -506,6 +506,30 @@ def _assemble_dossier(investigation: dict[str, Any], product_type: str,
         },
     }
 
+    # Reporting standard (docs/REPORTING_STANDARD.md §B/§9): an explicit
+    # judgement — conclusion, confidence basis, corroboration counts and
+    # limitations in one place — plus a compact risk assessment derived
+    # from the ledger's open items. Findings first; numbers explained.
+    corroborated_count = sum(1 for f in data["findings"] if f.get("corroborated"))
+    single_family = sum(1 for f in data["findings"] if f.get("independent_groups") == 1)
+    judgement = (
+        f"Confidence {confidence['level']} (score {confidence['score']}) — "
+        f"{corroborated_count} of {len(data['findings'])} finding(s) corroborated across "
+        f"{data['independent_groups_total']} independent source families from "
+        f"{data['evidence_total']} evidence item(s); {len(data['contradictions'])} open "
+        f"contradiction(s); verification: "
+        f"{investigation['verification_verdict'] or 'not yet independently verified'}. "
+        f"Limitations: {'; '.join(gaps[:2]) if gaps else 'no structural gaps flagged'}."
+    )
+    risk_assessment = {
+        "open_contradictions": len(data["contradictions"]),
+        "unresolved_items": len(data["unresolved"]),
+        "single_family_findings": single_family,
+        "impact": investigation.get("impact") or "standard",
+        "note": ("Risk scales with open contradictions, unresolved items and single-family "
+                 "findings; each follow-up question names what would close its gap."),
+    }
+
     dossier = {
         "title": title or f"Dossier: {investigation['title']}",
         "investigation_id": investigation_id,
@@ -553,6 +577,8 @@ def _assemble_dossier(investigation: dict[str, Any], product_type: str,
         "alternative_explanations": [i["claim"] for i in data["contradictions"]] or
                                     ["None recorded — contradiction search outstanding (see gaps)."],
         "confidence_assessment": confidence,
+        "judgement": judgement,
+        "risk_assessment": risk_assessment,
         "unresolved_questions": [i["claim"] for i in data["unresolved"]],
         "strategic_implications": {"five_questions": list(FIVE_QUESTIONS)},
         "what_why_how": what_why_how,
@@ -647,6 +673,11 @@ def export_intel_product(product_id: str) -> dict[str, Any]:
         + "</li>"
         for f in dossier.get("findings", [])) or "<li>None recorded.</li>"
     followups_html = _list_html(dossier.get("follow_up_questions"))
+    risk = dossier.get("risk_assessment") or {}
+    risk_html = "".join(f"<li>{_esc(str(k).replace('_', ' ').title())}: {_esc(str(v))}</li>"
+                        for k, v in risk.items() if k != "note") or "<li>None recorded.</li>"
+    if risk.get("note"):
+        risk_html += f"<li><em>{_esc(str(risk['note']))}</em></li>"
     recommendations_html = "".join(
         f"<li><strong>[{_esc(r.get('priority', 'medium'))}] {_esc(r.get('action', ''))}</strong>"
         f"<br>Reason: {_esc(r.get('reason', ''))}"
@@ -668,6 +699,7 @@ Confidence: {_esc(confidence.get('level', product['confidence']))} · Exported {
 <h2>Findings</h2><ul>{findings_html}</ul>
 <h2>Contradictions</h2><ul>{contradictions_html}</ul>
 <h2>Chronology</h2><ul>{chronology_html}</ul>
+<h2>Risk assessment</h2><ul>{risk_html}</ul>
 <h2>What, why and how</h2>
 <p><strong>What happened / central issue:</strong> {_esc((www.get('what') or {}).get('happened') or '—')}<br>
 <strong>Established:</strong> {_esc('; '.join((www.get('what') or {}).get('established') or [])) or '—'}<br>
@@ -680,6 +712,7 @@ Confidence: {_esc(confidence.get('level', product['confidence']))} · Exported {
 <h2>Findings explained — meaning, limits and action</h2><ul>{findings_explained_html}</ul>
 <h2>Follow-up questions for Sir</h2><ul>{followups_html}</ul>
 <h2>Recommendations</h2><ul>{recommendations_html}</ul>
+<h2>Judgement</h2><p>{_esc(dossier.get('judgement') or '—')}</p>
 <h2>Confidence assessment</h2><ul>{''.join(f"<li>{_esc(r)}</li>" for r in confidence.get('reasons', [])) or '<li>No reasons recorded.</li>'}</ul>
 <h2>Unresolved questions</h2><ul>{unresolved_html}</ul>
 <h2>Further investigation requirements</h2><ul>{''.join(f"<li>{_esc(g)}</li>" for g in gaps) or '<li>None flagged.</li>'}</ul>
@@ -799,7 +832,15 @@ def build_weekly_report() -> dict[str, Any]:
             "expected_outcome": "Products published with correction history intact.",
             "priority": "medium", "owner": "Chief Intelligence Editor",
             "information_required": "Sir's publication approval per product."})
-    return {"product": product, "lines": lines,
+    # Reporting standard: an explicit weekly judgement before the detail.
+    judgement = (
+        f"Verification backlog {len(dash['verification_backlog'])}; overdue watch topics "
+        f"{len(watch['overdue'])}; evidence ledger {dash['evidence_total']} item(s) at "
+        f"{dash['primary_source_share']:.0%} primary-source share; products pipeline: "
+        + (", ".join(f"{s} {n}" for s, n in dash["products_by_status"].items() if n) or "empty") + ". "
+        + ("Material gaps outstanding — see follow-up questions." if follow_up_questions
+           else "No material gaps outstanding this week."))
+    return {"product": product, "lines": lines, "judgement": judgement,
             "follow_up_questions": follow_up_questions[:5],
             "recommendations": weekly_recommendations,
             "note": "Draft digest counted live from the registers; JARVIS expands it with analysis in chat. Publish requires the normal verification path for any investigation-backed claims."}

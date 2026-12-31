@@ -769,6 +769,7 @@
               if (p.proactive?.critical) lines.push(`<li><strong>${esc(p.proactive.critical)} critical proactive alert(s)</strong> — see Mission Control.</li>`);
               if (p.intel?.verification_backlog) lines.push(`<li>${esc(p.intel.verification_backlog)} investigation(s) awaiting independent verification.</li>`);
               (b.recommended_actions || []).forEach(a => lines.push(`<li><strong>Recommended [${esc(a.priority)}]:</strong> ${esc(a.action)} — ${esc(a.reason)} <em>Owner: ${esc(a.owner)}. Still required: ${esc(a.information_required)}</em></li>`));
+              (b.decisions_for_sir || []).forEach(a => lines.push(`<li><strong>Decision requiring Sir:</strong> ${esc(a)}</li>`));
               if (p.intel?.watch_reviews_overdue) lines.push(`<li>${esc(p.intel.watch_reviews_overdue)} intelligence watch review(s) overdue.</li>`);
               return lines.length ? '<ul>' + lines.join('') + '</ul>' : '<div class="muted">Registers quiet. Open Mission Control for the full partner picture.</div>'; })()}
           </div>

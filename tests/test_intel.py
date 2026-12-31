@@ -466,3 +466,61 @@ def test_briefing_recommended_actions(jarvis_env):
     assert any("retainer" in a["action"].lower() and a["priority"] == "immediate" for a in actions)
     for action in actions:
         assert {"action", "reason", "priority", "owner", "information_required"} <= set(action)
+
+
+# ---- Reporting standard (docs/REPORTING_STANDARD.md) ----
+
+def test_reporting_standard_in_every_prompt(jarvis_env):
+    from core_prompt import build_system_prompt
+    from specialists import specialist_addendum
+
+    general = build_system_prompt("what is happening with the tender?")
+    assert "INTELLIGENCE REPORTING AND INVESTIGATIVE REASONING STANDARD" in general
+    assert "successful API call, passing test" in general
+    assert "findings" in general.lower()
+    chartered = build_system_prompt("hello", include_full_charter=True)
+    assert "INTELLIGENCE REPORTING AND INVESTIGATIVE REASONING STANDARD" in chartered
+    assert "REPORTING STANDARD REMINDER" in specialist_addendum("finance")
+    assert "REPORTING STANDARD REMINDER" not in specialist_addendum("general")
+
+
+def test_dossier_judgement_risk_and_export_sections(jarvis_env):
+    inv = _open(investigator_role="legal researcher")["investigation"]
+    _evidence(inv["id"], "Banks must raise minimum capital to NGN 500bn")
+    result = execute_tool("build_dossier", {"id": inv["id"]})["data"]
+    dossier = result["dossier"]
+
+    judgement = dossier["judgement"]
+    assert "Confidence" in judgement and "corroborated" in judgement
+    assert "Limitations" in judgement
+    risk = dossier["risk_assessment"]
+    assert risk["single_family_findings"] == 1
+    assert risk["open_contradictions"] == 0
+    assert "unresolved_items" in risk
+
+    product = result["product"]
+    exported = _approve(execute_tool("export_intel_product", {"id": product["id"]}))
+    assert exported["ok"] is True
+    from pathlib import Path
+
+    html = Path(exported["data"]["path"]).read_text(encoding="utf-8")
+    for section in ("<h2>Judgement</h2>", "<h2>Risk assessment</h2>", "<h2>Confidence assessment</h2>"):
+        assert section in html, section
+
+
+def test_weekly_report_judgement(jarvis_env):
+    report = intel.build_weekly_report()
+    assert report["judgement"]
+    assert "backlog" in report["judgement"].lower()
+    assert "primary-source share" in report["judgement"]
+
+
+def test_briefing_decisions_for_sir(jarvis_env):
+    db.add_expense("Servers", 300, "NGN", "expense", "operations", _iso(-5))
+    db.add_budget("operations", 200, "monthly", "NGN")
+    data = briefing.build_briefing()
+    actions = data["recommended_actions"]
+    budget_review = [a for a in actions if "operations budget" in a["action"].lower()]
+    assert budget_review, "expected a structured budget-review recommendation"
+    assert budget_review[0]["information_required"].startswith("Sir")
+    assert any("operations budget" in d.lower() for d in data["decisions_for_sir"])

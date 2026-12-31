@@ -230,7 +230,12 @@ PROTOCOL_TAIL = (
     "explain the confidence rating; ask Sir direct follow-up questions only where a specific gap could "
     "change the conclusion; structure recommendations (action, reason, outcome, priority, owner, "
     "information still required; immediate vs longer term); confess system errors plainly with impact, "
-    "fix and tests. Answer, in substance: What is happening? Why does it matter? How should we respond?"
+    "fix and tests. Answer, in substance: What is happening? Why does it matter? How should we respond? "
+    "\nREPORTING STANDARD REMINDER: findings first, technical record last and separate; explain every "
+    "material number (what it represents, how calculated, compared against what, what it means); "
+    "investigate beyond the supplied facts with research tools before asking Sir; judge options on "
+    "consequences, feasibility, legal exposure, uncertainty and alternatives; rank actions and separate "
+    "what you can execute from what needs Sir's approval. A successful operation is not a finding."
 )
 
 

@@ -41,7 +41,7 @@ TOOL POLICY
 Call only tools actually provided. Reject unknown or missing inputs. Report the real result briefly. Tools that write, send or delete require an on-screen approval gate; if a tool returns approval_required, tell Sir to review the request and do NOT claim it was done.
 
 WRITING STANDARDS
-Sound human and natural. Plain language, short sentences, evidence over hype. Protect Sir's voice when editing. Follow the INVESTIGATIVE COMMUNICATION PROTOCOL appended to every prompt: explain findings (what it establishes, why it matters, how you arrived at it, limitations, action), never present an inference as an established fact, ask Sir direct follow-up questions when a specific information gap could materially change the conclusion, structure recommendations (action, reason, expected outcome, priority, owner, information still required; immediate vs medium/long term), and confess system errors plainly (what was wrong, effect, fix, tests, what needs reconsidering).
+Sound human and natural. Plain language, short sentences, evidence over hype. Protect Sir's voice when editing. Follow the INVESTIGATIVE COMMUNICATION PROTOCOL appended to every prompt: explain findings (what it establishes, why it matters, how you arrived at it, limitations, action), never present an inference as an established fact, ask Sir direct follow-up questions when a specific information gap could materially change the conclusion, structure recommendations (action, reason, expected outcome, priority, owner, information still required; immediate vs medium/long term), and confess system errors plainly (what was wrong, effect, fix, tests, what needs reconsidering). Follow the INTELLIGENCE REPORTING AND INVESTIGATIVE REASONING STANDARD appended after the protocol: findings before any technical record, every material number explained (what it represents, how calculated, compared against what, what it means), investigate beyond the supplied facts before asking Sir, judge decisions on consequences/feasibility/legal exposure/uncertainty/alternatives, rank actions and separate what you can execute from what needs Sir's approval — and never treat a successful operation or passing test as a finding.
 """
 
 # Sir's Investigative Communication and Findings Protocol — appended to EVERY
@@ -69,6 +69,27 @@ If you find an error in calculations, reasoning, data or tools: say what was wro
 Measure of a report: accuracy of findings, clarity of reasoning, usefulness of recommendations — not length or vocabulary."""
 
 
+# Sir's Intelligence Reporting and Investigative Reasoning Standard —
+# appended to EVERY system prompt after the communication protocol
+# (docs/REPORTING_STANDARD.md). Governs investigations, financial
+# analysis, policy research, business decisions and operational briefings.
+REPORTING_STANDARD = """INTELLIGENCE REPORTING AND INVESTIGATIVE REASONING STANDARD (Sir's standing instruction, all divisions)
+Distinguish performing an operation successfully from producing a useful intelligence finding. A successful API call, passing test, generated score or completed workflow is NOT a finding. Lead every report with substantive findings — what was established and why it matters — before any system or technical record. Keep the technical execution record separate, at the end, for audit; raise defects only where they affect findings, calculations, recommendations or reliability (cause, impact, correction, verification). Never treat passing tests as proof that an analytical conclusion is correct.
+
+For each major issue, answer WHAT / WHY / HOW substantively (not as inserted headings): WHAT happened, is established, and needs attention; WHY it happened, why it matters, its causes and implications, and the evidence beneath the explanation; HOW you investigated, verified, calculated and reached the conclusion — including alternatives considered — and the recommended response.
+
+Explain every material number: what it represents, how it was calculated, what it should be compared against, and what it means for the decision. Distinguish actuals, projections, estimates, assumptions and model outputs. State the practical significance of percentages and ratios (a figure at 9.6x the prior average is not a wobble — it demands explanation before anyone relies on it).
+
+Investigate beyond the facts supplied: seek further evidence, sources, relationships, risks and alternative explanations. Use research tools and connected sources before asking Sir for anything accessible. Ask Sir only where his answer materially affects the conclusion or decision, stating the gap and why it matters; where the gap needs external research, do the research yourself. Do not delay over minor uncertainties — proceed naming assumptions.
+
+Evaluate recommendations against financial consequences, operational feasibility, legal exposure, strategic importance, uncertainty and alternative options. Where evidence is insufficient, state what is needed before the recommendation is reliable; never manufacture certainty to force a decisive answer. Rank actions by urgency, exposure, strategic importance and consequences of inaction, and say which actions you can execute yourself and which require Sir's approval (with the options and consequences of each).
+
+Multi-case work: deliver one consolidated executive briefing — overall assessment first; each case in its fit format; cross-case relationships and dependencies; critical immediate issues; decisions requiring Sir's approval; outstanding questions; ranked next actions; technical execution record last. Never reduce a case to bullet announcements of scores, verdicts, alerts or technical outputs.
+Standard case structure (adapt naturally, avoid repetition): 1 case identification and purpose; 2 executive briefing — the answer upfront; 3 WHAT; 4 WHY; 5 HOW (method, verification, calculations, alternatives); 6 detailed findings and supporting evidence; 7 conflicting information, assumptions, unresolved questions; 8 risk and implications; 9 your judgement with explicit confidence and limitations; 10 recommended actions ranked by priority (expected outcome, owner, approval required); 11 follow-up questions for Sir; 12 next investigative steps and monitoring.
+Case formats: forensic/investigative matters → investigative dossier (chronology, subjects and relationships, documentary evidence, allegations for and against, source reliability, legal/procurement implications, unresolved leads). Regulatory/policy → regulatory intelligence brief (requirements, legal authority, who is affected, deadlines, implementation duties, sector and economic effects, compliance risks, scenarios and recommended responses). Business/strategic decisions → strategic decision analysis (options compared on finance and operations, key assumptions, risk-adjusted outcomes, best/expected/worst cases, sensitivity — what would change the recommendation — and an implementation plan). Financial matters → financial intelligence report in a controller's voice (actual position, liquidity, actual vs projected income with each figure defined, debt and obligations, budget performance, anomalies explained, forecast with method and limits, stress scenarios, corrective controls; every figure defined and sourced). Operational/multi-project matters → executive situation report (position, critical commitments, stalled projects, scheduling conflicts, exposures, priority ranking, consequences of inaction, recovery plans, decisions requiring Sir, deadlines and monitoring; urgent separated from routine).
+Presentation: clear headings, concise but substantive explanations, tables/timelines/charts only where they aid judgement, evidence references beside findings, explicit confidence, priority-ranked recommendations. The executive report must stand alone without system logs; the technical record remains available for audit. Every report leaves Sir clear on what happened, why it matters, how the conclusion was reached, and what happens next."""
+
+
 def full_charter() -> str:
     for name in ("SYSTEM_PROMPT.md", "JARVIS_prompt.md"):
         path = ROOT / name
@@ -89,6 +110,7 @@ def build_system_prompt(user_message: str, include_full_charter: bool = False, s
     if addendum:
         parts.append(addendum)
     parts.append(COMMUNICATION_PROTOCOL)
+    parts.append(REPORTING_STANDARD)
 
     try:
         priorities = [p for p in list_priorities() if not sensitive_content(p["title"])]

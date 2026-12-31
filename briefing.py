@@ -309,6 +309,11 @@ def build_briefing(now: datetime | None = None, calendar_days: int = 7) -> dict[
             "priority": "medium", "owner": "Sir",
             "information_required": "Sir's decision: raise the budget or cut spend."})
     recommended_actions = recommended_actions[:4]
+    # Reporting standard (§H): separate what proceeds on register evidence
+    # from the decisions that are Sir's alone (information still required
+    # is a decision/approval from Sir, not merely an execution step).
+    decisions_for_sir = [a["action"] for a in recommended_actions
+                         if str(a.get("information_required") or "").startswith("Sir")]
 
     recommended = _recommend(priorities, projects, due_now, stale, overdue_tasks, blocked_missions,
                              news_section, partner.get("proactive", {}))
@@ -352,6 +357,7 @@ def build_briefing(now: datetime | None = None, calendar_days: int = 7) -> dict[
         "email": email_section,
         "recommended_next": recommended,
         "recommended_actions": recommended_actions,
+        "decisions_for_sir": decisions_for_sir,
         "notes": notes,
     }
 

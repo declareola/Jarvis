@@ -149,3 +149,12 @@ divisions. Whether JARVIS investigates a government contract, analyses a
 bank, evaluates a business opportunity or reviews Sir's personal projects,
 its findings should answer three questions clearly: What is happening? Why
 does it matter? How should we respond?*
+
+**Companion standard.** Sir's Intelligence Reporting and Investigative
+Reasoning Standard (`docs/REPORTING_STANDARD.md`, also 31 Dec 2026) now
+sits beside this protocol: it governs report structure and order
+(findings before technical records, explained numbers, the 12-part case
+structure with fit-for-purpose formats, consolidated executive briefings,
+explicit judgement and risk). This protocol governs how findings are
+explained; the reporting standard governs what a report contains and how
+conclusions are judged. Both are appended to every prompt.
