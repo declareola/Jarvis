@@ -33,7 +33,8 @@ configure calendar/email credentials, and the one-week daily-use trial (M3).
 - [x] Action log view
 
 ## M3: Prove it
-- [x] Automated suite: 193 tests (`python -m pytest -q`), incl. restore round-trip, the capability pack, Mission Control, Access/Security/News/Learning, the operating-partner divisions, the Strategic Intelligence Institute, secure storage, the OMEGA core, and the Prompt Library/Billionaire 2027 build
+- [x] Automated suite: 199 tests (`python -m pytest -q`), incl. restore round-trip, the capability pack, Mission Control, Access/Security/News/Learning, the operating-partner divisions, the Strategic Intelligence Institute, secure storage, the OMEGA core, the Prompt Library/Billionaire 2027 build, and the OMEGA Executive Dashboard UI
+- [x] Animated OMEGA Executive Dashboard built to Sir's reference image (`docs/OMEGA_UI_REFERENCE.png`): default landing view, rotating wireframe globe + orbit rings + pedestal pulses, live wealth/opportunities/ITECH/projects/briefing/metrics/system panels, command tiles, strategic insight, quick actions and Execute Plan — fully animated CSS/SVG (18 keyframe sets, reduced-motion respected), figures live-only
 
 ## Communication protocol — all divisions (built)
 Sir's Investigative Communication and Findings Protocol filed at `docs/COMMUNICATION_PROTOCOL.md`.

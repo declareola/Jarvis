@@ -1,7 +1,7 @@
 /* JARVIS service worker: caches the app shell so JARVIS opens offline.
    API calls are NEVER cached — they go to the network, and chat messages
    composed offline are queued by the page and sent when reconnected. */
-const CACHE = 'jarvis-shell-v2';
+const CACHE = 'jarvis-shell-v3';
 const SHELL = [
   '/',
   '/offline.html',
