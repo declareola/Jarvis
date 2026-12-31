@@ -8,6 +8,15 @@ from config import CONFIG
 import db
 
 
+@pytest.fixture(autouse=True)
+def _reset_auth_throttle():
+    import security
+
+    security.reset_auth_throttle()
+    yield
+    security.reset_auth_throttle()
+
+
 @pytest.fixture
 def jarvis_env(tmp_path, monkeypatch):
     data_dir = tmp_path / "data"

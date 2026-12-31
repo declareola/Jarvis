@@ -3,3 +3,6 @@ pydantic==2.14.4
 httpx==0.29.0
 python-dotenv==1.1.1
 python-multipart==0.0.20
+pypdf==7.4.2
+feedparser==6.0.14
+cryptography==51.0.1

@@ -65,6 +65,7 @@
     $('#shell').classList.remove('hidden');
     try { await loadStatus(); } catch {}
     await Promise.all([loadMessages(), refreshAll()]);
+    flushPendingChat();
     pollNotifications();
     setInterval(refreshApprovals, 12000);
     setInterval(pollNotifications, 15000);
@@ -86,7 +87,15 @@
       'Calendar': integ.calendar ? `Configured (${status.calendar_source || ''})` : 'Not configured',
       'Email read': integ.email_read ? 'Configured' : 'Not configured',
       'Email send': integ.email_send ? `Configured (${status.email_provider || ''})` : 'Not configured',
-      'Voice': `Browser speech on · Server transcription ${voice.server_transcription ? 'installed' : 'not installed'} · Piper ${voice.server_speech ? 'configured' : 'not configured'}`,
+      'Voice': `Browser speech on · Server transcription ${voice.server_transcription ? 'installed' : 'not installed'} · Piper ${voice.server_speech ? 'configured' : 'not configured'} · Wake word ${voice.wakeword && voice.wakeword.available ? 'ready' : 'browser only'}`,
+      'MCP servers': (status.mcp_servers || []).length ? status.mcp_servers.join(', ') : 'None configured',
+      'Home Assistant': status.home_assistant_configured ? 'Configured' : 'Not configured',
+      'Browser automation': status.browser ? (status.browser.available ? 'Ready' : status.browser.detail) : 'Unknown',
+      'Mission Control': status.mission_control ? `${status.mission_control.tasks?.open || 0} open task(s), ${status.mission_control.missions?.active || 0} active mission(s), ${status.mission_control.assets?.total || 0} equipment asset(s)` : 'Unknown',
+      'Breaking news': status.news ? (status.news.configured ? `${status.news.feeds} feed(s), every ${status.news.poll_every_minutes} min` : 'Off (set JARVIS_NEWS_ENABLED=1)') : 'Unknown',
+      'Access': status.access ? `PWA ${status.access.pwa ? 'ready' : 'no'} · offline queue ${status.access.offline_chat_queue ? 'on' : 'off'} · web cron ${status.access.cron_tick ? 'on' : 'off (local loop runs chores)'}` : 'Unknown',
+      'Document index': status.documents ? `${status.documents.files} file(s), ${status.documents.chunks} chunk(s)` : 'Unknown',
+      'Embedding model': status.embed_model || '—',
       'Daily briefing time': status.briefing_time || '07:00',
       'Approved folders': (status.approved_dirs || []).join(', ') || 'None',
       'Lagos time': status.time_lagos,
@@ -112,7 +121,8 @@
     if (btn.dataset.view === 'email') { refreshDrafts(); }
     if (btn.dataset.view === 'files') refreshFiles();
     if (btn.dataset.view === 'projects') refreshDecisions();
-    if (btn.dataset.view === 'settings') refreshBackups();
+    if (btn.dataset.view === 'settings') { refreshBackups(); refreshMcp(); }
+    if (btn.dataset.view === 'mission') refreshMissionControl();
   });
 
   // ---- Chat ----
@@ -121,6 +131,24 @@
     wrap.className = `msg ${role}`;
     wrap.innerHTML = `<div class="who">${role === 'user' ? 'Sir' : 'JARVIS'}</div><div class="bubble"></div>`;
     wrap.querySelector('.bubble').textContent = content;
+    if (role === 'assistant') {
+      const fb = document.createElement('div');
+      fb.className = 'feedback-row';
+      fb.innerHTML = '<button type="button" class="btn small ghost" data-fb="1">Helpful</button><button type="button" class="btn small ghost" data-fb="-1">Not helpful</button>';
+      fb.addEventListener('click', async (e) => {
+        const btn = e.target.closest('button');
+        if (!btn || btn.disabled) return;
+        try {
+          await api('/api/feedback', { method: 'POST', body: { message_id: '', rating: Number(btn.dataset.fb), note: '' } });
+          fb.innerHTML = '';
+          const done = document.createElement('span');
+          done.className = 'muted';
+          done.textContent = btn.dataset.fb === '1' ? 'Thanks — noted as helpful.' : 'Thanks — JARVIS will review this pattern.';
+          fb.appendChild(done);
+        } catch (err) { toast('Could not save feedback: ' + err.message); }
+      });
+      wrap.appendChild(fb);
+    }
     $('#chat-messages').appendChild(wrap);
     $('#chat-messages').scrollTop = $('#chat-messages').scrollHeight;
     return wrap;
@@ -157,15 +185,59 @@
     el.style.height = 'auto';
     el.style.height = Math.min(el.scrollHeight, 180) + 'px';
   });
+  // ---- Offline send queue: messages composed without a connection are saved
+  // on this device and delivered automatically when the connection returns.
+  const QUEUE_KEY = 'jarvis_pending_chat';
+  function loadPendingChat() { try { return JSON.parse(localStorage.getItem(QUEUE_KEY) || '[]'); } catch { return []; } }
+  function savePendingChat(items) { try { localStorage.setItem(QUEUE_KEY, JSON.stringify(items)); } catch {} }
+  function queuePendingChat(message) {
+    const items = loadPendingChat();
+    items.push({ message, queued_at: new Date().toISOString() });
+    savePendingChat(items);
+    updateConnPill();
+  }
+  let flushingChat = false;
+  async function flushPendingChat() {
+    if (flushingChat || !navigator.onLine) return;
+    flushingChat = true;
+    try {
+      while (loadPendingChat().length && navigator.onLine) {
+        const [first] = loadPendingChat();
+        const ok = await deliverChatMessage(first.message, true);
+        if (!ok) break; // still offline/unreachable: keep the queue intact
+        savePendingChat(loadPendingChat().slice(1));
+      }
+    } finally { flushingChat = false; updateConnPill(); }
+  }
+  function updateConnPill() {
+    const pill = $('#conn-pill'); const text = $('#conn-text');
+    if (!pill || !text) return;
+    const queued = loadPendingChat().length;
+    const online = navigator.onLine;
+    pill.classList.toggle('offline', !online);
+    text.textContent = online ? (queued ? `Online · ${queued} queued` : 'Online') : (queued ? `Offline · ${queued} queued` : 'Offline');
+  }
+
   $('#chat-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const input = $('#chat-input');
     const message = input.value.trim();
     if (!message) return;
     input.value = ''; input.style.height = 'auto';
+    if (!navigator.onLine) {
+      queuePendingChat(message);
+      appendChip('Offline — message saved on this device. It will send automatically when you reconnect.', true);
+      input.focus();
+      return;
+    }
+    await deliverChatMessage(message, true);
+  });
+
+  async function deliverChatMessage(message, echoUser) {
     $('#send-btn').disabled = true;
-    appendMessage('user', message);
+    const userWrap = echoUser ? appendMessage('user', message) : null;
     const reply = appendMessage('assistant', '');
+    let delivered = false;
     let replyText = '';
     if ('speechSynthesis' in window) window.speechSynthesis.cancel();
     try {
@@ -219,13 +291,23 @@
           }
         }
       }
+      delivered = true;
     } catch (err) {
-      appendWarning('Connection error: ' + err.message);
+      const networkError = err instanceof TypeError || /failed to fetch|network error|load failed/i.test(err.message || '');
+      if (networkError) {
+        if (userWrap) userWrap.remove();
+        reply.remove();
+        queuePendingChat(message);
+        appendChip('Connection lost — message saved on this device and will send automatically when you reconnect.', true);
+      } else {
+        appendWarning('Connection error: ' + err.message);
+      }
     } finally {
       $('#send-btn').disabled = false;
       $('#chat-input').focus();
     }
-  });
+    return delivered;
+  }
   function setApprovalBanner(preview) {
     const b = $('#approval-banner');
     if (!preview) { b.classList.add('hidden'); return; }
@@ -668,6 +750,34 @@
           <div class="card"><h4>Stale projects (check before relying)</h4>
             ${briefingList(b.stale_projects, p => `<li><strong>${esc(p.name)}</strong> — ${esc(p.status)}, ${p.days_since_update}d since update; next: ${esc(p.next_action || 'none')}</li>`)}
             <div class="item-meta">Fresh projects: ${esc((b.active_projects || []).map(p => p.name).join(', ') || 'none')} (${esc(b.project_count || 0)} total)</div></div>
+          <div class="card"><h4>Tasks</h4>
+            ${briefingList([...(b.tasks?.overdue || []), ...(b.tasks?.due_today || [])], t => `<li>${esc(t.title)} — due ${esc(t.due_lagos || t.due_at)}</li>`)}</div>
+          <div class="card"><h4>Missions</h4>
+            ${briefingList(b.missions?.active, m => `<li><strong>${esc(m.title)}</strong> — ${esc(m.progress?.done_steps ?? 0)}/${esc(m.progress?.total_steps ?? 0)} steps${m.next_step ? '; next: ' + esc(m.next_step.title) : ''}</li>`)}
+            ${b.missions?.blocked_step_count ? `<div class="briefing-note">${esc(b.missions.blocked_step_count)} blocked step(s) need Sir's attention.</div>` : ''}</div>
+          <div class="card"><h4>Equipment &amp; automation</h4>
+            ${briefingList(b.equipment?.maintenance_due, a => `<li>Maintenance due: ${esc(a.name)}</li>`)}
+            <div class="item-meta">${esc(b.equipment?.total ?? 0)} asset(s) · ${esc(b.equipment?.offline?.length ?? 0)} offline · ${esc(b.automation?.enabled_workflows ?? 0)} workflow(s) enabled${b.automation?.recent_failed_runs ? ' · ' + esc(b.automation.recent_failed_runs) + ' recent failed run(s)' : ''}</div></div>
+          <div class="card"><h4>Life, money &amp; alerts</h4>
+            ${(() => { const p = b.partner || {}; const life = p.life || {}; const fin = p.finance || {};
+              const lines = [];
+              (life.overdue_commitments || []).forEach(c => lines.push(`<li>Commitment overdue: ${esc(c.title)}</li>`));
+              (life.dates_next_14d || []).forEach(d => lines.push(`<li>${esc(d.title)} — in ${esc(d.days_until)} day(s)</li>`));
+              (fin.over_budget || []).forEach(x => lines.push(`<li>Over budget: ${esc(x.category)} (${esc(x.percent_used)}%)</li>`));
+              (fin.overdue_invoices || []).forEach(i => lines.push(`<li>Invoice overdue: ${esc(i.number)} — ${esc(i.client)}</li>`));
+              (p.opportunities_closing_14d || []).forEach(o => lines.push(`<li>Opportunity closing: ${esc(o.title)}</li>`));
+              if (p.proactive?.critical) lines.push(`<li><strong>${esc(p.proactive.critical)} critical proactive alert(s)</strong> — see Mission Control.</li>`);
+              if (p.intel?.verification_backlog) lines.push(`<li>${esc(p.intel.verification_backlog)} investigation(s) awaiting independent verification.</li>`);
+              (b.recommended_actions || []).forEach(a => lines.push(`<li><strong>Recommended [${esc(a.priority)}]:</strong> ${esc(a.action)} — ${esc(a.reason)} <em>Owner: ${esc(a.owner)}. Still required: ${esc(a.information_required)}</em></li>`));
+              (b.decisions_for_sir || []).forEach(a => lines.push(`<li><strong>Decision requiring Sir:</strong> ${esc(a)}</li>`));
+              if (p.intel?.watch_reviews_overdue) lines.push(`<li>${esc(p.intel.watch_reviews_overdue)} intelligence watch review(s) overdue.</li>`);
+              if (p.omega?.safety_mode && p.omega.safety_mode !== 'normal') lines.push(`<li><strong>Safety plane: ${esc(p.omega.safety_mode)}</strong>${p.omega.safety_reason ? ' — ' + esc(p.omega.safety_reason) : ''}</li>`);
+              if (p.omega?.escalated_conflicts) lines.push(`<li>${esc(p.omega.escalated_conflicts)} agent conflict(s) escalated unresolved (OMEGA governance).</li>`);
+              if (p.omega?.active_robot_missions) lines.push(`<li>${esc(p.omega.active_robot_missions)} active robot mission(s)${p.omega.robot_faults ? `, ${esc(p.omega.robot_faults)} fleet fault(s)` : ''}.</li>`);
+              return lines.length ? '<ul>' + lines.join('') + '</ul>' : '<div class="muted">Registers quiet. Open Mission Control for the full partner picture.</div>'; })()}
+          </div>
+          <div class="card"><h4>Breaking news</h4>
+            ${b.news?.configured ? (b.news.has_breaking ? `<div class="briefing-note">${esc(b.news.breaking_count)} breaking item(s) since last seen:</div>` + briefingList(b.news.breaking, n => `<li><strong>${esc(n.title)}</strong> — ${esc(n.source || '')}</li>`) : briefingList((b.news.latest || []).slice(0, 5), n => `<li>${esc(n.title)} <span class="item-meta">(${esc(n.source || '')})</span></li>`)) : '<div class="muted">Not monitoring. Set JARVIS_NEWS_ENABLED=1 and JARVIS_NEWS_FEEDS.</div>'}</div>
           <div class="card"><h4>Calendar today</h4>
             ${cal.configured ? (cal.error ? `<div class="error">${esc(cal.error)}</div>` : briefingList(cal.today, ev => `<li>${esc(ev.title)} — ${esc(ev.start_lagos)}</li>`) + `<div class="item-meta">Next up: ${esc((cal.upcoming || []).slice(0,3).map(e => e.title).join('; ') || 'none')}</div>`) : '<div class="muted">Not configured. Set JARVIS_CALENDAR_ICS_URL, JARVIS_CALENDAR_ICS_FILE, or GOOGLE_ACCESS_TOKEN.</div>'}</div>
           <div class="card"><h4>Recent email</h4>
@@ -799,10 +909,11 @@
         if (en.type === 'blocked-link') {
           return `<div class="item"><div class="item-main"><div class="item-title">${esc(en.name)}</div><div class="item-meta">Link outside approved folders — refused</div></div></div>`;
         }
+        const isImage = /\.(png|jpe?g|webp|gif)$/i.test(en.name);
         return `<div class="item"><div class="item-main file-row" data-read-file="${esc(childPath)}">
           <div class="item-title">${esc(en.name)}</div>
           <div class="item-meta">${en.size === null ? '' : en.size + ' bytes · '}Modified ${en.modified_at ? timeShort(en.modified_at) : 'unknown'}</div>
-        </div><div class="item-actions"><button class="btn small danger" data-del-file="${esc(childPath)}">Delete</button></div></div>`;
+        </div><div class="item-actions">${isImage ? `<button class="btn small" data-describe-file="${esc(childPath)}">Describe</button>` : ''}<button class="btn small danger" data-del-file="${esc(childPath)}">Delete</button></div></div>`;
       }).join('') : '<div class="empty">This folder is empty.</div>';
     } catch (err) {
       $('#files-list').innerHTML = `<div class="empty">${esc(err.message)}</div>`;
@@ -854,6 +965,681 @@
     }
   });
 
+  // ---- Mission Control ----
+  function localIso(id) {
+    const v = $(id)?.value;
+    if (!v) return null;
+    const d = new Date(v);
+    return isNaN(d) ? null : d.toISOString();
+  }
+  function mcCard(title, value, sub) {
+    return `<div class="card"><h4>${esc(title)}</h4><div style="font-size:24px;font-weight:650">${esc(value)}</div><div class="item-meta">${esc(sub || '')}</div></div>`;
+  }
+  function showApprovalPreview(box, d, after) {
+    if (!d || !d.approval_required) return false;
+    const p = d.preview || {};
+    box.innerHTML = `<div><strong>${esc(p.action || 'Approval required')}: ${esc(p.target || '')}</strong></div><pre>${esc(p.content || '')}</pre>
+      <div class="muted">${esc(p.note || '')}</div>
+      <div class="form-row" style="margin-top:10px"><button class="btn danger small" data-approve="0">Cancel</button><button class="btn primary small" data-approve="1">Approve</button></div>`;
+    box.classList.remove('hidden');
+    const decide = async (approve) => {
+      try {
+        const result = await api(`/api/approvals/${d.approval_id}/decision`, { method: 'POST', body: { approve } });
+        box.classList.add('hidden');
+        toast(result.cancelled ? 'Cancelled. Nothing was changed.' : (result.result?.ok ? 'Approved and completed, Sir.' : 'Action failed: ' + (result.result?.error || 'unknown error')));
+        await refreshApprovals();
+        if (after) await after();
+      } catch (err) { toast(err.message); }
+    };
+    box.querySelector('[data-approve="0"]').onclick = () => decide(false);
+    box.querySelector('[data-approve="1"]').onclick = () => decide(true);
+    box.querySelector('[data-approve="0"]').focus();
+    return true;
+  }
+  function renderMissionSteps(missionId, steps) {
+    const box = document.querySelector(`[data-mission-steps="${CSS.escape(missionId)}"]`);
+    if (!box) return;
+    const statuses = ['pending', 'in_progress', 'done', 'blocked', 'skipped'];
+    box.innerHTML = (steps || []).map(s => `
+      <div class="form-row" style="margin:6px 0">
+        <span style="flex:1">${esc(s.title)} <span class="tag">${esc(s.specialist || 'general')}</span></span>
+        <select data-step-status="${esc(s.id)}" data-mission="${esc(missionId)}">${statuses.map(st => `<option value="${st}" ${st === s.status ? 'selected' : ''}>${st.replace('_', ' ')}</option>`).join('')}</select>
+      </div>`).join('')
+      + `<form class="form-row mc-step-form" data-mission="${esc(missionId)}" style="margin-top:8px">
+           <input class="mc-step-title" placeholder="New step title" required>
+           <select class="mc-step-specialist"><option value="general">JARVIS</option><option value="operations">Operations</option><option value="security">Security</option><option value="intelligence">Intelligence</option><option value="research">Researcher</option><option value="tech">Tech Builder</option><option value="business">Business</option><option value="author">Author</option></select>
+           <button class="btn small" type="submit">Add step</button>
+         </form>`;
+  }
+  async function refreshMissionControl() {
+    try {
+      const [d, contacts] = await Promise.all([api('/api/mission-control'), api('/api/contacts')]);
+      refreshNews(); refreshLearning();
+      refreshLifeCard(); refreshFinanceCard(); refreshPipelineCard(); refreshGuardCard(); refreshInstituteCard(); refreshStorageCard();
+      const o = d.overview || {};
+      $('#mc-overview').innerHTML = [
+        mcCard('Open tasks', o.tasks?.open ?? 0, `${o.tasks?.overdue ?? 0} overdue · ${o.tasks?.due_next_7_days ?? 0} due in 7 days`),
+        mcCard('Active missions', o.missions?.active ?? 0, `${o.missions?.blocked_steps ?? 0} blocked step(s)`),
+        mcCard('Equipment', o.assets?.total ?? 0, `${o.assets?.online ?? 0} online · ${o.assets?.offline ?? 0} offline · ${(o.assets?.maintenance_due || []).length} maintenance due`),
+        mcCard('Workflows enabled', o.workflows?.enabled ?? 0, `${o.workflows?.recent_failed_runs ?? 0} of last 20 runs failed`),
+        mcCard('Research reports', o.research_reports ?? 0, `${o.knowledge_links ?? 0} knowledge links`),
+        mcCard('Integrity baselines', o.file_snapshots ?? 0, 'files under watch'),
+      ].join('');
+      const badge = $('#badge-mission');
+      if (badge) badge.textContent = (o.tasks?.overdue || o.missions?.blocked_steps) ? `${(o.tasks?.overdue || 0) + (o.missions?.blocked_steps || 0)}` : '';
+      const focus = d.executive_plan?.focus_now || [];
+      $('#mc-focus-list').innerHTML = focus.length ? focus.map(f => `
+        <div class="item"><div class="item-main"><div class="item-title"><span class="tag ${f.urgency === 'high' ? 'warn' : ''}">${esc(f.kind)}</span>${esc(f.title)}</div>
+        <div class="item-meta">${esc(f.detail)}</div></div></div>`).join('') : '<div class="empty">Nothing pressing in the registers right now, Sir.</div>';
+
+      const tasks = d.tasks || [];
+      $('#task-list').innerHTML = tasks.length ? tasks.map(t => `
+        <div class="item"><div class="item-main">
+          <div class="item-title"><span class="tag">${esc(t.status.replace('_', ' '))}</span><span class="tag">${esc(t.priority)}</span>${esc(t.title)}${t.project_name ? ` <span class="tag">${esc(t.project_name)}</span>` : ''}</div>
+          <div class="item-meta">${esc(t.details || '')}${t.due_at ? ' · Due ' + esc(t.due_at) : ''}</div></div>
+          <div class="item-actions">${t.status !== 'done' ? `<button class="btn small" data-task-complete="${esc(t.id)}">Complete</button>` : ''}<button class="btn small danger" data-task-delete="${esc(t.id)}">Delete</button></div></div>`).join('')
+        : '<div class="empty">No tasks yet. Add the first deadline above.</div>';
+
+      const missions = d.missions || [];
+      $('#mission-list').innerHTML = missions.length ? missions.map(m => {
+        const p = m.progress || {};
+        return `<div class="item"><div class="item-main">
+          <div class="item-title"><span class="tag">${esc(m.status)}</span>${esc(m.title)}</div>
+          <div class="item-meta">${esc(m.objective || '')} · ${esc(m.specialist || 'general')}${m.project_name ? ' · ' + esc(m.project_name) : ''} · ${p.done_steps ?? 0}/${p.total_steps ?? 0} steps (${p.percent ?? 0}%)${p.blocked_steps ? ' · ' + p.blocked_steps + ' blocked' : ''}</div>
+          <div class="progress" style="margin-top:8px"><div style="width:${esc(p.percent ?? 0)}%"></div></div>
+          <div data-mission-steps="${esc(m.id)}" style="margin-top:8px"></div>
+          </div><div class="item-actions"><button class="btn small" data-mission-load="${esc(m.id)}">Steps</button>${m.status === 'active' ? `<button class="btn small" data-mission-pause="${esc(m.id)}">Pause</button>` : ''}<button class="btn small danger" data-mission-delete="${esc(m.id)}">Delete</button></div></div>`;
+      }).join('') : '<div class="empty">No missions yet. Create one and JARVIS will draft the step plan.</div>';
+
+      const workflows = d.workflows || [];
+      $('#workflow-list').innerHTML = workflows.length ? workflows.map(w => {
+        const def = w.definition || {};
+        return `<div class="item"><div class="item-main">
+          <div class="item-title"><span class="tag ${w.enabled ? '' : 'warn'}">${w.enabled ? 'enabled' : 'disabled'}</span>${esc(w.name)}</div>
+          <div class="item-meta">${esc(w.description || '')} · ${(def.steps || []).length} step(s)${def.schedule ? ' · schedule ' + esc(def.schedule) : ''}${w.next_run_at ? ' · next ' + esc(w.next_run_at) : ''}</div>
+          <pre>${esc((def.steps || []).map((s, i) => `${i + 1}. ${s.label || s.tool} [${s.tool}]`).join('\n'))}</pre></div>
+          <div class="item-actions"><button class="btn small primary" data-workflow-run="${esc(w.name)}">Run</button><button class="btn small danger" data-workflow-delete="${esc(w.name)}">Delete</button></div></div>`;
+      }).join('') : '<div class="empty">No workflows yet. Create one above; approval shows every step first.</div>';
+      const runs = d.recent_runs || [];
+      $('#workflow-runs').innerHTML = runs.length ? '<h4>Recent runs</h4>' + runs.slice(0, 8).map(r => `<div class="item"><div class="item-main"><div class="item-title"><span class="tag ${r.status === 'completed' ? '' : 'warn'}">${esc(r.status)}</span>${esc(r.workflow_id)}</div><div class="item-meta">Started ${esc(r.started_at || '')}</div></div></div>`).join('') : '';
+
+      const assets = d.assets || [];
+      $('#asset-list').innerHTML = assets.length ? assets.map(a => `
+        <div class="item"><div class="item-main">
+          <div class="item-title"><span class="tag">${esc(a.status)}</span><span class="tag">${esc(a.kind)}</span>${esc(a.name)}</div>
+          <div class="item-meta">${esc(a.location || 'No location recorded')}${a.maintenance_due_at ? ' · Maintenance due ' + esc(a.maintenance_due_at) : ''}</div>
+          <pre>${esc(JSON.stringify(a.telemetry || {}, null, 2))}</pre></div>
+          <div class="item-actions"><button class="btn small danger" data-asset-delete="${esc(a.id)}">Remove</button></div></div>`).join('')
+        : '<div class="empty">No equipment registered yet. Register computers, robots, vehicles, appliances and sensors here.</div>';
+      const target = $('#asset-event-target');
+      const prev = target.value;
+      target.innerHTML = '<option value="">Select equipment…</option>' + assets.map(a => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('');
+      target.value = prev;
+
+      const contactRows = contacts.contacts || [];
+      $('#contact-list').innerHTML = contactRows.length ? contactRows.map(c => `
+        <div class="item"><div class="item-main"><div class="item-title">${esc(c.name)}${c.organization ? ` <span class="tag">${esc(c.organization)}</span>` : ''}</div>
+        <div class="item-meta">${esc(c.email || '')} ${esc(c.phone || '')} ${esc(c.notes || '')}</div></div>
+        <div class="item-actions"><button class="btn small danger" data-contact-delete="${esc(c.id)}">Delete</button></div></div>`).join('')
+        : '<div class="empty">No contacts yet.</div>';
+
+      const reports = d.research_reports || [];
+      $('#research-list').innerHTML = reports.length ? reports.slice(0, 10).map(r => `
+        <div class="item"><div class="item-main"><div class="item-title">${esc(r.title)}</div><div class="item-meta">${esc(r.created_at || '')}</div></div>
+        <div class="item-actions"><button class="btn small" data-report-load="${esc(r.id)}">Open</button></div></div>`).join('') : '<div class="empty">No research reports saved yet.</div>';
+
+      const risks = d.risks?.risks || [];
+      $('#mc-risks').innerHTML = risks.length ? risks.map(r => `
+        <div class="item"><div class="item-main"><div class="item-title"><span class="tag warn">${esc(r.category)}</span>${esc(r.title)}</div>
+        <div class="item-meta">${esc(r.evidence)} Mitigation: ${esc(r.mitigation)}</div></div></div>`).join('')
+        : '<div class="empty">No risks derived from the registers right now.</div>';
+    } catch (err) {
+      $('#mc-overview').innerHTML = `<div class="empty">Mission Control could not be loaded: ${esc(err.message)}</div>`;
+    }
+  }
+  // ---- Breaking news & learning cards (Mission Control) ----
+  async function refreshNews() {
+    const box = $('#news-output');
+    if (!box) return;
+    try {
+      const [breaking, latest] = await Promise.all([api('/api/news/breaking?limit=5'), api('/api/news?limit=10')]);
+      const list = (items, tag) => (items || []).length ? items.map(n => `
+        <div class="item"><div class="item-main">
+          <div class="item-title">${tag ? '<span class="tag warn">BREAKING</span>' : ''}${esc(n.title)}</div>
+          <div class="item-meta">${esc(n.source || '')}${n.published_at ? ' · ' + esc(timeShort(n.published_at)) : ''} · fetched ${esc(timeShort(n.fetched_at))}${n.link ? ` · <a href="${esc(n.link)}" target="_blank" rel="noopener">source</a>` : ''}</div>
+          ${n.summary ? `<div class="item-meta">${esc(String(n.summary).slice(0, 220))}</div>` : ''}
+        </div></div>`).join('') : '<div class="empty">Nothing here yet.</div>';
+      let html = '';
+      if (!breaking.configured) html += '<div class="empty">Breaking-news monitoring is off. Set JARVIS_NEWS_ENABLED=1 and JARVIS_NEWS_FEEDS in .env (defaults: BBC, Al Jazeera, Premium Times, Guardian).</div>';
+      html += `<h4>Breaking${breaking.unseen_count ? ` (${breaking.unseen_count} unseen)` : ''}</h4>` + list(breaking.items, true);
+      html += '<h4 style="margin-top:12px">Latest headlines</h4>' + list(latest.items, false);
+      box.innerHTML = html;
+    } catch (err) { box.innerHTML = `<div class="empty">${esc(err.message)}</div>`; }
+  }
+  async function refreshLearning() {
+    const box = $('#learning-output');
+    if (!box) return;
+    try {
+      const r = await api('/api/learning/review');
+      const fb = r.feedback || {};
+      const mu = r.memory_usage || {};
+      const proposals = r.proposals || [];
+      box.innerHTML = `<div class="muted">${esc(r.summary || '')}</div>`
+        + `<div class="item-meta" style="margin-top:6px">Feedback: ${esc(fb.up ?? 0)} helpful · ${esc(fb.down ?? 0)} not helpful · Memories in active use: ${esc(mu.ever_used ?? 0)}/${esc(mu.total ?? 0)}${r.created_at ? ' · last review ' + esc(timeShort(r.created_at)) : ''}</div>`
+        + (proposals.length ? proposals.map(p => `
+          <div class="item"><div class="item-main">
+            <div class="item-title"><span class="tag ${p.priority === 'high' ? 'warn' : ''}">${esc(p.priority)}</span>${esc(p.title)}</div>
+            <div class="item-meta">${esc(p.evidence)}</div><div class="item-meta">${esc(p.action)}</div>
+          </div></div>`).join('') : '<div class="empty">No improvement proposals right now.</div>');
+    } catch (err) { box.innerHTML = `<div class="empty">${esc(err.message)}</div>`; }
+  }
+  // ---- Operating-partner cards ----
+  async function refreshLifeCard() {
+    const box = $('#life-output');
+    if (!box) return;
+    try {
+      const [dash, health] = await Promise.all([api('/api/life/dashboard'), api('/api/health-log/summary').catch(() => ({}))]);
+      const habits = (dash.habits || []).map(h => `<span class="tag">${esc(h.name)} · streak ${esc(h.current_streak_days)}d · ${esc(h.this_week_days)}/${esc(h.target_per_week)} this week</span>`).join(' ');
+      const sel = $('#habit-log-select');
+      if (sel) sel.innerHTML = '<option value="">Select a habit to log…</option>' + (dash.habits || []).map(h => `<option value="${esc(h.id)}">${esc(h.name)}</option>`).join('');
+      const sleep = health.trends?.sleep;
+      box.innerHTML =
+        `<div class="item-meta">Goals active: <strong>${esc(dash.goals?.count ?? 0)}</strong>${dash.goals?.no_progress_yet?.length ? ` · ${esc(dash.goals.no_progress_yet.length)} with no progress in 14d+` : ''} · Commitments overdue: <strong>${esc((dash.commitments?.overdue || []).length)}</strong> · Conflicts: <strong>${esc((dash.conflicts || []).length)}</strong></div>`
+        + (habits ? `<div style="margin-top:6px">${habits}</div>` : '<div class="muted" style="margin-top:6px">No habits tracked yet — ask JARVIS to create one.</div>')
+        + ((dash.important_dates_next_30d || []).length ? `<div class="item-meta" style="margin-top:6px">Coming up: ${(dash.important_dates_next_30d || []).map(d => `${esc(d.title)} (${esc(d.days_until)}d)`).join(' · ')}</div>` : '')
+        + (sleep ? `<div class="item-meta" style="margin-top:6px">Sleep avg (7d): ${esc(sleep.avg_last_7d ?? '—')} ${esc(sleep.unit || 'h')} — organisational note only.</div>` : '');
+    } catch (err) { box.innerHTML = `<div class="empty">${esc(err.message)}</div>`; }
+  }
+  async function refreshFinanceCard() {
+    const box = $('#finance-output');
+    if (!box) return;
+    try {
+      const f = await api('/api/finance/overview');
+      const net = Object.entries(f.net_last_30d || {}).map(([c, v]) => `${esc(c)} ${esc(v)}`).join(' · ') || 'no entries yet';
+      const over = (f.budgets || []).filter(b => b.over_budget).map(b => esc(b.category)).join(', ');
+      const overdue = (f.overdue_invoices || []).map(i => `${esc(i.number)} (${esc(i.client)}) ${esc(i.amount)}`).join(' · ');
+      box.innerHTML =
+        `<div class="item-meta">Net last 30d: <strong>${net}</strong> · Projected (unpaid invoices): ${esc(Object.entries(f.projected_income_unpaid_invoices || {}).map(([c, v]) => `${c} ${v}`).join(' · ') || '0')} · Committed debts: ${esc(Object.entries(f.committed_debts || {}).map(([c, v]) => `${c} ${v}`).join(' · ') || '0')}</div>`
+        + (over ? `<div class="briefing-note">Over budget: ${over}</div>` : '')
+        + (overdue ? `<div class="briefing-note">Overdue invoices: ${overdue}</div>` : '<div class="muted" style="margin-top:6px">No overdue invoices. JARVIS never moves money — records only.</div>');
+    } catch (err) { box.innerHTML = `<div class="empty">${esc(err.message)}</div>`; }
+  }
+  async function refreshPipelineCard() {
+    const box = $('#pipeline-output');
+    if (!box) return;
+    try {
+      const [opps, pipeline] = await Promise.all([api('/api/opportunities?status=new'), api('/api/business/pipeline')]);
+      const oppList = (opps.opportunities || []).slice(0, 8).map(o => `
+        <div class="item"><div class="item-main">
+          <div class="item-title"><span class="tag">${esc(o.kind)}</span>${esc(o.title)} <span class="tag">score ${esc(o.score)}</span></div>
+          <div class="item-meta">${esc(o.description || '')}${o.deadline_at ? ' · Deadline ' + esc(timeShort(o.deadline_at)) : ''}${o.source_url ? ` · <a href="${esc(o.source_url)}" target="_blank" rel="noopener">source</a>` : ''}</div>
+        </div></div>`).join('');
+      const followups = (pipeline.followups_due || []).map(l => `${esc(l.name)} (${esc(l.stage)})`).join(' · ');
+      box.innerHTML = (oppList || '<div class="empty">No new opportunities yet. Run a web scan (needs a search provider) or record one in chat.</div>')
+        + `<div class="item-meta" style="margin-top:6px">Pipeline: ${esc(pipeline.leads_total)} lead(s) · close rate ${esc(pipeline.close_rate_percent ?? '—')}%${followups ? ` · Follow-up due: ${followups}` : ''}${(pipeline.stale_leads_14d || []).length ? ` · ${esc(pipeline.stale_leads_14d.length)} stale lead(s)` : ''}</div>`;
+    } catch (err) { box.innerHTML = `<div class="empty">${esc(err.message)}</div>`; }
+  }
+  async function refreshGuardCard() {
+    const box = $('#guard-output');
+    if (!box) return;
+    try {
+      const [legal, rep, inv] = await Promise.all([
+        api('/api/legal/matters?status=open').catch(() => ({ matters: [] })),
+        api('/api/reputation/report').catch(() => ({ brands: [] })),
+        api('/api/cyber/inventory').catch(() => ({ items_total: 0 })),
+      ]);
+      const matters = (legal.matters || []).slice(0, 5).map(m => `${esc(m.title)}${m.deadline_at ? ' (' + esc(timeShort(m.deadline_at)) + ')' : ''}`).join(' · ');
+      const flagged = (rep.brands || []).flatMap(b => (b.flagged_suspicious || []).map(m => m.title)).slice(0, 3);
+      box.innerHTML =
+        `<div class="item-meta">Open legal matters: <strong>${esc((legal.matters || []).length)}</strong>${matters ? ` — ${matters}` : ''}</div>`
+        + `<div class="item-meta" style="margin-top:4px">Brands tracked: <strong>${esc((rep.brands || []).length)}</strong>${flagged.length ? ` · Suspicious mentions: ${flagged.map(esc).join(' · ')}` : ''}</div>`
+        + `<div class="item-meta" style="margin-top:4px">Connected-systems inventory: <strong>${esc(inv.items_total ?? 0)}</strong> item(s)${(inv.reviews_overdue || []).length ? ` · ${esc(inv.reviews_overdue.length)} review(s) overdue` : ''}</div>`;
+    } catch (err) { box.innerHTML = `<div class="empty">${esc(err.message)}</div>`; }
+  }
+  async function refreshProactiveCard() {
+    const box = $('#proactive-output');
+    if (!box) return;
+    try {
+      const d = await api('/api/proactive/alerts');
+      const alerts = d.alerts || [];
+      box.innerHTML = alerts.length ? alerts.slice(0, 10).map(a => `
+        <div class="item"><div class="item-main">
+          <div class="item-title"><span class="tag ${a.priority === 'critical' ? 'warn' : ''}">${esc(a.priority)}</span>${esc(a.title)}</div>
+          <div class="item-meta">${esc(a.detail || '')}</div>
+        </div></div>`).join('') : '<div class="empty">All quiet — no proactive alerts right now.</div>';
+    } catch (err) { box.innerHTML = `<div class="empty">${esc(err.message)}</div>`; }
+  }
+  async function refreshEvolutionCard() {
+    const box = $('#proactive-output');
+    if (!box) return;
+    try {
+      const r = await api('/api/evolution/report');
+      const cap = r.capability_map || {};
+      const rates = r.completion_rates || {};
+      const unreliable = (r.tool_reliability?.unreliable_tools || []).map(t => `${esc(t.tool)} (${esc(t.success_percent)}%)`).join(' · ');
+      box.innerHTML =
+        `<div class="item-meta">Divisions present: <strong>${esc(cap.present_count)}/${esc(cap.total)}</strong> · Tasks completed: ${esc(rates.tasks?.completion_percent ?? '—')}% · Research sourced: ${esc(rates.research_reports?.sourced_percent ?? '—')}%</div>`
+        + `<div class="item-meta" style="margin-top:4px">${esc(r.learning_summary || '')}</div>`
+        + (unreliable ? `<div class="briefing-note">Least reliable tools: ${unreliable}</div>` : '')
+        + `<div class="muted" style="margin-top:4px">JARVIS measures and proposes only — code and permissions change through reviewed commits and Sir's approval.</div>`;
+    } catch (err) { box.innerHTML = `<div class="empty">${esc(err.message)}</div>`; }
+  }
+  const lifeRefreshBtn = $('#life-refresh');
+  if (lifeRefreshBtn) lifeRefreshBtn.addEventListener('click', refreshLifeCard);
+  const habitLogBtn = $('#habit-log-btn');
+  if (habitLogBtn) habitLogBtn.addEventListener('click', async () => {
+    const id = $('#habit-log-select')?.value;
+    if (!id) { toast('Select a habit first.'); return; }
+    try { await api(`/api/life/habits/${id}/log`, { method: 'POST', body: {} }); toast('Habit logged for today.'); await refreshLifeCard(); }
+    catch (err) { toast('Could not log habit: ' + err.message); }
+  });
+  const financeRefreshBtn = $('#finance-refresh');
+  if (financeRefreshBtn) financeRefreshBtn.addEventListener('click', refreshFinanceCard);
+  const expenseForm = $('#expense-form');
+  if (expenseForm) expenseForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      await api('/api/finance/expenses', { method: 'POST', body: {
+        title: $('#expense-title').value.trim(), amount: Number($('#expense-amount').value),
+        kind: $('#expense-kind').value, category: $('#expense-category').value.trim() || 'general',
+      } });
+      expenseForm.reset();
+      toast('Recorded in the finance register.');
+      await refreshFinanceCard();
+    } catch (err) { toast('Could not record: ' + err.message); }
+  });
+  const pipelineRefreshBtn = $('#pipeline-refresh');
+  if (pipelineRefreshBtn) pipelineRefreshBtn.addEventListener('click', refreshPipelineCard);
+  const oppScanBtn = $('#opp-scan');
+  if (oppScanBtn) oppScanBtn.addEventListener('click', async () => {
+    oppScanBtn.disabled = true;
+    try {
+      const r = await api('/api/opportunities/scan', { method: 'POST', body: { kind: $('#opp-scan-kind').value } });
+      toast(`Scan complete: ${r.found} new opportunit(ies) scored and stored.`);
+      await refreshPipelineCard();
+    } catch (err) { toast('Opportunity scan: ' + err.message); }
+    finally { oppScanBtn.disabled = false; }
+  });
+  const guardRefreshBtn = $('#guard-refresh');
+  if (guardRefreshBtn) guardRefreshBtn.addEventListener('click', refreshGuardCard);
+  const backupBtn = $('#backup-verify-btn');
+  if (backupBtn) backupBtn.addEventListener('click', async () => {
+    try {
+      const r = await api('/api/cyber/backup-verify');
+      toast(r.ok ? `Backup verified: integrity ${r.integrity_check}, ${r.tables} tables.` : ('Backup check: ' + (r.detail || r.error || 'not ok')));
+    } catch (err) { toast('Backup verify failed: ' + err.message); }
+  });
+  const proactiveBtn = $('#proactive-scan');
+  if (proactiveBtn) proactiveBtn.addEventListener('click', async () => {
+    proactiveBtn.disabled = true;
+    try {
+      const r = await api('/api/proactive/scan', { method: 'POST', body: {} });
+      toast(`Situational scan: ${r.alert_count} alert(s), ${r.notifications_sent} new notification(s).`);
+      await refreshProactiveCard();
+    } catch (err) { toast('Proactive scan failed: ' + err.message); }
+    finally { proactiveBtn.disabled = false; }
+  });
+  const evolutionBtn = $('#evolution-refresh');
+  if (evolutionBtn) evolutionBtn.addEventListener('click', refreshEvolutionCard);
+  async function refreshInstituteCard() {
+    const box = $('#intel-output');
+    if (!box) return;
+    try {
+      const d = await api('/api/intel/dashboard');
+      const bureaus = Object.values(d.bureaus || {}).filter(b => b.active > 0)
+        .map(b => `${esc(b.name.replace('Bureau of ', ''))}: ${esc(b.active)}`).join(' · ') || 'no active investigations';
+      const backlog = (d.verification_backlog || []).map(i => esc(i.title)).join(' · ');
+      const products = d.products_by_status || {};
+      const prodLine = Object.entries(products).filter(([, n]) => n > 0)
+        .map(([s, n]) => `${esc(s)} ${esc(n)}`).join(' · ') || 'none yet';
+      const watchOver = (d.watch_overdue || []).map(w => esc(w.topic)).join(' · ');
+      box.innerHTML =
+        `<div class="item-meta">Active by bureau — ${bureaus}</div>`
+        + `<div class="item-meta" style="margin-top:4px">Evidence items: <strong>${esc(d.evidence_total)}</strong> · primary-source share ${esc(Math.round((d.primary_source_share || 0) * 100))}% · Products: ${prodLine}</div>`
+        + (backlog ? `<div class="briefing-note">Awaiting independent verification: ${backlog}</div>` : '')
+        + (watchOver ? `<div class="briefing-note">Watch reviews overdue: ${watchOver}</div>` : '')
+        + `<div class="muted" style="margin-top:4px">Evidence before conclusions — nothing publishes without independent verification. Public lawful sources only.</div>`;
+    } catch (err) { box.innerHTML = `<div class="empty">${esc(err.message)}</div>`; }
+  }
+  const intelRefreshBtn = $('#intel-refresh');
+  if (intelRefreshBtn) intelRefreshBtn.addEventListener('click', refreshInstituteCard);
+  const investigationForm = $('#investigation-form');
+  if (investigationForm) investigationForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const subject = $('#inv-subject').value.trim();
+    const question = $('#inv-question').value.trim();
+    try {
+      const r = await api('/api/intel/investigations', { method: 'POST', body: {
+        title: subject, subject_type: $('#inv-type').value, subject_name: subject,
+        question, depth: $('#inv-depth').value } });
+      const inv = r.investigation || {};
+      toast(`Investigation opened (${esc(inv.bureau || '')}). JARVIS assigned the bureau and source plan.`);
+      investigationForm.reset();
+      await refreshInstituteCard();
+    } catch (err) { toast('Could not open investigation: ' + err.message); }
+  });
+
+  async function refreshStorageCard() {
+    const box = $('#storage-output');
+    if (!box) return;
+    try {
+      const r = await api('/api/storage/report');
+      const dbSize = ((r.database?.size_bytes || 0) / 1024 / 1024).toFixed(1);
+      const free = r.disk?.free_bytes ? (r.disk.free_bytes / 1024 / 1024 / 1024).toFixed(1) + ' GB free' : '';
+      const b = r.backups || {};
+      const problems = (r.problems || []).map(p => `<div class="briefing-note">${esc(p)}</div>`).join('');
+      const advice = (r.advice || []).slice(0, 2).map(p => `<div class="item-meta" style="margin-top:4px">${esc(p)}</div>`).join('');
+      box.innerHTML =
+        `<div class="item-meta">Database: <strong>${esc(dbSize)} MB</strong> · ${esc(r.database?.tables)} tables · integrity ${esc(r.database?.integrity_check)} (${esc(r.database?.journal_mode)}) · ${free}</div>`
+        + `<div class="item-meta" style="margin-top:4px">Permissions — data dir ${esc(r.permissions?.data_dir)}, session token ${esc(r.permissions?.session_token)} · Backups: ${esc(b.plain_count)} plain, ${esc(b.encrypted_count)} encrypted${b.plain_latest_age_days != null ? ` (latest ${esc(b.plain_latest_age_days)}d old)` : ''} · Backup passphrase: ${r.passphrase?.configured ? 'configured (' + esc(r.passphrase.source) + ')' : '<strong>not configured</strong>'}</div>`
+        + problems + advice
+        + `<div class="muted" style="margin-top:4px">Only encrypted backups (.db.enc) may leave this machine. The passphrase never passes through chat — it lives in JARVIS_BACKUP_PASSPHRASE or data/backup_passphrase (0600).</div>`;
+    } catch (err) { box.innerHTML = `<div class="empty">${esc(err.message)}</div>`; }
+  }
+  const storageRefreshBtn = $('#storage-refresh');
+  if (storageRefreshBtn) storageRefreshBtn.addEventListener('click', refreshStorageCard);
+  const storageEncBtn = $('#storage-encrypted-btn');
+  if (storageEncBtn) storageEncBtn.addEventListener('click', async () => {
+    storageEncBtn.disabled = true;
+    try {
+      const r = await api('/api/storage/encrypted-backup', { method: 'POST', body: {} });
+      toast(`Encrypted backup created: ${r.name || 'done'}`);
+    } catch (err) {
+      let gated = false;
+      try { gated = JSON.parse(err.message)?.approval_required === true; } catch (_) { /* plain error text */ }
+      if (gated) toast('Approval requested — approve "create_encrypted_backup" in Approvals to write the encrypted copy.');
+      else toast('Encrypted backup: ' + err.message);
+    } finally {
+      storageEncBtn.disabled = false;
+      await refreshStorageCard();
+    }
+  });
+
+  const newsRefreshBtn = $('#news-refresh');
+  if (newsRefreshBtn) newsRefreshBtn.addEventListener('click', refreshNews);
+  const newsPollBtn = $('#news-poll');
+  if (newsPollBtn) newsPollBtn.addEventListener('click', async () => {
+    newsPollBtn.disabled = true;
+    try {
+      const r = await api('/api/news/poll', { method: 'POST', body: {} });
+      toast(`Feeds polled: ${r.new_items} new item(s), ${r.breaking_new} breaking.`);
+      await refreshNews();
+    } catch (err) { toast('News poll failed: ' + err.message); }
+    finally { newsPollBtn.disabled = false; }
+  });
+  const newsSeenBtn = $('#news-seen');
+  if (newsSeenBtn) newsSeenBtn.addEventListener('click', async () => {
+    try { await api('/api/news/seen', { method: 'POST', body: {} }); await refreshNews(); }
+    catch (err) { toast('Could not mark news seen: ' + err.message); }
+  });
+  const learningRunBtn = $('#learning-run');
+  if (learningRunBtn) learningRunBtn.addEventListener('click', async () => {
+    learningRunBtn.disabled = true;
+    try { await api('/api/learning/review', { method: 'POST', body: {} }); await refreshLearning(); toast('Learning review saved.'); }
+    catch (err) { toast('Learning review failed: ' + err.message); }
+    finally { learningRunBtn.disabled = false; }
+  });
+
+  $('#mc-refresh').addEventListener('click', refreshMissionControl);
+
+  $('#task-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      await api('/api/tasks', { method: 'POST', body: {
+        title: $('#task-title').value.trim(), details: $('#task-details').value.trim(),
+        project_id: $('#task-project').value.trim(), due_at: localIso('#task-due'), priority: $('#task-priority').value,
+      }});
+      e.target.reset();
+      toast('Task added, Sir.');
+      refreshMissionControl(); refreshBriefing();
+    } catch (err) { toast(err.message); }
+  });
+  $('#task-list').addEventListener('click', async (e) => {
+    const complete = e.target.closest('[data-task-complete]');
+    const del = e.target.closest('[data-task-delete]');
+    try {
+      if (complete) { await api('/api/tasks/' + complete.dataset.taskComplete, { method: 'PATCH', body: { status: 'done' } }); toast('Task completed, Sir.'); }
+      else if (del) { await api('/api/tasks/' + del.dataset.taskDelete, { method: 'DELETE' }); toast('Task deleted.'); }
+      else return;
+      refreshMissionControl(); refreshBriefing();
+    } catch (err) { toast(err.message); }
+  });
+
+  $('#mission-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      await api('/api/missions', { method: 'POST', body: {
+        title: $('#mission-title').value.trim(), objective: $('#mission-objective').value.trim(),
+        specialist: $('#mission-specialist').value, project_id: $('#mission-project').value.trim(),
+      }});
+      e.target.reset();
+      toast('Mission created with a step plan, Sir. Open Steps to track it.');
+      refreshMissionControl();
+    } catch (err) { toast(err.message); }
+  });
+  $('#mission-list').addEventListener('click', async (e) => {
+    const load = e.target.closest('[data-mission-load]');
+    const pause = e.target.closest('[data-mission-pause]');
+    const del = e.target.closest('[data-mission-delete]');
+    try {
+      if (load) {
+        const d = await api('/api/missions/' + load.dataset.missionLoad);
+        renderMissionSteps(load.dataset.missionLoad, (d.mission || {}).steps || []);
+      } else if (pause) {
+        await api('/api/missions/' + pause.dataset.missionPause, { method: 'PATCH', body: { status: 'paused' } });
+        toast('Mission paused.');
+        refreshMissionControl();
+      } else if (del) {
+        await api('/api/missions/' + del.dataset.missionDelete, { method: 'DELETE' });
+        toast('Mission deleted.');
+        refreshMissionControl();
+      }
+    } catch (err) { toast(err.message); }
+  });
+  $('#mission-list').addEventListener('change', async (e) => {
+    const select = e.target.closest('[data-step-status]');
+    if (!select) return;
+    try {
+      await api(`/api/missions/${select.dataset.mission}/steps/${select.dataset.stepStatus}`, { method: 'PATCH', body: { status: select.value } });
+      toast('Step updated.');
+      refreshMissionControl();
+    } catch (err) { toast(err.message); }
+  });
+  $('#mission-list').addEventListener('submit', async (e) => {
+    const form = e.target.closest('.mc-step-form');
+    if (!form) return;
+    e.preventDefault();
+    try {
+      await api(`/api/missions/${form.dataset.mission}/steps`, { method: 'POST', body: {
+        title: form.querySelector('.mc-step-title').value.trim(), specialist: form.querySelector('.mc-step-specialist').value, detail: '',
+      }});
+      toast('Step added.');
+      refreshMissionControl();
+    } catch (err) { toast(err.message); }
+  });
+
+  $('#workflow-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    let definition;
+    try { definition = JSON.parse($('#workflow-def').value); }
+    catch { toast('Workflow definition is not valid JSON.'); return; }
+    try {
+      const d = await api('/api/workflows', { method: 'POST', body: {
+        name: $('#workflow-name').value.trim(), description: $('#workflow-desc').value.trim(), definition,
+      }});
+      if (!showApprovalPreview($('#workflow-preview'), d, refreshMissionControl)) {
+        toast('Workflow created, Sir.');
+        refreshMissionControl();
+      }
+      await refreshApprovals();
+    } catch (err) { toast(err.message); }
+  });
+  $('#workflow-list').addEventListener('click', async (e) => {
+    const run = e.target.closest('[data-workflow-run]');
+    const del = e.target.closest('[data-workflow-delete]');
+    try {
+      if (run) {
+        const d = await api('/api/workflows/' + encodeURIComponent(run.dataset.workflowRun) + '/run', { method: 'POST' });
+        if (!showApprovalPreview($('#workflow-preview'), d, refreshMissionControl)) toast('Workflow finished, Sir.');
+      } else if (del) {
+        const d = await api('/api/workflows/' + encodeURIComponent(del.dataset.workflowDelete), { method: 'DELETE' });
+        if (!showApprovalPreview($('#workflow-preview'), d, refreshMissionControl)) toast('Workflow deleted.');
+      } else return;
+      await refreshApprovals();
+    } catch (err) { toast(err.message); }
+  });
+
+  $('#asset-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      await api('/api/assets', { method: 'POST', body: {
+        name: $('#asset-name').value.trim(), kind: $('#asset-kind').value, location: $('#asset-location').value.trim(),
+        status: $('#asset-status').value, telemetry: {}, maintenance_due_at: localIso('#asset-due'), notes: '',
+      }});
+      e.target.reset();
+      toast('Equipment registered, Sir.');
+      refreshMissionControl(); refreshBriefing();
+    } catch (err) { toast(err.message); }
+  });
+  $('#asset-list').addEventListener('click', async (e) => {
+    const del = e.target.closest('[data-asset-delete]');
+    if (!del) return;
+    try { await api('/api/assets/' + del.dataset.assetDelete, { method: 'DELETE' }); toast('Equipment removed from the register.'); refreshMissionControl(); }
+    catch (err) { toast(err.message); }
+  });
+  $('#asset-event-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const target = $('#asset-event-target').value;
+    if (!target) { toast('Select equipment first.'); return; }
+    try {
+      await api(`/api/assets/${target}/events`, { method: 'POST', body: {
+        event_type: 'update', message: $('#asset-event-message').value.trim(), data: {}, telemetry: null,
+        status: $('#asset-event-status').value || null,
+      }});
+      $('#asset-event-message').value = '';
+      toast('Equipment event recorded.');
+      refreshMissionControl();
+    } catch (err) { toast(err.message); }
+  });
+
+  $('#contact-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      await api('/api/contacts', { method: 'POST', body: {
+        name: $('#contact-name').value.trim(), email: $('#contact-email').value.trim(), phone: $('#contact-phone').value.trim(),
+        organization: $('#contact-org').value.trim(), notes: $('#contact-notes').value.trim(),
+      }});
+      e.target.reset();
+      toast('Contact added, Sir.');
+      refreshMissionControl();
+    } catch (err) { toast(err.message); }
+  });
+  $('#contact-list').addEventListener('click', async (e) => {
+    const del = e.target.closest('[data-contact-delete]');
+    if (!del) return;
+    try { await api('/api/contacts/' + del.dataset.contactDelete, { method: 'DELETE' }); toast('Contact deleted.'); refreshMissionControl(); }
+    catch (err) { toast(err.message); }
+  });
+
+  function renderResearch(content) {
+    const findings = (content.findings || []).map(f => `<li>${esc(f.text)} <span class="item-meta">${esc(f.citation || '')}</span></li>`).join('');
+    const gaps = (content.gaps || []).map(g => `<li>${esc(g)}</li>`).join('');
+    return `<div class="card"><div class="item-title">${esc(content.question || 'Research')}</div>
+      <div class="item-meta">${content.source_count ?? 0} source(s) · ${esc(content.generated_at || '')}</div>
+      <h4>Findings</h4>${findings ? '<ul>' + findings + '</ul>' : '<div class="muted">No findings were supported by the sources.</div>'}
+      ${gaps ? '<h4>Gaps</h4><ul>' + gaps + '</ul>' : ''}</div>`;
+  }
+  $('#research-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const box = $('#research-result');
+    box.innerHTML = '<div class="muted">Researching across local records and the web…</div>';
+    try {
+      const d = await api('/api/research', { method: 'POST', body: { question: $('#research-q').value.trim(), max_sources: 5, fetch_pages: 3 } });
+      box.innerHTML = renderResearch(d.report_content || {});
+      refreshMissionControl();
+    } catch (err) { box.innerHTML = `<div class="error">${esc(err.message)}</div>`; }
+  });
+  $('#research-list').addEventListener('click', async (e) => {
+    const btn = e.target.closest('[data-report-load]');
+    if (!btn) return;
+    try {
+      const d = await api('/api/research/' + btn.dataset.reportLoad);
+      $('#research-result').innerHTML = renderResearch((d.report || {}).content || {});
+    } catch (err) { toast(err.message); }
+  });
+
+  async function refreshSystemIntelligence() {
+    const box = $('#mc-system-output');
+    box.innerHTML = '<div class="muted">Checking host, security posture and self-diagnostics…</div>';
+    try {
+      const [sys, audit, diag] = await Promise.all([
+        api('/api/system/status?top=5'), api('/api/security/audit'), api('/api/system/diagnostics'),
+      ]);
+      const s = sys.system || {}; const a = audit.audit || {}; const g = diag.diagnostics || {};
+      const findings = (a.findings || []).map(f => `<li><strong>${esc(f.name)}</strong> (${esc(f.status)}): ${esc(f.detail)}</li>`).join('');
+      const backlog = (g.improvement_backlog || []).slice(0, 5).map(i => `<li><strong>${esc(i.priority)}</strong>: ${esc(i.title)} — ${esc(i.evidence)}</li>`).join('');
+      const pkgs = Object.entries(g.packages || {}).map(([k, v]) => `<span class="tag ${v ? '' : 'warn'}">${esc(k)}: ${v ? 'installed' : 'missing'}</span>`).join(' ');
+      box.innerHTML = `
+        <div class="briefing-grid">
+          ${mcCard('CPU', s.cpu?.percent != null ? s.cpu.percent + '%' : '—', `${s.cpu?.logical || 0} logical core(s)`)}
+          ${mcCard('Memory used', s.memory?.percent_used != null ? s.memory.percent_used + '%' : '—', s.os ? `${esc(s.os.system)} · Python ${esc(s.os.python)}` : '')}
+          ${mcCard('Security posture', a.posture || 'unknown', `${a.summary?.ok ?? 0} ok · ${a.summary?.warn ?? 0} warn · ${a.summary?.fail ?? 0} fail`)}
+          ${mcCard('Database', g.database?.ok ? 'Healthy' : 'Check needed', `${g.tool_log?.failures_sampled ?? 0} failure-like log entries sampled`)}
+        </div>
+        <div style="margin-top:10px">${pkgs}</div>
+        ${findings ? '<h4>Findings</h4><ul>' + findings + '</ul>' : '<div class="muted" style="margin-top:8px">No security findings, Sir.</div>'}
+        ${backlog ? '<h4>Improvement backlog</h4><ul>' + backlog + '</ul>' : ''}`;
+    } catch (err) { box.innerHTML = `<div class="error">${esc(err.message)}</div>`; }
+  }
+  $('#mc-system-refresh').addEventListener('click', refreshSystemIntelligence);
+
+  async function refreshHome() {
+    const box = $('#home-output');
+    box.innerHTML = '<div class="muted">Checking Home Assistant…</div>';
+    try {
+      const st = await api('/api/home/status');
+      if (!st.configured) { box.innerHTML = `<div class="muted">${esc(st.detail)}</div>`; return; }
+      if (!st.reachable) { box.innerHTML = `<div class="error">Configured at ${esc(st.url)} but unreachable: ${esc(st.detail)}</div>`; return; }
+      const d = await api('/api/home/entities?limit=30');
+      const rows = (d.entities || []).map(en => `<div class="item"><div class="item-main"><div class="item-title">${esc(en.entity_id)}</div><div class="item-meta">State: ${esc(en.state)}${en.friendly_name ? ' · ' + esc(en.friendly_name) : ''}${en.unit ? ' · ' + esc(en.unit) : ''}</div></div></div>`).join('');
+      box.innerHTML = `<div class="muted">${esc(st.detail)} · ${esc(d.count ?? 0)} entities shown</div><div class="list" style="margin-top:10px">${rows || '<div class="empty">No entities matched.</div>'}</div>`;
+    } catch (err) { box.innerHTML = `<div class="error">${esc(err.message)}</div>`; }
+  }
+  $('#home-refresh').addEventListener('click', refreshHome);
+  $('#home-service-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    let data = {};
+    const raw = $('#home-data').value.trim();
+    if (raw) { try { data = JSON.parse(raw); } catch { toast('Service data is not valid JSON.'); return; } }
+    try {
+      const d = await api('/api/home/service', { method: 'POST', body: {
+        domain: $('#home-domain').value.trim(), service: $('#home-service').value.trim(),
+        entity_id: $('#home-entity').value.trim(), data,
+      }});
+      if (!showApprovalPreview($('#home-preview'), d, refreshHome)) toast('Home Assistant call completed.');
+      await refreshApprovals();
+    } catch (err) { toast(err.message); }
+  });
+
+  async function refreshBrowserStatus() {
+    try {
+      const st = await api('/api/browser/status');
+      $('#browser-output').innerHTML = `<div class="muted">${st.available ? 'Browser automation ready, Sir.' : esc(st.detail)}</div>`;
+      return st;
+    } catch (err) { $('#browser-output').innerHTML = `<div class="error">${esc(err.message)}</div>`; }
+  }
+  $('#browser-refresh').addEventListener('click', refreshBrowserStatus);
+  $('#browser-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const box = $('#browser-output');
+    box.innerHTML = '<div class="muted">Opening the page in Chromium…</div>';
+    try {
+      const d = await api('/api/browser/snapshot', { method: 'POST', body: { url: $('#browser-url').value.trim() } });
+      const links = (d.links || []).slice(0, 15).map(l => `<li>${esc(l.text || l.href)} — ${esc(l.href)}</li>`).join('');
+      box.innerHTML = `<div class="item-title">${esc(d.title || d.url)}</div><pre>${esc((d.text || '').slice(0, 4000))}</pre>${links ? '<h4>Links</h4><ul>' + links + '</ul>' : ''}`;
+    } catch (err) { box.innerHTML = `<div class="error">${esc(err.message)}</div>`; }
+  });
+
   // ---- Backups ----
   async function refreshBackups() {
     try {
@@ -886,6 +1672,48 @@
       await Promise.all([loadMessages(), refreshAll(), refreshBriefing()]);
     } catch (err) { toast(err.message); }
   });
+
+  // ---- MCP status ----
+  async function refreshMcp(force = false) {
+    const box = $('#mcp-list');
+    if (!box) return;
+    box.innerHTML = '<div class="muted">Discovering MCP tools (this starts the configured servers briefly)…</div>';
+    try {
+      const d = await api('/api/mcp' + (force ? '?force=1' : ''));
+      const servers = d.configured || [];
+      const tools = d.tools || [];
+      box.innerHTML = (servers.length ? servers.map(s => `<div class="item"><div class="item-main"><div class="item-title">${esc(s.name)}</div><div class="item-meta">${esc(s.command)} ${esc((s.args || []).join(' '))}</div></div></div>`).join('') : '<div class="muted">No MCP servers configured. Copy <code>mcp_servers.example.json</code> to <code>data/mcp_servers.json</code> and edit the paths.</div>')
+        + (tools.length ? tools.map(t => `<div class="item"><div class="item-main"><div class="item-title"><span class="tag ${t.read_only ? '' : 'warn'}">${t.read_only ? 'read-only' : 'needs approval'}</span>${esc(t.server)} / ${esc(t.tool)}</div><div class="item-meta">${esc(t.description || '')}</div></div></div>`).join('') : '')
+        + (d.errors || []).map(x => `<div class="briefing-note">${esc(x)}</div>`).join('')
+        + (!d.mcp_installed && servers.length ? '<div class="briefing-note">The Python mcp package is not installed on this machine (pip install -r requirements-local.txt).</div>' : '');
+    } catch (err) {
+      box.innerHTML = `<div class="empty">${esc(err.message)}</div>`;
+    }
+  }
+  $('#mcp-refresh').addEventListener('click', () => refreshMcp(true));
+
+  // ---- Connection awareness, offline flush, PWA install ----
+  window.addEventListener('online', () => { updateConnPill(); toast('Back online.'); flushPendingChat(); });
+  window.addEventListener('offline', () => { updateConnPill(); toast('You are offline. Messages will queue on this device.'); });
+  let deferredInstall = null;
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferredInstall = e;
+    const btn = $('#install-btn');
+    if (btn) btn.classList.remove('hidden');
+  });
+  const installBtn = $('#install-btn');
+  if (installBtn) installBtn.addEventListener('click', async () => {
+    if (!deferredInstall) return;
+    deferredInstall.prompt();
+    try { await deferredInstall.userChoice; } catch {}
+    deferredInstall = null;
+    installBtn.classList.add('hidden');
+  });
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('/service-worker.js').catch(() => {});
+  }
+  updateConnPill();
 
   // ---- Boot ----
   (async () => {

@@ -44,6 +44,14 @@ def _optional_path(name: str) -> Path | None:
     return value.resolve()
 
 
+DEFAULT_NEWS_FEEDS = [
+    "http://feeds.bbci.co.uk/news/world/rss.xml",
+    "https://www.aljazeera.com/xml/rss/all.xml",
+    "https://www.premiumtimesng.com/feed",
+    "https://www.theguardian.com/world/rss",
+]
+
+
 @dataclass
 class Config:
     mode: str = field(default_factory=lambda: _env("JARVIS_MODE", "local").lower())
@@ -84,6 +92,46 @@ class Config:
     # Daily briefing (V3): Lagos wall-clock time for the once-a-day prompt.
     briefing_time: str = field(default_factory=lambda: _env("JARVIS_BRIEFING_TIME", "07:00"))
 
+    # Embeddings for semantic memory recall. Ollama: /api/embed with this
+    # model (pull it once: ollama pull nomic-embed-text). OpenAI-compatible:
+    # /embeddings with this model on the configured gateway.
+    embed_model: str = field(default_factory=lambda: _env("JARVIS_EMBED_MODEL", "nomic-embed-text"))
+
+    # MCP client bridge: JSON file (default data/mcp_servers.json, gitignored)
+    # or inline JARVIS_MCP_SERVERS JSON. Each entry: {name, command, args, env}.
+    mcp_servers_file: Path = field(default_factory=lambda: _path("JARVIS_MCP_SERVERS_FILE", "./data/mcp_servers.json"))
+
+    # Server wake word (openWakeWord model name, default "hey_jarvis_v0.1").
+    wakeword_model: str = field(default_factory=lambda: _env("JARVIS_WAKEWORD_MODEL", "hey_jarvis_v0.1"))
+
+    # Home Assistant (physical-environment department): local REST API with a
+    # long-lived access token created in Home Assistant itself. Stdlib HTTP
+    # only; service calls always pass through JARVIS approval first.
+    homeassistant_url: str = field(default_factory=lambda: _env("JARVIS_HOMEASSISTANT_URL").rstrip("/"))
+    homeassistant_token: str = field(default_factory=lambda: _env("JARVIS_HOMEASSISTANT_TOKEN"))
+
+    # Breaking-news monitor: public RSS/Atom feeds polled on a schedule.
+    # Sir can override with JARVIS_NEWS_FEEDS (comma-separated URLs) or turn
+    # polling off with JARVIS_NEWS_ENABLED=0. Feeds are fetched through the
+    # SSRF guard, so loopback/private hosts are refused.
+    news_enabled: bool = field(default_factory=lambda: _env("JARVIS_NEWS_ENABLED", "1") not in {"0", "false", "no", "off"})
+    news_poll_minutes: int = field(default_factory=lambda: int(_env("JARVIS_NEWS_POLL_MINUTES", "15") or "15"))
+    news_feeds: list[str] = field(default_factory=list)
+
+    # Auth throttling: after this many presented-but-invalid tokens from one
+    # client in the lockout window, further attempts get HTTP 429 until the
+    # window passes. Successful logins clear the counter.
+    auth_max_failures: int = field(default_factory=lambda: int(_env("JARVIS_AUTH_MAX_FAILURES", "5") or "5"))
+    auth_lockout_seconds: int = field(default_factory=lambda: int(_env("JARVIS_AUTH_LOCKOUT_SECONDS", "60") or "60"))
+
+    # Shared secret for the scheduled cron tick (Vercel Cron on web deploys).
+    # Falls back to Vercel's built-in CRON_SECRET. Empty = cron tick disabled.
+    cron_secret: str = field(default_factory=lambda: _env("JARVIS_CRON_SECRET") or _env("CRON_SECRET"))
+
+    # Optional Playwright browser automation. The Python package alone is not
+    # enough: a Chromium build must also be installed (playwright install).
+    browser_headless: bool = field(default_factory=lambda: _env("JARVIS_BROWSER_HEADLESS", "1") not in {"0", "false", "no", "off"})
+
     # Voice (V2/M4): server adapters are optional; the browser Speech APIs
     # work with zero configuration in Chromium browsers.
     voice_language: str = field(default_factory=lambda: _env("JARVIS_VOICE_LANGUAGE", "en"))
@@ -109,6 +157,11 @@ class Config:
                 # the caller should point JARVIS_DATA_DIR at /tmp.
                 pass
         self.allowed_origins = [o.strip().rstrip("/") for o in _env("JARVIS_ALLOWED_ORIGINS").split(",") if o.strip()]
+        raw_feeds = _env("JARVIS_NEWS_FEEDS")
+        if raw_feeds:
+            self.news_feeds = [f.strip() for f in raw_feeds.split(",") if f.strip()]
+        else:
+            self.news_feeds = list(DEFAULT_NEWS_FEEDS)
         env_token = _env("JARVIS_SESSION_TOKEN")
         if env_token:
             self.session_token = env_token
@@ -144,6 +197,11 @@ class Config:
 
     @property
     def active_model(self) -> str:
+        if self.llm_base_url:
+            # OpenAI-compatible gateways such as FreeLLMAPI route the virtual
+            # "auto" model across providers; an unset model must not send the
+            # local Ollama model name to a router that does not know it.
+            return self.llm_model or "auto"
         return self.llm_model or self.model
 
     @property
@@ -189,13 +247,65 @@ class Config:
         return "not-configured"
 
     @property
+    def homeassistant_configured(self) -> bool:
+        return bool(self.homeassistant_url and self.homeassistant_token)
+
+    @property
+    def news_configured(self) -> bool:
+        return self.news_enabled and bool(self.news_feeds)
+
+    @property
     def integrations_status(self) -> dict[str, bool]:
         return {
             "search": self.search_configured,
             "calendar": self.calendar_configured,
             "email_read": self.email_read_configured,
             "email_send": self.email_send_configured,
+            "home_assistant": self.homeassistant_configured,
+            "breaking_news": self.news_configured,
         }
+
+    @property
+    def mcp_servers(self) -> list[dict]:
+        """Configured MCP servers: inline env JSON wins, then the JSON file."""
+        import json as _json
+
+        raw = _env("JARVIS_MCP_SERVERS")
+        data: object = None
+        if raw:
+            try:
+                data = _json.loads(raw)
+            except ValueError:
+                data = None
+        if data is None and self.mcp_servers_file.is_file():
+            try:
+                data = _json.loads(self.mcp_servers_file.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                data = None
+        servers = data.get("mcpServers") if isinstance(data, dict) else data
+        if not isinstance(servers, list):
+            return []
+        out: list[dict] = []
+        for entry in servers:
+            if not isinstance(entry, dict):
+                continue
+            name = str(entry.get("name") or "").strip()
+            command = str(entry.get("command") or "").strip()
+            if not name or not command:
+                continue
+            args = entry.get("args") if isinstance(entry.get("args"), list) else []
+            env = entry.get("env") if isinstance(entry.get("env"), dict) else {}
+            out.append({
+                "name": name,
+                "command": command,
+                "args": [str(arg) for arg in args],
+                "env": {str(k): str(v) for k, v in env.items()},
+            })
+        return out
+
+    @property
+    def mcp_configured(self) -> bool:
+        return bool(self.mcp_servers)
 
 
 CONFIG = Config()

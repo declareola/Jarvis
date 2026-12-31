@@ -33,7 +33,21 @@ configure calendar/email credentials, and the one-week daily-use trial (M3).
 - [x] Action log view
 
 ## M3: Prove it
-- [x] Automated suite: 44 tests (`python -m pytest -q`), incl. restore round-trip
+- [x] Automated suite: 161 tests (`python -m pytest -q`), incl. restore round-trip, the capability pack, Mission Control, Access/Security/News/Learning, the operating-partner divisions, the Strategic Intelligence Institute, secure storage and the OMEGA core
+
+## Communication protocol — all divisions (built)
+Sir's Investigative Communication and Findings Protocol filed at `docs/COMMUNICATION_PROTOCOL.md`.
+- [x] Core prompt: `COMMUNICATION_PROTOCOL` block appended to every system prompt (general + specialists, full-charter included) — WHAT/WHY/HOW framework, explained findings, evidence-class discipline, confidence reasons, material-gap follow-up questions, structured recommendations, plain language, error honesty
+- [x] Specialist addenda: short protocol reminder tail on every non-general specialist
+- [x] Dossiers/exports: `what_why_how` section, per-finding explained (establishes/matters/limitations/action), `follow_up_questions` derived only from genuine gaps (capped at 5), structured `recommendations` (immediate/medium/long-term with owner + information required) rendered in HTML exports
+- [x] Weekly digest + briefing carry the same fields: weekly `follow_up_questions`/`recommendations`; briefing `recommended_actions` from live alerts rendered in the partner card
+- [x] Live five-case exercise run through JARVIS's own API (interlocking Institute/finance/decision/life cases; results in `docs/CASE_RUN_2026-12-31.md`) — exposed and fixed a forward-stepping forecast-window bug in `finance.cashflow_forecast` (now trailing 6 months, regression-tested)
+- [x] Five-case rerun same day (`docs/CASE_RERUN_2026-12-31.md`): all outcomes reproduced; forecast fix and communication protocol verified live; exposed and fixed HTTP `/api/tasks` silently dropping the `due` field (now parsed like the tool layer, unknown fields 422, regression-tested)
+- [ ] Audit remaining `*In` request models for the same silent unknown-field drop fixed on `TaskIn`; apply `extra="forbid"` (or explicit handlers) where a dropped field could lose data
+- [x] Sir's Intelligence Reporting and Investigative Reasoning Standard (`docs/REPORTING_STANDARD.md`) applied across all divisions: `REPORTING_STANDARD` appended to every prompt after the communication protocol (+ specialist reminder tail); dossiers carry `judgement`/`risk_assessment` rendered in exports; weekly digest returns `judgement`; briefing `decisions_for_sir` separates Sir's decisions from register-evidence actions. Findings before technical records; passing tests never presented as analytical proof
+- [x] JARVIS OMEGA core built from `docs/JARVIS_OMEGA_Master_Architecture.pdf` (roadmap/states in `docs/OMEGA_ROADMAP.md`): governance (L1–L4 command classification, §40 capability register, §37 transparency, §38 conflict register, §§21–22 controlled improvements), safety control plane (§27 — modes gate all tool execution incl. direct HTTP endpoints; emergency stop halts robot missions; interlocks register), autonomous-systems core (§16 — robot/telemetry/mission registers with honest connection states). PDF filed under `docs/`
+- [ ] Sir-side OMEGA provisioning: robot/drone hardware + SDK (ROS 2 or vendor), Home Assistant token, search provider, model keys — each flips its capability-register state only when verified end-to-end
+- [ ] Physical interlock tests on real devices (recorded via `test_interlock`), safe-shutdown drill, backup-restore drill on Sir's PC
 - [x] Back up the database and restore it (Settings → Backup & restore)
 - [ ] Use daily for one week and log failures *(Sir)*
 - [ ] Fix the top five failures from that week *(after the trial)*
@@ -51,3 +65,84 @@ configure calendar/email credentials, and the one-week daily-use trial (M3).
 - [x] Daily briefing (view, `daily_briefing` tool, 07:00 Lagos notification)
 - [x] Specialist agents as prompt profiles under the one orchestrator
 - [ ] Phone access / PWA install *(future; the UI is responsive today)*
+
+## Capability pack (built)
+- [x] Web reading (`fetch_webpage`, trafilatura + stdlib fallback, SSRF guard) and feeds (`read_feed`, feedparser)
+- [x] Documents: PDF/OOXML/EPUB/HTML extraction (pypdf + stdlib), FTS5 chunk index, sensitive-file refusal; `read_document`, `index_documents`, `search_documents`
+- [x] Vision descriptions (`describe_image`), read-only git status/log, CSV summaries with group-by means
+- [x] Semantic memory recall via embeddings with FTS5 fallback (`JARVIS_EMBED_MODEL`)
+- [x] Recurring reminders (daily/weekly, self-rescheduling) and memory maintenance (`consolidate_memories`, daily prune)
+- [x] MCP bridge: stdio servers from `JARVIS_MCP_SERVERS`/`data/mcp_servers.json`, on-demand discovery, approval for non-read-only tools
+- [x] Server-side openWakeWord check that fails plainly until its ONNX model files are installed
+- [ ] Install openWakeWord ONNX models on the target PC *(Sir's machine; endpoint reports status honestly until then)*
+- [ ] Deferred heavyweight options, only if needed: Docling, Crawl4AI, mem0, sqlite-vec
+
+## Mission Control departments (built)
+- [x] Tasks, missions with auto-planned steps, executive plan, weekly review, risk register (Mission Control view)
+- [x] Research reports combining local index/memories/projects with web search + page reads, saved with citations
+- [x] Knowledge graph: explicit links plus derived relations (project/tasks/missions/equipment/research)
+- [x] Predictive analytics: CSV forecasts (linear/seasonal/SES), anomalies, correlations, growth scenarios
+- [x] Technical + security intelligence: system/network status, security audit, self-diagnostics, improvement backlog, codebase scan, SHA-256 file-integrity baselines
+- [x] Creative intelligence: meeting briefs, action items, text repurposing/outlines, engineering calculators, OpenSCAD generation
+- [x] Contacts and equipment registers (telemetry + maintenance due dates), briefing integration
+- [x] Workflows: validated tool sequences, on-demand runs, schedules; safe ones auto-run, gated ones queue one approval per slot
+- [x] Home Assistant integration (`JARVIS_HOMEASSISTANT_URL`/`JARVIS_HOMEASSISTANT_TOKEN`); service calls approval-gated
+- [x] Browser automation via Playwright (`browserops.py`), SSRF-guarded, plain failure until Chromium is installed
+- [ ] Install Playwright Chromium on the target PC: `python -m playwright install chromium` *(Sir's machine)*
+- [ ] Optionally configure Home Assistant token and register real equipment/contacts *(Sir's machine)*
+
+## Access everywhere, news & learning (built)
+- [x] PWA: installable on phones, offline app shell, offline chat queue with auto-send on reconnect, connection pill
+- [x] Web deploy: Vercel static PWA routes + secret-guarded cron tick for scheduled chores
+- [x] Hardening: CSP/nosniff/no-frame/HSTS headers, API no-store, per-device token lockout, security-event log, exposure checks in the audit
+- [x] Breaking-news monitor: scheduled feed polling, dedupe, breaking flags, notifications, briefing + Mission Control cards
+- [x] Learning loop: reply feedback buttons, memory-use tracking on recall, weekly/on-demand learning reviews, `record_learning` lessons
+- [ ] Install JARVIS on Sir's phone from the browser (Add to Home Screen) and test offline there *(Sir's machine)*
+- [ ] On Vercel, set `JARVIS_SESSION_TOKEN` + `JARVIS_CRON_SECRET` (and model/search keys) *(Sir's hosting account)*
+- [ ] Tune `JARVIS_NEWS_FEEDS` to Sir's preferred sources *(Sir's machine; defaults work out of the box)*
+
+## Operating-partner divisions — 25-division build (built)
+- [x] Personal life registers: goals, habits with streaks/weekly adherence, commitments, important dates with next-occurrence logic, trips, life dashboard, personal-vs-professional conflict detection, performance assessment
+- [x] Finance intelligence: income/expense ledger, budgets with overrun flags, invoices with overdue follow-up, debts, available-vs-committed-vs-projected cash picture, subscription renewals, anomaly detection, cash-flow forecasts, profitability by category — records only, never moves money
+- [x] Opportunity intelligence: scoring vs Sir's profile, web scan behind the configured search provider (plain failure otherwise), deadline alerts, organisation-profile briefs with draft-only application outlines
+- [x] Reputation: per-venture brands, mention register with sentiment and impersonation flags, reputation report
+- [x] Negotiation & legal: positions/leverage/thresholds, offer comparison, counterparty simulation; contract clause scanning, legal matters register, compliance deadlines, audit prep (law vs interpretation vs open questions kept apart)
+- [x] Digital twin: process simulation with bottleneck/cost analysis, alternatives comparison, simulated-vs-actual variance
+- [x] Business operations: lead pipeline (follow-ups due, stale leads, close rate), suppliers, operations report, automation recommendations
+- [x] Education: skill-gap analysis, weekly learning paths, study log/report, reading list
+- [x] Scientific method: hypothesis/experiment templates, feasibility checks, reproducibility reviews, evidence maps
+- [x] Health & wellbeing: validated activity/sleep/fitness/nutrition logs with trends — organisational only, never diagnoses or advises treatment
+- [x] Cyber defence: phishing scoring, strength-only password checks (endpoint-only, never logged), connected-systems inventory with review dates, backup verification against the SQLite integrity check, security-event correlation
+- [x] Project ownership: stalled-project detection (14d), recovery plans, lifecycle report, closure checklists — projects stay managed until Sir closes/suspends them
+- [x] Proactive monitoring: hourly cross-register situational alerts (funding deadlines, overdue commitments/invoices, budget overruns, stalled projects, offline equipment, failed workflows…) prioritised by urgency/impact, notified with 20h dedupe; wired into briefing, scheduler chores and the cron tick
+- [x] Decision engine: expected value with best/expected/worst cases, ranked recommendation, saved records with outcome reviews
+- [x] Agent collaboration: multi-lens review panels (finance/research/risk/operations/…) surfacing disagreements for Sir to adjudicate, plus register evidence packs
+- [x] Self-evolution: tool reliability from the action log, completion rates, dependency pin/drift checks, 25-division capability map, approval-gated system-test runs — proposals only, never silent self-modification
+- [x] Surface: ~108 new tools (199 total), REST endpoints under `/api/life/*` …, Mission Control cards (life, money, pipeline, legal/reputation/cyber, proactive/evolution), briefing partner section, four new specialist profiles, live partner context in chat
+- [ ] Sir-side: configure a web search provider (SearXNG/Brave) so opportunity/mention scans return real results; optionally connect Home Assistant for the physical-world register *(Sir's machine)*
+
+## Strategic Intelligence Institute — JSII (built)
+Blueprint filed at `docs/JARVIS_Strategic_Investigative_Intelligence.pdf` (index: `docs/INDEX.md`). Division 26, permanent and first-class.
+- [x] Six bureaus with remits/desks: Investigative; Policy & Governance; Economic & Financial; Corporate & Market; Geopolitical & Strategic Foresight; Strategic Advisory & Decision Science — subjects auto-route by type
+- [x] Investigation assignments: lawful source plan per subject type, evidence requirements, deliverables by depth (rapid/full/forensic), the five strategic questions; private-target subject types refused structurally (OSINT boundaries, §9)
+- [x] Evidence ledger: seven-class protocol (§12), stance tracking (supports/challenges), source register with independence groups and confidential-source handling (codename only), primary-source share
+- [x] Source-independence counting: corroboration requires ≥2 distinct source families per claim — press-release repetition counts once (§17.1)
+- [x] Calibrated confidence: deterministic from corroboration/primary share/contradictions/unverified share; single-family ledgers capped at medium; empty is unknown (§17.12)
+- [x] Dossiers: full §12 anatomy (objective, methodology, source register, evidence, chronology, findings, contradictions, financial/legal/stakeholder implications, alternatives, confidence, unresolved questions, recommendations, further-investigation gaps) saved as draft products; 15 product types
+- [x] Independent verification (§11): verifier role must differ from investigator; checks traceable sources, corroboration, contradictions, high-impact COI disclosure → pass/conditional/fail; publication approval-gated and refused unless verified; append-only correction history (§17.10)
+- [x] Foresight watchlist with review dates (overdue/due-soon), wired into proactive alerts and the briefing
+- [x] Personal Strategic Advantage Engine (§13): professional/intellectual/commercial positions with evidence refs, coverage gaps, open-opportunity pipeline context
+- [x] Command centre: Mission Control Institute card + quick-open investigation form; dashboard figures counted live from registers only (§15); Chief Intelligence Editor specialist with auto-hints
+- [x] Product export: printable HTML rendering of any product with its live ledger (findings/independence, contradictions, chronology, confidence reasons, correction history) into the approved `intel-exports/` folder, `body_path` recorded — approval-gated write
+- [x] Evidence collection: web-search hits staged into the ledger as unverified/contextual with URL dedupe for human classification (never auto-trusted); plain failure without a search provider
+- [x] Weekly strategic report: scheduler hook in `_run_due_chores` generates the digest draft at most once per 6 days from live register figures; manual trigger via tool/API
+- [ ] Sir-side: pick the first subjects (a bank, a bill, a proposal) and open real investigations; configure web search so source collection can be populated from live public records *(Sir's machine)*
+
+## Secure storage — the vault architecture (built)
+Full design and operating procedure: `docs/STORAGE.md`.
+- [x] Local-first vault: live SQLite (WAL) + all registers in the `0700` data dir on Sir's machine; secrets (`.env`, `session_token`, backup passphrase) in `0600` files outside the database, all Git-ignored
+- [x] Plain local backups with consistent online snapshots + integrity-checked restore (existing, now inventoried)
+- [x] Encrypted backups (`.db.enc`): AES-256-GCM + PBKDF2-HMAC-SHA256 (600k), per-file salt/nonce, plaintext snapshot deleted after encryption; passphrase from `JARVIS_BACKUP_PASSPHRASE` env or `data/backup_passphrase` only — never tool arguments/logs; wrong/missing passphrase fails plainly
+- [x] Encrypted restore: decrypt → integrity check → swap, approval-gated; `storage_report` flags permission drift, missing passphrase, stale backups; Mission Control storage card; `/api/storage/*` endpoints
+- [x] Cloud honesty documented: Vercel `/tmp` is ephemeral — viewer surface, not the vault; PostgreSQL (Supabase) migration path specified through `db.py` for when concurrency requires it
+- [ ] Sir-side one-time setup *(Sir's machine)*: full-disk encryption on; set the backup passphrase (env or 0600 file) and store a separate copy; tighten `.env` to 0600; run "storage report", create the first encrypted backup, copy it off-machine (3-2-1), and run one decrypt-only drill
