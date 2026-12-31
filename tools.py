@@ -21,6 +21,7 @@ from urllib.parse import urlparse
 import httpx
 
 from config import CONFIG
+import db
 from db import (
     ASSET_KINDS,
     ASSET_STATUSES,
@@ -1252,6 +1253,19 @@ def _meeting_brief(args: dict[str, Any]) -> dict[str, Any]:
 def _repurpose_text(args: dict[str, Any]) -> dict[str, Any]:
     import textintel
 
+    # Writing-1 formats (article_outline, short_script, summary_card) route
+    # through contentwork; channel mode keeps the original contract.
+    if args.get("target_format"):
+        import contentwork
+
+        try:
+            result = contentwork.repurpose(args["text"], args["target_format"])
+        except contentwork.ContentError as exc:
+            raise ToolError(str(exc)) from exc
+        return _tool_result(True, {"channel": result["format"],
+                                   "text": result["result"], "result": result["result"],
+                                   "format": result["format"],
+                                   "source_sentences": result["source_sentences"]})
     try:
         return _tool_result(True, textintel.repurpose_text(args["text"], args.get("channel", "short"), args.get("title", "")))
     except textintel.TextIntelError as exc:
@@ -2847,6 +2861,396 @@ def _restore_encrypted_backup(args):
     return _tool_result(True, _storage_call(storage_module.restore_encrypted_backup, args["name"]))
 
 
+# ---- Prompt Library v2 + Billionaire 2027 + life/content handlers ----
+
+def _fw_call(fn, *a, **kw):
+    import contentwork
+    import lifeops
+    import wealth
+
+    try:
+        return fn(*a, **kw)
+    except (wealth.WealthError, lifeops.LifeOpsError,
+            contentwork.ContentError, ValueError) as exc:
+        raise ToolError(str(exc)) from exc
+
+
+def _library_framework(_args):
+    import agentframework
+
+    return _tool_result(True, {
+        "prompt": agentframework.framework_prompt(),
+        "principles": agentframework.OPERATING_PRINCIPLES,
+        "protocol": [s["stage"] for s in agentframework.TASK_PROTOCOL],
+        "permission_levels": agentframework.PERMISSION_LEVELS,
+        "memory_categories": agentframework.MEMORY_CATEGORIES,
+        "scorecard": agentframework.SCORECARD,
+    })
+
+
+def _register_library_agents(_args):
+    import agentframework
+
+    return _tool_result(True, _fw_call(agentframework.register_library_agents))
+
+
+def _evaluate_agent(args):
+    import agentframework
+
+    return _tool_result(True, _fw_call(
+        agentframework.evaluate_agent, args.get("agent_key", ""),
+        args.get("scores") or {}, args.get("notes", ""), args.get("evaluator", "")))
+
+
+def _route_task(args):
+    import agentframework
+
+    return _tool_result(True, _fw_call(agentframework.route_task, args.get("task", "")))
+
+
+def _permission_level(args):
+    import agentframework
+
+    return _tool_result(True, _fw_call(agentframework.required_level, args.get("action", "")))
+
+
+def _evaluate_technology(args):
+    import agentframework
+
+    return _tool_result(True, _fw_call(
+        agentframework.evaluate_technology, args.get("repo_name", ""),
+        args.get("scores") or {}, args.get("assessment", ""),
+        args.get("repo_url", "")))
+
+
+def _seed_tech_candidates(_args):
+    import agentframework
+
+    return _tool_result(True, _fw_call(agentframework.seed_tech_candidates))
+
+
+def _wealth_opportunity_add(args):
+    import wealth  # noqa: F401  (error type wiring)
+
+    return _tool_result(True, _fw_call(
+        db.add_wealth_opportunity, args.get("name", ""),
+        organisation=args.get("organisation", ""), source_url=args.get("source_url", ""),
+        country=args.get("country", ""), industry=args.get("industry", ""),
+        opp_type=args.get("opp_type", "commercial"),
+        amount_estimate=args.get("amount_estimate"),
+        amount_label=args.get("amount_label", "unknown"),
+        deadline_at=args.get("deadline_at"), eligibility=args.get("eligibility", ""),
+        gaps=args.get("gaps", ""), effort_hours=args.get("effort_hours"),
+        notes=args.get("notes", "")))
+
+
+def _wealth_opportunity_list(args):
+    return _tool_result(True, _fw_call(
+        db.list_wealth_opportunities, args.get("status", ""), args.get("opp_type", "")))
+
+
+def _wealth_opportunity_score(args):
+    import wealth
+
+    opp_id = args.get("id", "")
+    scored = _fw_call(wealth.score_opportunity, args.get("scores") or {})
+    gates = _fw_call(wealth.assess_gates, args.get("gates") or {})
+    fields: dict[str, Any] = {"scores_json": json.dumps(scored["scores"]),
+                              "total_score": scored["total"],
+                              "gates_json": json.dumps(gates)}
+    if args.get("status"):
+        fields["status"] = args["status"]
+    if args.get("commercial_value_est") is not None:
+        fields["commercial_value_est"] = args["commercial_value_est"]
+        fields["value_label"] = args.get("value_label", "estimate")
+    updated = _fw_call(db.update_wealth_opportunity, opp_id, fields)
+    if updated is None:
+        raise ToolError("Wealth opportunity not found.")
+    return _tool_result(True, {"opportunity": updated, "scoring": scored, "gates": gates})
+
+
+def _wealth_radar_scan(args):
+    import wealth
+
+    return _tool_result(True, _fw_call(wealth.radar_scan, args.get("kind", "grants"),
+                                       args.get("queries") or None))
+
+
+def _prepare_grant_package(args):
+    import wealth
+
+    return _tool_result(True, _fw_call(wealth.prepare_grant_package,
+                                       args.get("opportunity_id", ""),
+                                       args.get("project_name", "")))
+
+
+def _set_wealth_target(args):
+    import wealth
+
+    return _tool_result(True, _fw_call(
+        wealth.set_target, args.get("amount"), args.get("currency", ""),
+        args.get("target_date") or "2027-12-31", bool(args.get("confirmed"))))
+
+
+def _wealth_position_add(args):
+    return _tool_result(True, _fw_call(
+        db.add_wealth_position, args.get("label", ""), args.get("kind", "asset"),
+        float(args.get("amount") or 0), args.get("currency", ""),
+        bool(args.get("verified")), args.get("source_note", ""), args.get("as_of")))
+
+
+def _wealth_position_list(_args):
+    return _tool_result(True, _fw_call(db.list_wealth_positions))
+
+
+def _wealth_position_update(args):
+    fields: dict[str, Any] = {}
+    for key in ("label", "kind", "currency", "source_note", "as_of"):
+        if args.get(key) is not None:
+            fields[key] = args[key]
+    if args.get("amount") is not None:
+        fields["amount"] = float(args["amount"])
+    if args.get("verified") is not None:
+        fields["verified"] = 1 if args["verified"] else 0
+    updated = _fw_call(db.update_wealth_position, args.get("id", ""), fields)
+    if updated is None:
+        raise ToolError("Wealth position not found.")
+    return _tool_result(True, updated)
+
+
+def _wealth_position_delete(args):
+    return _tool_result(True, {"deleted": _fw_call(
+        db.delete_wealth_position, args.get("id", ""))})
+
+
+def _wealth_command_centre(_args):
+    import wealth
+
+    return _tool_result(True, _fw_call(wealth.wealth_command_centre))
+
+
+def _daily_wealth_briefing(_args):
+    import wealth
+
+    return _tool_result(True, _fw_call(wealth.daily_wealth_briefing))
+
+
+def _wealth_strategy(_args):
+    import wealth
+
+    return _tool_result(True, _fw_call(wealth.wealth_strategy))
+
+
+def _commercialisation_add(args):
+    return _tool_result(True, _fw_call(
+        db.add_commercialisation_assessment, args.get("project_name", ""),
+        what_exists=args.get("what_exists", ""), sellable_now=args.get("sellable_now", ""),
+        buyer=args.get("buyer", ""), price_hypothesis=args.get("price_hypothesis", ""),
+        price_label=args.get("price_label", "estimate"),
+        delivery_route=args.get("delivery_route", ""),
+        resources_needed=args.get("resources_needed", ""),
+        first_customer_step=args.get("first_customer_step", ""),
+        classification=args.get("classification", "unassessed"),
+        priority=int(args.get("priority") or 3), notes=args.get("notes", "")))
+
+
+def _commercialisation_list(_args):
+    return _tool_result(True, _fw_call(db.list_commercialisation_assessments))
+
+
+def _commercialisation_update(args):
+    fields = {k: args[k] for k in
+              ("what_exists", "sellable_now", "buyer", "price_hypothesis", "price_label",
+               "delivery_route", "resources_needed", "first_customer_step",
+               "classification", "notes")
+              if args.get(k) is not None}
+    if args.get("priority") is not None:
+        fields["priority"] = int(args["priority"])
+    updated = _fw_call(db.update_commercialisation_assessment, args.get("id", ""), fields)
+    if updated is None:
+        raise ToolError("Commercialisation assessment not found.")
+    return _tool_result(True, updated)
+
+
+def _seed_charter_data(_args):
+    import wealth
+
+    return _tool_result(True, _fw_call(wealth.seed_charter_data))
+
+
+def _value_business(args):
+    import wealth
+
+    return _tool_result(True, _fw_call(
+        wealth.value_business, float(args.get("revenue") or 0),
+        float(args.get("operating_costs") or 0),
+        float(args.get("recurring_revenue") or 0),
+        int(args.get("customer_count") or 0), float(args.get("debt") or 0),
+        args.get("multiple")))
+
+
+def _first_assignment_status(_args):
+    import wealth
+
+    return _tool_result(True, _fw_call(wealth.first_assignment_status))
+
+
+def _price_analysis(args):
+    import lifeops
+
+    return _tool_result(True, _fw_call(
+        lifeops.price_analysis, float(args.get("unit_cost") or 0),
+        float(args.get("price") or 0), float(args.get("fixed_monthly") or 0),
+        int(args.get("expected_units") or 1)))
+
+
+def _cv_match(args):
+    import lifeops
+
+    return _tool_result(True, _fw_call(lifeops.cv_match, args.get("job_id", ""),
+                                       args.get("cv_text", "")))
+
+
+def _job_application_add(args):
+    return _tool_result(True, _fw_call(
+        db.add_job_application, args.get("role_title", ""),
+        company=args.get("company", ""), source_url=args.get("source_url", ""),
+        deadline_at=args.get("deadline_at"),
+        requirements_json=json.dumps(args.get("requirements") or {}),
+        notes=args.get("notes", "")))
+
+
+def _job_application_list(args):
+    return _tool_result(True, _fw_call(db.list_job_applications, args.get("status", "")))
+
+
+def _household_item_add(args):
+    return _tool_result(True, _fw_call(
+        db.add_household_item, args.get("name", ""), args.get("category", "pantry"),
+        float(args.get("quantity") or 1), args.get("unit", ""),
+        args.get("expiry_at"), args.get("location", "")))
+
+
+def _household_report(_args):
+    import lifeops
+
+    return _tool_result(True, _fw_call(lifeops.household_report))
+
+
+def _household_item_update(args):
+    fields = {k: args[k] for k in ("name", "category", "unit", "expiry_at", "location")
+              if args.get(k) is not None}
+    if args.get("quantity") is not None:
+        fields["quantity"] = float(args["quantity"])
+    updated = _fw_call(db.update_household_item, args.get("id", ""), fields)
+    if updated is None:
+        raise ToolError("Household item not found.")
+    return _tool_result(True, updated)
+
+
+def _household_item_delete(args):
+    return _tool_result(True, {"deleted": _fw_call(
+        db.delete_household_item, args.get("id", ""))})
+
+
+def _plan_meals(args):
+    import lifeops
+
+    return _tool_result(True, _fw_call(
+        lifeops.plan_meals, int(args.get("household_size") or 1),
+        int(args.get("days") or 5), args.get("budget"),
+        args.get("allergies") or [], args.get("prices") or None,
+        args.get("name", "")))
+
+
+def _build_itinerary(args):
+    import lifeops
+
+    return _tool_result(True, _fw_call(
+        lifeops.build_itinerary, args.get("trip_name", ""),
+        args.get("legs") or [], args.get("stays") or [],
+        int(args.get("buffer_minutes") or 90)))
+
+
+def _process_meeting(args):
+    import lifeops
+
+    return _tool_result(True, _fw_call(
+        lifeops.process_meeting, args.get("text", ""), args.get("title", ""),
+        args.get("attendees") or [], args.get("meeting_at"),
+        bool(args.get("create_tasks"))))
+
+
+def _email_triage(args):
+    import lifeops
+
+    return _tool_result(True, _fw_call(lifeops.triage_emails,
+                                       int(args.get("limit") or 10)))
+
+
+def _generate_hooks(args):
+    import contentwork
+
+    return _tool_result(True, _fw_call(
+        contentwork.generate_hooks, args.get("topic", ""),
+        args.get("platform", "general"), int(args.get("count") or 5)))
+
+
+def _edit_text(args):
+    import contentwork
+
+    return _tool_result(True, _fw_call(contentwork.edit_text, args.get("text", ""),
+                                       args.get("mode", "tighten")))
+
+
+def _content_plan(args):
+    import contentwork
+
+    return _tool_result(True, _fw_call(
+        contentwork.content_plan, args.get("topic", ""), int(args.get("days") or 7),
+        args.get("brand", ""), args.get("platforms") or None))
+
+
+def _business_transaction_add(args):
+    return _tool_result(True, _fw_call(
+        db.add_business_transaction, args.get("business_name", ""),
+        args.get("kind", "income"), float(args.get("amount") or 0),
+        args.get("currency", ""), args.get("category", ""),
+        args.get("counterparty", ""), args.get("description", ""),
+        args.get("txn_date"), args.get("reference", "")))
+
+
+def _business_transaction_list(args):
+    return _tool_result(True, _fw_call(
+        db.list_business_transactions, args.get("business_name", ""),
+        args.get("kind", "")))
+
+
+def _business_performance(args):
+    import wealth
+
+    return _tool_result(True, _fw_call(
+        wealth.business_performance, args.get("business_name", "")))
+
+
+def _business_transaction_update(args):
+    fields = {k: args[k] for k in
+              ("business_name", "kind", "currency", "category", "counterparty",
+               "description", "txn_date", "reference")
+              if args.get(k) is not None}
+    if args.get("amount") is not None:
+        fields["amount"] = float(args["amount"])
+    updated = _fw_call(db.update_business_transaction, args.get("id", ""), fields)
+    if updated is None:
+        raise ToolError("Business transaction not found.")
+    return _tool_result(True, updated)
+
+
+def _business_transaction_delete(args):
+    return _tool_result(True, {"deleted": _fw_call(
+        db.delete_business_transaction, args.get("id", ""))})
+
+
 # ---- Registry ----
 
 
@@ -3351,10 +3755,11 @@ TOOLS: dict[str, dict[str, Any]] = {
         "handler": _meeting_brief, "approval": False, "timeout": 10.0,
     },
     "repurpose_text": {
-        "description": "Repurpose Sir's text for a channel (short, thread, linkedin, email, newsletter) using only his source sentences.",
+        "description": "Repurpose Sir's text for a channel (short, thread, linkedin, email, newsletter) or a Writing-1 target_format (thread, article_outline, short_script, newsletter, summary_card), using only his source sentences.",
         "parameters": _schema({
             "text": {"type": "string"}, "title": {"type": "string"},
             "channel": {"type": "string", "enum": ["short", "thread", "linkedin", "email", "newsletter"]},
+            "target_format": {"type": "string"},
         }, ["text"]),
         "handler": _repurpose_text, "approval": False, "timeout": 10.0,
     },
@@ -4478,6 +4883,310 @@ TOOLS: dict[str, dict[str, Any]] = {
         "description": "Restore the live database from an encrypted backup: decrypts with the configured passphrase, integrity-checks, then swaps. Requires approval — this replaces the current database.",
         "parameters": _schema({"name": {"type": "string", "minLength": 1}}, ["name"]),
         "handler": _restore_encrypted_backup, "approval": True, "timeout": 300.0,
+    },
+    # ---- Prompt Library v2 + Billionaire 2027 + life/content workbench ----
+    "library_framework": {
+        "description": "The Writing-1 master framework: operating principles, 7-stage task protocol, L1-L4 permission levels, memory categories and the 100-point scorecard.",
+        "parameters": _schema({}, []), "handler": _library_framework, "approval": False, "timeout": 10.0,
+    },
+    "register_library_agents": {
+        "description": "Seed the 18 Writing-1 specialist mega-prompts as agent definitions (idempotent), each mapped to the existing division that delivers it.",
+        "parameters": _schema({}, []), "handler": _register_library_agents, "approval": False, "timeout": 15.0,
+    },
+    "evaluate_agent": {
+        "description": "Score an agent run out of 100 (accuracy, reasoning, evidence, completeness, communication, tool use, safety, efficiency, adaptability, improvement). A security_violation flag overrides the total regardless of score.",
+        "parameters": _schema({
+            "agent_key": {"type": "string"}, "scores": {"type": "object"},
+            "notes": {"type": "string"}, "evaluator": {"type": "string"}}, ["agent_key", "scores"]),
+        "handler": _evaluate_agent, "approval": False, "timeout": 10.0,
+    },
+    "route_task": {
+        "description": "Recommend the Writing-1 specialist and existing division for a task description, with the 7-stage protocol stages.",
+        "parameters": _schema({"task": {"type": "string", "minLength": 1}}, ["task"]),
+        "handler": _route_task, "approval": False, "timeout": 10.0,
+    },
+    "permission_level": {
+        "description": "Classify an action L1-L4 and whether approval is required (L1 read-only, L2 internal draft, L3 external/consequential, L4 high-risk).",
+        "parameters": _schema({"action": {"type": "string", "minLength": 1}}, ["action"]),
+        "handler": _permission_level, "approval": False, "timeout": 10.0,
+    },
+    "evaluate_technology": {
+        "description": "Record an open-source technology evaluation (usefulness, maintenance, security, licence, integration cost, data control, fit). Verdict stays 'candidate' until Sir approves adoption.",
+        "parameters": _schema({
+            "repo_name": {"type": "string", "minLength": 1}, "repo_url": {"type": "string"},
+            "responsibility": {"type": "string"}, "scores": {"type": "object"},
+            "assessment": {"type": "string"}}, ["repo_name"]),
+        "handler": _evaluate_technology, "approval": False, "timeout": 10.0,
+    },
+    "seed_tech_candidates": {
+        "description": "Seed the ten Writing-1 technology candidates (OpenJarvis, OpenHands, LangGraph, Letta, n8n, Browser Use, Home Assistant, ROS 2, ...) as evaluations — none adopted.",
+        "parameters": _schema({}, []), "handler": _seed_tech_candidates, "approval": False, "timeout": 10.0,
+    },
+    "wealth_opportunity_add": {
+        "description": "Record a Billionaire-2027 opportunity with amount labelled verified/estimate/unknown. Nothing is applied for or submitted here.",
+        "parameters": _schema({
+            "name": {"type": "string", "minLength": 1}, "organisation": {"type": "string"},
+            "source_url": {"type": "string"}, "country": {"type": "string"},
+            "industry": {"type": "string"}, "opp_type": {"type": "string"},
+            "amount_estimate": {"type": "number"}, "amount_label": {"type": "string"},
+            "deadline_at": {"type": "string"}, "eligibility": {"type": "string"},
+            "gaps": {"type": "string"}, "effort_hours": {"type": "number"},
+            "notes": {"type": "string"}}, ["name"]),
+        "handler": _wealth_opportunity_add, "approval": False, "timeout": 10.0,
+    },
+    "wealth_opportunity_list": {
+        "description": "List recorded wealth opportunities, highest score first, optionally filtered by status or type.",
+        "parameters": _schema({"status": {"type": "string"}, "opp_type": {"type": "string"}}, []),
+        "handler": _wealth_opportunity_list, "approval": False, "timeout": 10.0,
+    },
+    "wealth_opportunity_score": {
+        "description": "Score an opportunity /100 (eligibility 15, demand 15, value 15, execution 15, speed 10, capital efficiency 10, scalability 10, strategic 5, advantage 5) and apply the four commercial gates. Missing criteria score zero and are named.",
+        "parameters": _schema({
+            "id": {"type": "string", "minLength": 1}, "scores": {"type": "object"},
+            "gates": {"type": "object"}, "status": {"type": "string"},
+            "commercial_value_est": {"type": "number"}, "value_label": {"type": "string"}}, ["id", "scores"]),
+        "handler": _wealth_opportunity_score, "approval": False, "timeout": 10.0,
+    },
+    "wealth_radar_scan": {
+        "description": "Scan official-source-indexed queries (procurement, grants, commercial, partnership) and stage new opportunities. Fails plainly without a search provider; announcements are not proof of open windows.",
+        "parameters": _schema({"kind": {"type": "string"}, "queries": {"type": "array", "items": {"type": "string"}}}, []),
+        "handler": _wealth_radar_scan, "approval": False, "timeout": 60.0,
+    },
+    "prepare_grant_package": {
+        "description": "Build the 9-stage grant application package (19 documents to draft, integrity rules). Drafting only — submission needs Sir's explicit approval later.",
+        "parameters": _schema({
+            "opportunity_id": {"type": "string", "minLength": 1},
+            "project_name": {"type": "string", "minLength": 1}}, ["opportunity_id", "project_name"]),
+        "handler": _prepare_grant_package, "approval": False, "timeout": 10.0,
+    },
+    "set_wealth_target": {
+        "description": "Set the billionaire target amount/currency/date. Requires approval: the NGN-vs-USD definition must be Sir's confirmed choice, never assumed. Unconfirmed by default.",
+        "parameters": _schema({
+            "amount": {"type": "number"}, "currency": {"type": "string", "minLength": 1},
+            "target_date": {"type": "string"}, "confirmed": {"type": "boolean"}}, ["currency"]),
+        "handler": _set_wealth_target, "approval": True, "timeout": 10.0,
+    },
+    "wealth_position_add": {
+        "description": "Record an asset/liability position with amount, currency and whether it is verified (with source note) or estimated.",
+        "parameters": _schema({
+            "label": {"type": "string", "minLength": 1}, "kind": {"type": "string"},
+            "amount": {"type": "number"}, "currency": {"type": "string"},
+            "verified": {"type": "boolean"}, "source_note": {"type": "string"},
+            "as_of": {"type": "string"}}, ["label", "amount"]),
+        "handler": _wealth_position_add, "approval": False, "timeout": 10.0,
+    },
+    "wealth_position_list": {
+        "description": "List recorded wealth positions (assets and liabilities, verified flag included).",
+        "parameters": _schema({}, []), "handler": _wealth_position_list, "approval": False, "timeout": 10.0,
+    },
+    "wealth_position_update": {
+        "description": "Update a wealth position's amount/currency/verified status or notes.",
+        "parameters": _schema({
+            "id": {"type": "string", "minLength": 1}, "label": {"type": "string"},
+            "kind": {"type": "string"}, "amount": {"type": "number"},
+            "currency": {"type": "string"}, "verified": {"type": "boolean"},
+            "source_note": {"type": "string"}, "as_of": {"type": "string"}}, ["id"]),
+        "handler": _wealth_position_update, "approval": False, "timeout": 10.0,
+    },
+    "wealth_position_delete": {
+        "description": "Delete a wealth position. Requires approval.",
+        "parameters": _schema({"id": {"type": "string", "minLength": 1}}, ["id"]),
+        "handler": _wealth_position_delete, "approval": True, "timeout": 10.0,
+    },
+    "wealth_command_centre": {
+        "description": "The five Billionaire-2027 dashboards (wealth position, revenue, opportunities, projects, target gap) computed live from recorded registers — empty registers show honestly as zero.",
+        "parameters": _schema({}, []), "handler": _wealth_command_centre, "approval": False, "timeout": 15.0,
+    },
+    "daily_wealth_briefing": {
+        "description": "Charter daily briefing: top three scored opportunities with risks/next actions, plus deadlines within 30 days.",
+        "parameters": _schema({}, []), "handler": _daily_wealth_briefing, "approval": False, "timeout": 10.0,
+    },
+    "wealth_strategy": {
+        "description": "Assignment-D strategy skeleton: recorded starting position against both unconfirmed billionaire definitions (NGN 1bn and USD 1bn), with the ownership-first rule. No guarantee implied.",
+        "parameters": _schema({}, []), "handler": _wealth_strategy, "approval": False, "timeout": 10.0,
+    },
+    "commercialisation_add": {
+        "description": "Record a commercialisation assessment for a project: what exists, what can sell now, buyer, price hypothesis (labelled), delivery route, first-customer step, class A-F.",
+        "parameters": _schema({
+            "project_name": {"type": "string", "minLength": 1}, "what_exists": {"type": "string"},
+            "sellable_now": {"type": "string"}, "buyer": {"type": "string"},
+            "price_hypothesis": {"type": "string"}, "price_label": {"type": "string"},
+            "delivery_route": {"type": "string"}, "resources_needed": {"type": "string"},
+            "first_customer_step": {"type": "string"}, "classification": {"type": "string"},
+            "priority": {"type": "integer"}, "notes": {"type": "string"}}, ["project_name"]),
+        "handler": _commercialisation_add, "approval": False, "timeout": 10.0,
+    },
+    "commercialisation_list": {
+        "description": "List commercialisation assessments in priority order.",
+        "parameters": _schema({}, []), "handler": _commercialisation_list, "approval": False, "timeout": 10.0,
+    },
+    "commercialisation_update": {
+        "description": "Update a commercialisation assessment (buyer, pricing, classification, priority, first-customer step).",
+        "parameters": _schema({
+            "id": {"type": "string", "minLength": 1}, "what_exists": {"type": "string"},
+            "sellable_now": {"type": "string"}, "buyer": {"type": "string"},
+            "price_hypothesis": {"type": "string"}, "price_label": {"type": "string"},
+            "delivery_route": {"type": "string"}, "resources_needed": {"type": "string"},
+            "first_customer_step": {"type": "string"}, "classification": {"type": "string"},
+            "priority": {"type": "integer"}, "notes": {"type": "string"}}, ["id"]),
+        "handler": _commercialisation_update, "approval": False, "timeout": 10.0,
+    },
+    "seed_charter_data": {
+        "description": "Seed the eight existing-project commercialisation assessments and return the 12-service candidate portfolio with competence classes (idempotent).",
+        "parameters": _schema({}, []), "handler": _seed_charter_data, "approval": False, "timeout": 10.0,
+    },
+    "value_business": {
+        "description": "Scenario valuation from revenue/costs/recurring revenue/debt. Requires a caller-supplied comparable multiple — never invented; paper value is labelled not-liquid-wealth.",
+        "parameters": _schema({
+            "revenue": {"type": "number"}, "operating_costs": {"type": "number"},
+            "recurring_revenue": {"type": "number"}, "customer_count": {"type": "integer"},
+            "debt": {"type": "number"}, "multiple": {"type": "number"}}, ["revenue", "operating_costs"]),
+        "handler": _value_business, "approval": False, "timeout": 10.0,
+    },
+    "first_assignment_status": {
+        "description": "Billionaire-2027 first-assignment (A-F) readiness from live registers and the principal profile with facts requiring confirmation.",
+        "parameters": _schema({}, []), "handler": _first_assignment_status, "approval": False, "timeout": 15.0,
+    },
+    "price_analysis": {
+        "description": "Unit economics: contribution, margin %, break-even units, monthly profit and ±20% price sensitivity from supplied costs.",
+        "parameters": _schema({
+            "unit_cost": {"type": "number"}, "price": {"type": "number"},
+            "fixed_monthly": {"type": "number"}, "expected_units": {"type": "integer"}},
+            ["unit_cost", "price"]),
+        "handler": _price_analysis, "approval": False, "timeout": 10.0,
+    },
+    "job_application_add": {
+        "description": "Start a job-application record with requirements (skills/qualifications) for later CV matching. Status starts at researching.",
+        "parameters": _schema({
+            "role_title": {"type": "string", "minLength": 1}, "company": {"type": "string"},
+            "source_url": {"type": "string"}, "deadline_at": {"type": "string"},
+            "requirements": {"type": "object"}, "notes": {"type": "string"}}, ["role_title"]),
+        "handler": _job_application_add, "approval": False, "timeout": 10.0,
+    },
+    "job_application_list": {
+        "description": "List job applications, optionally filtered by status, with match coverage and gaps.",
+        "parameters": _schema({"status": {"type": "string"}}, []),
+        "handler": _job_application_list, "approval": False, "timeout": 10.0,
+    },
+    "cv_match": {
+        "description": "Match Sir's CV text against a recorded role's requirements: coverage % and the named gaps. Credentials are never invented to close gaps.",
+        "parameters": _schema({
+            "job_id": {"type": "string", "minLength": 1}, "cv_text": {"type": "string", "minLength": 1}},
+            ["job_id", "cv_text"]),
+        "handler": _cv_match, "approval": False, "timeout": 10.0,
+    },
+    "household_item_add": {
+        "description": "Add a household/pantry item with quantity, unit, expiry and location.",
+        "parameters": _schema({
+            "name": {"type": "string", "minLength": 1}, "category": {"type": "string"},
+            "quantity": {"type": "number"}, "unit": {"type": "string"},
+            "expiry_at": {"type": "string"}, "location": {"type": "string"}}, ["name"]),
+        "handler": _household_item_add, "approval": False, "timeout": 10.0,
+    },
+    "household_report": {
+        "description": "Household stock report: low-quantity items and anything expiring within 14 days, from recorded quantities only.",
+        "parameters": _schema({}, []), "handler": _household_report, "approval": False, "timeout": 10.0,
+    },
+    "household_item_update": {
+        "description": "Update a household item's quantity, expiry or location.",
+        "parameters": _schema({
+            "id": {"type": "string", "minLength": 1}, "name": {"type": "string"},
+            "category": {"type": "string"}, "quantity": {"type": "number"},
+            "unit": {"type": "string"}, "expiry_at": {"type": "string"},
+            "location": {"type": "string"}}, ["id"]),
+        "handler": _household_item_update, "approval": False, "timeout": 10.0,
+    },
+    "household_item_delete": {
+        "description": "Delete a household item. Requires approval.",
+        "parameters": _schema({"id": {"type": "string", "minLength": 1}}, ["id"]),
+        "handler": _household_item_delete, "approval": True, "timeout": 10.0,
+    },
+    "plan_meals": {
+        "description": "Build a rotation meal plan for a household size/days, excluding stated allergens, with an aggregated shopping list. Cost computed only from prices supplied (labelled estimate).",
+        "parameters": _schema({
+            "household_size": {"type": "integer"}, "days": {"type": "integer"},
+            "budget": {"type": "number"}, "allergies": {"type": "array", "items": {"type": "string"}},
+            "prices": {"type": "object"}, "name": {"type": "string"}}, ["household_size", "days"]),
+        "handler": _plan_meals, "approval": False, "timeout": 10.0,
+    },
+    "build_itinerary": {
+        "description": "Validate a trip's legs: connection gaps vs required buffer, total cost estimate, checklist. No booking or payment is made (L3 approval stays with Sir).",
+        "parameters": _schema({
+            "trip_name": {"type": "string", "minLength": 1},
+            "legs": {"type": "array", "items": {"type": "object"}},
+            "stays": {"type": "array", "items": {"type": "object"}},
+            "buffer_minutes": {"type": "integer"}}, ["trip_name", "legs"]),
+        "handler": _build_itinerary, "approval": False, "timeout": 10.0,
+    },
+    "process_meeting": {
+        "description": "Process meeting notes/transcript: summary, decisions, blockers, questions and action items with owners where stated (never guessed). Optionally creates tasks.",
+        "parameters": _schema({
+            "text": {"type": "string", "minLength": 1}, "title": {"type": "string"},
+            "attendees": {"type": "array", "items": {"type": "string"}},
+            "meeting_at": {"type": "string"}, "create_tasks": {"type": "boolean"}}, ["text"]),
+        "handler": _process_meeting, "approval": False, "timeout": 15.0,
+    },
+    "email_triage": {
+        "description": "Read recent email (when configured) and prioritise by deadline/urgency/reply signals. Reading only — nothing sent, archived or deleted.",
+        "parameters": _schema({"limit": {"type": "integer"}}, []),
+        "handler": _email_triage, "approval": False, "timeout": 30.0,
+    },
+    "generate_hooks": {
+        "description": "Generate opening-hook templates for a topic. Templates only — any statistic must be verified before publishing; nothing is posted automatically.",
+        "parameters": _schema({
+            "topic": {"type": "string", "minLength": 1}, "platform": {"type": "string"},
+            "count": {"type": "integer"}}, ["topic"]),
+        "handler": _generate_hooks, "approval": False, "timeout": 10.0,
+    },
+    "edit_text": {
+        "description": "Light mechanical edit (tighten/polish/shorten) with readability measured before and after. Substantive rewriting stays with the chief_editor specialist.",
+        "parameters": _schema({
+            "text": {"type": "string", "minLength": 1}, "mode": {"type": "string"}}, ["text"]),
+        "handler": _edit_text, "approval": False, "timeout": 10.0,
+    },
+
+    "content_plan": {
+        "description": "Create a multi-day content calendar (idea-stage content items) rotating teach/story/proof/opinion/offer pillars. Publishing stays with Sir.",
+        "parameters": _schema({
+            "topic": {"type": "string", "minLength": 1}, "days": {"type": "integer"},
+            "brand": {"type": "string"},
+            "platforms": {"type": "array", "items": {"type": "string"}}}, ["topic"]),
+        "handler": _content_plan, "approval": False, "timeout": 15.0,
+    },
+    "business_transaction_add": {
+        "description": "Record money in or out for a business (e.g. ITECH GROUPS NIGERIA): kind income/expense, amount, currency, category, counterparty, date. Recording only — never moves money.",
+        "parameters": _schema({
+            "business_name": {"type": "string", "minLength": 1}, "kind": {"type": "string"},
+            "amount": {"type": "number"}, "currency": {"type": "string"},
+            "category": {"type": "string"}, "counterparty": {"type": "string"},
+            "description": {"type": "string"}, "txn_date": {"type": "string"},
+            "reference": {"type": "string"}}, ["business_name", "kind", "amount"]),
+        "handler": _business_transaction_add, "approval": False, "timeout": 10.0,
+    },
+    "business_transaction_list": {
+        "description": "List recorded business transactions, optionally filtered by business or kind.",
+        "parameters": _schema({"business_name": {"type": "string"}, "kind": {"type": "string"}}, []),
+        "handler": _business_transaction_list, "approval": False, "timeout": 10.0,
+    },
+    "business_performance": {
+        "description": "'How much has been made' for a business: income, expenses and net per currency plus a monthly series — computed only from recorded transactions, never summed across currencies. ITECH GROUPS NIGERIA starts from an honest zero baseline.",
+        "parameters": _schema({"business_name": {"type": "string", "minLength": 1}}, ["business_name"]),
+        "handler": _business_performance, "approval": False, "timeout": 10.0,
+    },
+    "business_transaction_update": {
+        "description": "Correct a recorded business transaction (amount, kind, currency, category, dates).",
+        "parameters": _schema({
+            "id": {"type": "string", "minLength": 1}, "business_name": {"type": "string"},
+            "kind": {"type": "string"}, "amount": {"type": "number"},
+            "currency": {"type": "string"}, "category": {"type": "string"},
+            "counterparty": {"type": "string"}, "description": {"type": "string"},
+            "txn_date": {"type": "string"}, "reference": {"type": "string"}}, ["id"]),
+        "handler": _business_transaction_update, "approval": False, "timeout": 10.0,
+    },
+    "business_transaction_delete": {
+        "description": "Delete a recorded business transaction. Requires approval.",
+        "parameters": _schema({"id": {"type": "string", "minLength": 1}}, ["id"]),
+        "handler": _business_transaction_delete, "approval": True, "timeout": 10.0,
     },
 }
 
