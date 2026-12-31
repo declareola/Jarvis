@@ -88,12 +88,24 @@ PRINCIPAL_PROFILE = {
         {"role": "IT Administrator", "organisation": "Motech Nigeria",
          "from": "2020-01", "to": "2020-07"},
     ],
+    "businesses_confirmed": [
+        {"name": "ITECH GROUPS NIGERIA",
+         "status": "Sir's new business (Sir-confirmed). Pre-revenue at charter time; "
+                   "all income/expenses are recorded in the business measurement "
+                   "ledger (business_transactions) so 'how much has been made' is "
+                   "provable from records, per currency."},
+    ],
+    "billionaire_target": {
+        "amount": 1_000_000_000, "currency": "USD",
+        "definition": "USD 1 billion supportable personal net worth",
+        "confirmed_by": "Sir (chat instruction, Dec 2026)",
+        "target_date": "2027-12-31",
+    },
     "facts_requiring_confirmation": [
-        "itech GROUPS NIGERIA relationship (role/ownership — do not assume)",
         "Current employment status and contractual constraints on outside work",
-        "Verified starting net worth in NGN and USD",
-        "Billionaire target definition: NGN 1bn or USD 1bn supportable net worth",
+        "Verified starting net worth in NGN and USD (seed wealth positions with sources)",
         "Existing registered legal entities, IP registrations and bank accounts",
+        "ITECH GROUPS NIGERIA registration/tax details as they are formalised",
     ],
 }
 
@@ -117,6 +129,11 @@ EXISTING_PROJECTS = [
     ("IT / Technology Consulting",
      "Demonstrated IT management and administration experience.",
      "SMEs needing IT management, automation and BI.", "A", 1),
+    ("ITECH GROUPS NIGERIA",
+     "Sir's new business (Sir-confirmed); pre-revenue at charter time. "
+     "Income/expenses tracked in the business measurement ledger.",
+     "Business clients — first paying customers to validate.",
+     "B", 1),
 ]
 
 # Candidate service portfolio (charter §12) with competence class per the
@@ -276,6 +293,58 @@ def _positions_summary() -> dict[str, Any]:
     }
 
 
+def business_performance(business_name: str) -> dict[str, Any]:
+    """'How much has been made' — computed ONLY from recorded transactions,
+    separately per currency (currencies are never summed together)."""
+    rows = db.list_business_transactions(business_name=business_name, limit=2000)
+    by_currency: dict[str, dict[str, Any]] = {}
+    monthly: dict[tuple[str, str], dict[str, Any]] = {}
+    for row in rows:
+        currency = row.get("currency") or "(unspecified)"
+        bucket = by_currency.setdefault(currency, {
+            "currency": currency, "income": 0.0, "expenses": 0.0, "net": 0.0, "count": 0})
+        amount = float(row.get("amount") or 0)
+        if row["kind"] == "income":
+            bucket["income"] += amount
+        else:
+            bucket["expenses"] += amount
+        bucket["count"] += 1
+        month = str(row.get("txn_date") or row.get("created_at") or "")[:7] or "unknown"
+        mkey = (month, currency)
+        mbucket = monthly.setdefault(mkey, {"month": month, "currency": currency,
+                                            "income": 0.0, "expenses": 0.0, "net": 0.0})
+        if row["kind"] == "income":
+            mbucket["income"] += amount
+        else:
+            mbucket["expenses"] += amount
+    for bucket in list(by_currency.values()) + list(monthly.values()):
+        bucket["income"] = round(bucket["income"], 2)
+        bucket["expenses"] = round(bucket["expenses"], 2)
+        bucket["net"] = round(bucket["income"] - bucket["expenses"], 2)
+    return {
+        "business": business_name,
+        "transaction_count": len(rows),
+        "status": "recording" if rows else "no_transactions_recorded",
+        "by_currency": sorted(by_currency.values(), key=lambda b: b["currency"]),
+        "monthly": sorted(monthly.values(), key=lambda m: (m["month"], m["currency"])),
+        "note": ("Measurement counts only transactions recorded in the ledger. "
+                 "Record every payment in and out so the figure stays provable; "
+                 "amounts are reported per currency and never summed across currencies."
+                 if rows else
+                 "Nothing recorded yet — this is the honest zero baseline. "
+                 "Record the first transaction and measurement begins."),
+    }
+
+
+def measured_businesses() -> list[str]:
+    """Businesses with a measurement presence (ITECH always tracked)."""
+    names = {"ITECH GROUPS NIGERIA"}
+    for row in db.list_business_transactions(limit=2000):
+        if row.get("business_name"):
+            names.add(row["business_name"])
+    return sorted(names)
+
+
 def wealth_command_centre() -> dict[str, Any]:
     """The five charter dashboards, computed only from recorded registers."""
     positions = _positions_summary()
@@ -302,7 +371,10 @@ def wealth_command_centre() -> dict[str, Any]:
             "collected_from_invoices": collected,
             "outstanding_from_invoices": outstanding,
             "invoice_count": len(invoices),
-            "note": "Revenue is not profit; profit needs delivery costs recorded per engagement.",
+            "businesses_measured": [business_performance(name)
+                                    for name in measured_businesses()],
+            "note": "Revenue is not profit; per-business net comes only from the "
+                    "business transaction ledger (income minus recorded expenses, per currency).",
         },
         "dashboard_3_opportunities": {
             "total": len(opportunities), "by_status": by_status,
@@ -457,15 +529,28 @@ def daily_wealth_briefing(now: datetime | None = None) -> dict[str, Any]:
 
 
 def wealth_strategy(annual_profit_scenarios: list[float] | None = None) -> dict[str, Any]:
-    """Assignment D skeleton: current position vs both unconfirmed definitions."""
+    """Assignment D skeleton: current position vs the billionaire definitions.
+    Sir confirmed USD (Dec 2026); the register row is the source of truth, so
+    an unconfirmed/absent register still shows honestly as unconfirmed."""
     centre = wealth_command_centre()
     position = centre["dashboard_1_wealth_position"]
     current = position["verified_net_worth_mixed_currencies"]
+    target_row = db.get_wealth_target()
+    confirmed_currency = ""
+    if target_row and target_row.get("confirmed") == 1 and target_row.get("amount"):
+        confirmed_currency = str(target_row.get("currency") or "").upper()
     scenarios = []
-    for label, target in (("NGN 1 billion", 1_000_000_000), ("USD 1 billion", 1_000_000_000)):
+    for label, currency, target in (("NGN 1 billion", "NGN", 1_000_000_000),
+                                    ("USD 1 billion", "USD", 1_000_000_000)):
+        if confirmed_currency == currency:
+            status = "CONFIRMED by Sir — the active target definition"
+        elif confirmed_currency:
+            status = "not chosen (Sir confirmed the other currency)"
+        else:
+            status = "unconfirmed — Sir to confirm"
         scenarios.append({
-            "definition": label, "status": "unconfirmed — Sir to confirm",
-            "target_amount": target,
+            "definition": label, "status": status,
+            "target_amount": target, "currency": currency,
             "gap_from_recorded_verified_net_worth": round(target - current, 2),
             "warning": "Recorded net worth mixes currencies; confirm currency split first.",
         })

@@ -3211,6 +3211,46 @@ def _content_plan(args):
         args.get("brand", ""), args.get("platforms") or None))
 
 
+def _business_transaction_add(args):
+    return _tool_result(True, _fw_call(
+        db.add_business_transaction, args.get("business_name", ""),
+        args.get("kind", "income"), float(args.get("amount") or 0),
+        args.get("currency", ""), args.get("category", ""),
+        args.get("counterparty", ""), args.get("description", ""),
+        args.get("txn_date"), args.get("reference", "")))
+
+
+def _business_transaction_list(args):
+    return _tool_result(True, _fw_call(
+        db.list_business_transactions, args.get("business_name", ""),
+        args.get("kind", "")))
+
+
+def _business_performance(args):
+    import wealth
+
+    return _tool_result(True, _fw_call(
+        wealth.business_performance, args.get("business_name", "")))
+
+
+def _business_transaction_update(args):
+    fields = {k: args[k] for k in
+              ("business_name", "kind", "currency", "category", "counterparty",
+               "description", "txn_date", "reference")
+              if args.get(k) is not None}
+    if args.get("amount") is not None:
+        fields["amount"] = float(args["amount"])
+    updated = _fw_call(db.update_business_transaction, args.get("id", ""), fields)
+    if updated is None:
+        raise ToolError("Business transaction not found.")
+    return _tool_result(True, updated)
+
+
+def _business_transaction_delete(args):
+    return _tool_result(True, {"deleted": _fw_call(
+        db.delete_business_transaction, args.get("id", ""))})
+
+
 # ---- Registry ----
 
 
@@ -5112,6 +5152,41 @@ TOOLS: dict[str, dict[str, Any]] = {
             "brand": {"type": "string"},
             "platforms": {"type": "array", "items": {"type": "string"}}}, ["topic"]),
         "handler": _content_plan, "approval": False, "timeout": 15.0,
+    },
+    "business_transaction_add": {
+        "description": "Record money in or out for a business (e.g. ITECH GROUPS NIGERIA): kind income/expense, amount, currency, category, counterparty, date. Recording only — never moves money.",
+        "parameters": _schema({
+            "business_name": {"type": "string", "minLength": 1}, "kind": {"type": "string"},
+            "amount": {"type": "number"}, "currency": {"type": "string"},
+            "category": {"type": "string"}, "counterparty": {"type": "string"},
+            "description": {"type": "string"}, "txn_date": {"type": "string"},
+            "reference": {"type": "string"}}, ["business_name", "kind", "amount"]),
+        "handler": _business_transaction_add, "approval": False, "timeout": 10.0,
+    },
+    "business_transaction_list": {
+        "description": "List recorded business transactions, optionally filtered by business or kind.",
+        "parameters": _schema({"business_name": {"type": "string"}, "kind": {"type": "string"}}, []),
+        "handler": _business_transaction_list, "approval": False, "timeout": 10.0,
+    },
+    "business_performance": {
+        "description": "'How much has been made' for a business: income, expenses and net per currency plus a monthly series — computed only from recorded transactions, never summed across currencies. ITECH GROUPS NIGERIA starts from an honest zero baseline.",
+        "parameters": _schema({"business_name": {"type": "string", "minLength": 1}}, ["business_name"]),
+        "handler": _business_performance, "approval": False, "timeout": 10.0,
+    },
+    "business_transaction_update": {
+        "description": "Correct a recorded business transaction (amount, kind, currency, category, dates).",
+        "parameters": _schema({
+            "id": {"type": "string", "minLength": 1}, "business_name": {"type": "string"},
+            "kind": {"type": "string"}, "amount": {"type": "number"},
+            "currency": {"type": "string"}, "category": {"type": "string"},
+            "counterparty": {"type": "string"}, "description": {"type": "string"},
+            "txn_date": {"type": "string"}, "reference": {"type": "string"}}, ["id"]),
+        "handler": _business_transaction_update, "approval": False, "timeout": 10.0,
+    },
+    "business_transaction_delete": {
+        "description": "Delete a recorded business transaction. Requires approval.",
+        "parameters": _schema({"id": {"type": "string", "minLength": 1}}, ["id"]),
+        "handler": _business_transaction_delete, "approval": True, "timeout": 10.0,
     },
 }
 

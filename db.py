@@ -641,6 +641,17 @@ CREATE TABLE IF NOT EXISTS commercialisation_assessments (
     created_at TEXT NOT NULL, updated_at TEXT NOT NULL
 );
 
+-- Per-business money measurement (ITECH GROUPS NIGERIA etc.): every recorded
+-- in/out flow so "how much has been made" is provable from records, per currency.
+CREATE TABLE IF NOT EXISTS business_transactions (
+    id TEXT PRIMARY KEY, business_name TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'income',
+    amount REAL NOT NULL DEFAULT 0, currency TEXT NOT NULL DEFAULT '',
+    category TEXT NOT NULL DEFAULT '', counterparty TEXT NOT NULL DEFAULT '',
+    description TEXT NOT NULL DEFAULT '', txn_date TEXT, reference TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_business_txn_name ON business_transactions(business_name);
+
 CREATE TABLE IF NOT EXISTS document_chunks (
     id TEXT PRIMARY KEY,
     path TEXT NOT NULL,
@@ -737,7 +748,7 @@ def seed(conn: sqlite3.Connection) -> None:
     profile = [
         ("profile", "Sir is Olabode Johnson Ilesanmi, based in Nigeria (Africa/Lagos, UTC+1)."),
         ("profile", "Sir is an author, technology professional, AI product builder, entrepreneur, football media creator and Christian."),
-        ("profile", "Sir has a Computer Science degree from Madonna University, Okija (Second Class Upper) and works with ITECH GROUPS NIGERIA."),
+        ("profile", "Sir has a Computer Science degree from Madonna University, Okija (Second Class Upper) and is building ITECH GROUPS NIGERIA, his new business (pre-revenue at charter time; its income/expenses are measured in the business transaction ledger)."),
         ("preference", "Sir strongly dislikes artificial AI-sounding writing: use plain language, be direct, avoid em dashes, exaggerated claims, and unnecessary headings or bold."),
         ("preference", "Be brief by default (1-3 sentences unless the task needs detail). Never invent facts, quotes, statistics or tool results."),
         ("preference", "For Bible study, prefer the King James Version (KJV), name the translation, explain context and distinguish interpretation from scripture."),
@@ -1247,6 +1258,7 @@ DATA_TABLES = [
     "pricing_analyses", "job_applications", "household_items", "meal_plans",
     "itineraries", "meetings", "meeting_actions", "wealth_opportunities",
     "wealth_positions", "wealth_target", "commercialisation_assessments",
+    "business_transactions",
 ]
 
 
@@ -3619,3 +3631,43 @@ def update_commercialisation_assessment(cid: str, fields: dict[str, Any]) -> dic
     fields["updated_at"] = utc_iso(); return _reg_update("commercialisation_assessments", cid, fields)
 def delete_commercialisation_assessment(cid: str) -> bool:
     return _reg_delete("commercialisation_assessments", cid)
+
+
+# ---- Per-business money measurement (ITECH GROUPS NIGERIA, etc.) ----
+
+def add_business_transaction(business_name: str, kind: str, amount: float,
+                             currency: str = "", category: str = "",
+                             counterparty: str = "", description: str = "",
+                             txn_date: str | None = None,
+                             reference: str = "") -> dict[str, Any]:
+    _refuse_sensitive(description); _refuse_sensitive(reference)
+    if kind not in ("income", "expense"):
+        raise ValueError("kind must be 'income' or 'expense'.")
+    return _reg_insert("business_transactions", _stamp_new({
+        "business_name": business_name, "kind": kind, "amount": float(amount),
+        "currency": currency, "category": category, "counterparty": counterparty,
+        "description": description, "txn_date": txn_date, "reference": reference}))
+
+
+def list_business_transactions(business_name: str = "", kind: str = "",
+                               limit: int = 500) -> list[dict[str, Any]]:
+    if business_name and kind:
+        return _reg_list("business_transactions",
+                         where="business_name=? AND kind=?",
+                         params=(business_name, kind), limit=limit)
+    if business_name:
+        return _reg_list("business_transactions", where="business_name=?",
+                         params=(business_name,), limit=limit)
+    if kind:
+        return _reg_list("business_transactions", where="kind=?",
+                         params=(kind,), limit=limit)
+    return _reg_list("business_transactions", limit=limit)
+
+
+def get_business_transaction(tid: str) -> dict[str, Any] | None:
+    return _reg_get("business_transactions", tid)
+def update_business_transaction(tid: str, fields: dict[str, Any]) -> dict[str, Any] | None:
+    fields["updated_at"] = utc_iso()
+    return _reg_update("business_transactions", tid, fields)
+def delete_business_transaction(tid: str) -> bool:
+    return _reg_delete("business_transactions", tid)

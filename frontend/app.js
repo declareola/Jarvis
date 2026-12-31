@@ -982,10 +982,15 @@
       const opps = (centre.dashboard_3_opportunities || {}).top_scored || [];
       const assessments = (centre.dashboard_4_projects || {}).assessments || [];
       const deadlines = daily.approaching_deadlines || [];
+      const businesses = ((centre.dashboard_2_revenue || {}).businesses_measured) || [];
       box.innerHTML = `
         <div class="card"><h4>Verified net worth (mixed currencies — split before relying)</h4>
           <div class="briefing-note">${esc(pos.verified_net_worth_mixed_currencies ?? 0)}</div>
           <div class="item-meta">${esc(pos.warning || '')}</div></div>
+        <div class="card"><h4>Businesses measured — how much has been made</h4>
+          ${businesses.length ? '<ul>' + businesses.map(b => `<li><strong>${esc(b.business)}</strong>: ${b.transaction_count ? (b.by_currency || []).map(c => `${esc(c.currency)} net ${esc(c.net)} (in ${esc(c.income)} / out ${esc(c.expenses)})`).join('; ') : 'no transactions recorded yet — honest zero baseline'}</li>`).join('') + '</ul>'
+            : '<div class="muted">No business measurement yet.</div>'}
+          <div class="item-meta">Computed only from recorded transactions, per currency.</div></div>
         <div class="card"><h4>Billionaire target</h4>
           <div class="briefing-note">${target.status === 'not_set'
             ? 'Not set — Sir to confirm NGN 1bn vs USD 1bn (never assumed).'

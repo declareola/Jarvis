@@ -143,7 +143,7 @@ def test_grant_package_stages_and_integrity(jarvis_env):
 
 def test_seed_charter_data_idempotent(jarvis_env):
     first = wealth.seed_charter_data()
-    assert first["seeded_assessments"] == 8
+    assert first["seeded_assessments"] == 9  # 8 charter projects + ITECH GROUPS NIGERIA
     assert wealth.seed_charter_data()["seeded_assessments"] == 0
     portfolio = first["service_portfolio"]
     assert len(portfolio) == 12
@@ -336,3 +336,87 @@ def test_http_endpoints(jarvis_env):
 
         agents = client.get("/api/library/agents", headers=HEADERS)
         assert agents.status_code == 200
+
+
+# ---- USD billionaire definition (Sir-confirmed) + ITECH measurement ----
+
+def test_target_usd_confirmed_gap_and_strategy(jarvis_env):
+    wealth.set_target(1_000_000_000, "USD", target_date="2027-12-31", confirmed=True)
+    db.add_wealth_position("Savings", "asset", 2_000_000, "USD", verified=True)
+    centre = wealth.wealth_command_centre()
+    dash5 = centre["dashboard_5_wealth_target"]
+    assert dash5["target"]["currency"] == "USD"
+    assert dash5["gap_to_target"] == 1_000_000_000 - 2_000_000
+    strategy = wealth.wealth_strategy()
+    by_currency = {s["currency"]: s["status"] for s in strategy["target_scenarios"]}
+    assert by_currency["USD"].startswith("CONFIRMED")
+    assert by_currency["NGN"].startswith("not chosen")
+
+
+def test_business_measurement_per_currency_and_monthly(jarvis_env):
+    name = "ITECH GROUPS NIGERIA"
+    db.add_business_transaction(name, "income", 500_000, "NGN", "consulting",
+                                "Client A", "first job", txn_date="2027-01-15")
+    db.add_business_transaction(name, "income", 250_000, "NGN", "consulting",
+                                "Client B", "second job", txn_date="2027-01-28")
+    db.add_business_transaction(name, "expense", 100_000, "NGN", "tools",
+                                "Vendor", "domain and hosting", txn_date="2027-02-02")
+    db.add_business_transaction(name, "income", 1_000, "USD", "consulting",
+                                "Client C", "foreign job", txn_date="2027-02-10")
+    perf = wealth.business_performance(name)
+    assert perf["status"] == "recording" and perf["transaction_count"] == 4
+    by_currency = {c["currency"]: c for c in perf["by_currency"]}
+    assert by_currency["NGN"]["income"] == 750_000
+    assert by_currency["NGN"]["net"] == 650_000
+    assert by_currency["USD"]["net"] == 1_000  # never summed across currencies
+    months = {(m["month"], m["currency"]): m["net"] for m in perf["monthly"]}
+    assert months[("2027-01", "NGN")] == 750_000
+    assert months[("2027-02", "NGN")] == -100_000
+
+
+def test_itech_zero_baseline_is_honest(jarvis_env):
+    perf = wealth.business_performance("ITECH GROUPS NIGERIA")
+    assert perf["transaction_count"] == 0
+    assert perf["status"] == "no_transactions_recorded"
+    assert "honest zero baseline" in perf["note"]
+    assert "ITECH GROUPS NIGERIA" in wealth.measured_businesses()
+
+
+def test_business_transaction_kind_validation(jarvis_env):
+    try:
+        db.add_business_transaction("ITECH GROUPS NIGERIA", "gift", 10, "NGN")
+        raise AssertionError("invalid kind must fail")
+    except ValueError:
+        pass
+
+
+def test_principal_profile_itech_and_usd_target(jarvis_env):
+    profile = wealth.PRINCIPAL_PROFILE
+    joined_facts = " ".join(profile["facts_requiring_confirmation"]).lower()
+    # the relationship itself is confirmed now; only formalisation details remain open
+    assert "do not assume" not in joined_facts
+    assert profile["businesses_confirmed"][0]["name"] == "ITECH GROUPS NIGERIA"
+    assert profile["billionaire_target"]["currency"] == "USD"
+    seeded = wealth.seed_charter_data()
+    assert seeded["total_assessments"] >= 9
+    names = {a["project_name"] for a in db.list_commercialisation_assessments()}
+    assert "ITECH GROUPS NIGERIA" in names
+
+
+def test_business_http_endpoints(jarvis_env):
+    with TestClient(app) as client:
+        created = client.post("/api/wealth/business/transactions", headers=HEADERS, json={
+            "business_name": "ITECH GROUPS NIGERIA", "kind": "income",
+            "amount": 120000, "currency": "NGN", "category": "consulting",
+            "counterparty": "Client A", "txn_date": "2027-01-05"})
+        assert created.status_code == 200, created.text
+        tid = created.json()["id"]
+        perf = client.get("/api/wealth/business/performance", headers=HEADERS)
+        assert perf.status_code == 200
+        body = perf.json()
+        assert body["business"] == "ITECH GROUPS NIGERIA"
+        assert body["by_currency"][0]["net"] == 120000
+        patched = client.patch(f"/api/wealth/business/transactions/{tid}",
+                               headers=HEADERS, json={"amount": 130000})
+        assert patched.status_code == 200
+        assert patched.json()["amount"] == 130000

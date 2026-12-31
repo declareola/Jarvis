@@ -2374,6 +2374,27 @@ def create_app() -> FastAPI:
     def value_business_endpoint(body: dict[str, Any]):
         return _tool_post("value_business", body)
 
+    @app.post("/api/wealth/business/transactions", dependencies=[Depends(auth)])
+    def business_transaction_add_endpoint(body: dict[str, Any]):
+        return _tool_post("business_transaction_add", body)
+
+    @app.get("/api/wealth/business/transactions", dependencies=[Depends(auth)])
+    def business_transaction_list_endpoint(business_name: str = "", kind: str = ""):
+        return _tool_get("business_transaction_list",
+                         {"business_name": business_name, "kind": kind})
+
+    @app.get("/api/wealth/business/performance", dependencies=[Depends(auth)])
+    def business_performance_endpoint(business_name: str = "ITECH GROUPS NIGERIA"):
+        return _tool_get("business_performance", {"business_name": business_name})
+
+    @app.patch("/api/wealth/business/transactions/{tid}", dependencies=[Depends(auth)])
+    def business_transaction_update_endpoint(tid: str, body: dict[str, Any]):
+        return _tool_post("business_transaction_update", {**body, "id": tid})
+
+    @app.delete("/api/wealth/business/transactions/{tid}", dependencies=[Depends(auth)])
+    def business_transaction_delete_endpoint(tid: str):
+        return _tool_post("business_transaction_delete", {"id": tid})
+
     @app.post("/api/life/pricing", dependencies=[Depends(auth)])
     def price_analysis_endpoint(body: dict[str, Any]):
         return _tool_post("price_analysis", body)

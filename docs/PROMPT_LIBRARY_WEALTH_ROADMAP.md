@@ -8,12 +8,12 @@
   supplied filename said Writing2)
 
 **Built (this change):** `agentframework.py`, `wealth.py`, `lifeops.py`,
-`contentwork.py`; 14 new tables + helpers in `db.py`; 41 new tools (295 total;
+`contentwork.py`; 15 new tables + helpers in `db.py`; 46 new tools (300 total;
 `repurpose_text` extended, not duplicated); ~45 endpoints under
 `/api/library/*`, `/api/wealth/*`, `/api/life/*`, `/api/content/*`; 11 new
 specialists (29 total); framework bound into every system prompt
 (`core_prompt`); wealth section in the daily briefing + a "Wealth 2027"
-frontend view; `tests/test_prompt_library_wealth.py` (26 tests; suite 187).
+frontend view; `tests/test_prompt_library_wealth.py` (32 tests; suite 193).
 
 ## Writing 1 audit — what already existed vs what was built
 
@@ -70,11 +70,19 @@ checklist helper.
 - **Immediate revenue (§12):** 12-service candidate portfolio with
   competence classes (4 demonstrated, 6 developing, 2 potential) — candidates
   to validate with Sir, **not** advertised offers.
-- **Portfolio (§13–15):** 8 existing projects seeded as commercialisation
+- **Portfolio (§13–15):** 9 existing projects seeded as commercialisation
   assessments (AfriScope AI, Decision Layer, PAIOS, Enterprise/Strategic
   Intelligence Institute, Prime Time World, OLAR Couture, publishing/IP, IT
-  consulting) with classes A–F to be confirmed; pricing unpriced
+  consulting, and **ITECH GROUPS NIGERIA** — Sir-confirmed new business,
+  pre-revenue) with classes A–F to be confirmed; pricing unpriced
   (`unknown`) until Sir/market evidence supplies it.
+- **Business measurement (Sir, Dec 2026):** `business_transactions` ledger +
+  `business_performance` measure ITECH (and any business) per currency —
+  income, expenses, net, monthly series — from an honest zero baseline.
+  Currencies are never summed together.
+- **Target (Sir-confirmed, Dec 2026): USD 1 billion** by 2027-12-31, recorded
+  confirmed in the target register through the approval flow; NGN shows
+  "not chosen".
 - **Wealth strategy (§14):** ownership-first valuation helper — a multiple
   must be supplied from comparables, never invented; paper value labelled
   not-liquid-wealth.
@@ -93,16 +101,18 @@ checklist helper.
 
 ## Decisions only Sir can make (blocking honest progress)
 
-1. **Billionaire definition:** ₦1bn or US$1bn supportable net worth?
-   (Until confirmed, both are shown as unconfirmed scenarios; no gap shown.)
+1. ~~**Billionaire definition:** ₦1bn or US$1bn?~~ **DONE — USD 1bn confirmed by Sir (Dec 2026)**, recorded in the target register; gap now computes against recorded verified net worth.
 2. **Starting position:** verified assets/liabilities per currency to seed
-   `wealth_position_add` (verified flag needs a source note).
-3. **ITECH GROUPS NIGERIA:** role/ownership — needed before any client-facing
-   capability statement.
+   `wealth_position_add` (verified flag needs a source note). Until seeded,
+   the gap correctly shows the full USD 1bn.
+3. ~~**ITECH GROUPS NIGERIA relationship?**~~ **DONE — Sir's new business, pre-revenue**; measurement ledger live from an honest zero. Registration/tax formalisation details remain to be recorded as they happen.
 4. **First services:** confirm which of the 4 demonstrated services to
    productise first, with real delivery capacity and pricing.
 5. **Providers:** web search (radar), email reading (triage) — config in
    `.env`, same Sir-side list as before.
+
+Full production/go-live instructions for every remaining item:
+`docs/GO_LIVE_2027.md`.
 
 ## Deliberately not built (would be dishonest or unsafe)
 
