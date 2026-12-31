@@ -190,6 +190,14 @@ def _run_due_chores() -> dict[str, Any]:
     except Exception as exc:  # noqa: BLE001
         results["learning_error"] = f"{exc.__class__.__name__}: {exc}"
     try:
+        import intel as intel_module
+
+        weekly = intel_module.maybe_weekly_intel_report()
+        if weekly is not None:
+            results["intel_weekly"] = {"product_id": weekly.get("product_id")}
+    except Exception as exc:  # noqa: BLE001
+        results["intel_weekly_error"] = f"{exc.__class__.__name__}: {exc}"
+    try:
         import proactive as proactive_module
 
         scan = proactive_module.scan_due()
@@ -2089,6 +2097,18 @@ def create_app() -> FastAPI:
     @app.post("/api/intel/products/{pid}/publish", dependencies=[Depends(auth)])
     def publish_intel_product_endpoint(pid: str):
         return _tool_post("publish_intel_product", {"id": pid})
+
+    @app.post("/api/intel/products/{pid}/export", dependencies=[Depends(auth)])
+    def export_intel_product_endpoint(pid: str):
+        return _tool_post("export_intel_product", {"id": pid})
+
+    @app.post("/api/intel/investigations/{iid}/collect", dependencies=[Depends(auth)])
+    def collect_evidence_endpoint(iid: str, body: dict[str, Any]):
+        return _tool_post("collect_evidence", {**body, "investigation_id": iid})
+
+    @app.post("/api/intel/weekly-report", dependencies=[Depends(auth)])
+    def weekly_intel_report_endpoint():
+        return _tool_post("weekly_intel_report", {})
 
     @app.post("/api/intel/products/{pid}/correct", dependencies=[Depends(auth)])
     def correct_intel_product_endpoint(pid: str, body: dict[str, Any]):

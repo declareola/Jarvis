@@ -369,11 +369,9 @@ def assess_confidence(investigation_id: str) -> dict[str, Any]:
     }
 
 
-def build_dossier(investigation_id: str, product_type: str = "investigative_dossier",
-                  title: str = "") -> dict[str, Any]:
-    investigation = _require_investigation(investigation_id)
-    if product_type not in PRODUCT_TYPES:
-        raise IntelError(f"Unknown product type '{product_type}'. Known: {', '.join(PRODUCT_TYPES)}.")
+def _assemble_dossier(investigation: dict[str, Any], product_type: str,
+                      title: str) -> tuple[dict[str, Any], list[str]]:
+    investigation_id = investigation["id"]
     data = ledger(investigation_id)
     items = db.list_evidence(investigation_id, limit=500)
     dated = sorted((i for i in items if i.get("event_at")), key=lambda i: i["event_at"])
@@ -458,11 +456,191 @@ def build_dossier(investigation_id: str, product_type: str = "investigative_doss
         "conflict_of_interest": investigation["conflict_of_interest"] or "None recorded.",
         "correction_history": [],
     }
+    return dossier, gaps
+
+
+def build_dossier(investigation_id: str, product_type: str = "investigative_dossier",
+                  title: str = "") -> dict[str, Any]:
+    investigation = _require_investigation(investigation_id)
+    if product_type not in PRODUCT_TYPES:
+        raise IntelError(f"Unknown product type '{product_type}'. Known: {', '.join(PRODUCT_TYPES)}.")
+    dossier, gaps = _assemble_dossier(investigation, product_type, title)
     product = db.add_intel_product(
         title=dossier["title"], product_type=product_type, investigation_id=investigation_id,
-        confidence=confidence["level"], summary=dossier["executive_summary"],
+        confidence=dossier["confidence_assessment"]["level"], summary=dossier["executive_summary"],
         conflict_of_interest=investigation["conflict_of_interest"])
     return {"product": product, "dossier": dossier, "gaps": gaps}
+
+
+def _esc(value: Any) -> str:
+    import html as _html
+
+    return _html.escape(str(value if value is not None else ""))
+
+
+def export_intel_product(product_id: str) -> dict[str, Any]:
+    """Render a product (with its live evidence ledger) to a printable HTML
+    file in the first approved folder and record body_path. HTML is used
+    because no PDF library is bundled; it prints/saves cleanly to PDF from
+    any browser, and the content is identical either way."""
+    product = db.get_intel_product(product_id)
+    if not product:
+        raise IntelError(f"Intelligence product {product_id} not found.")
+    from config import CONFIG
+
+    if not CONFIG.approved_dirs:
+        raise IntelError("No approved folder configured (JARVIS_APPROVED_DIRS) — exports have "
+                         "nowhere safe to be written.")
+    investigation = db.get_investigation(product["investigation_id"]) if product.get("investigation_id") else None
+    if investigation:
+        dossier, gaps = _assemble_dossier(investigation, product["product_type"], product["title"])
+    else:
+        dossier, gaps = {
+            "title": product["title"], "product_type": product["product_type"],
+            "executive_summary": product["summary"],
+            "investigation_objective": "", "findings": [], "contradictions": [],
+            "chronology": [], "unresolved_questions": [],
+            "confidence_assessment": {"level": product["confidence"], "reasons": []},
+            "conflict_of_interest": product["conflict_of_interest"] or "None recorded.",
+            "evidence_by_classification": {},
+        }, []
+    confidence = dossier.get("confidence_assessment") or {}
+    findings_html = "".join(
+        f"<li><strong>{_esc(f['claim'])}</strong> — class {', '.join(_esc(c) for c in f['classes'])}, "
+        f"independent groups: {f['independent_groups']}{' (corroborated)' if f['corroborated'] else ''}.</li>"
+        for f in dossier.get("findings", [])) or "<li>None recorded.</li>"
+    contradictions_html = "".join(
+        f"<li>{_esc(c['claim'])} <em>({_esc(c['classification'])}, {_esc(c.get('source_name') or c.get('source_url') or 'unsourced')})</em></li>"
+        for c in dossier.get("contradictions", [])) or "<li>None recorded.</li>"
+    chronology_html = "".join(
+        f"<li>{_esc(c['event_at'] or 'date unknown')} — {_esc(c['claim'])}</li>"
+        for c in dossier.get("chronology", [])) or "<li>No dated events.</li>"
+    unresolved_html = "".join(f"<li>{_esc(q)}</li>" for q in dossier.get("unresolved_questions", [])) or "<li>None.</li>"
+    corrections = json.loads(product.get("correction_history") or "[]")
+    corrections_html = "".join(
+        f"<li>{_esc(c.get('at'))} — {_esc(c.get('correction'))} <em>({_esc(c.get('by_role') or 'editor')})</em></li>"
+        for c in corrections if isinstance(c, dict)) or "<li>No corrections issued.</li>"
+    html_doc = f"""<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>{_esc(dossier['title'])}</title>
+<style>body{{font-family:Georgia,serif;max-width:820px;margin:40px auto;padding:0 20px;color:#1a1a1a;line-height:1.55}}
+h1{{font-size:26px}} h2{{font-size:18px;border-bottom:1px solid #ccc;padding-bottom:4px;margin-top:28px}}
+.meta{{color:#555;font-size:13px}} li{{margin:4px 0}} .box{{background:#f6f6f0;border:1px solid #ddd;padding:12px 16px}}</style>
+</head><body>
+<h1>{_esc(dossier['title'])}</h1>
+<p class="meta">Product type: {_esc(dossier.get('product_type', ''))} · Status: {_esc(product['status'])} ·
+Confidence: {_esc(confidence.get('level', product['confidence']))} · Exported {utc_iso()}</p>
+<h2>Executive summary</h2><div class="box">{_esc(dossier.get('executive_summary', ''))}</div>
+<h2>Investigation objective</h2><p>{_esc(dossier.get('investigation_objective') or '—')}</p>
+<h2>Findings</h2><ul>{findings_html}</ul>
+<h2>Contradictions</h2><ul>{contradictions_html}</ul>
+<h2>Chronology</h2><ul>{chronology_html}</ul>
+<h2>Confidence assessment</h2><ul>{''.join(f"<li>{_esc(r)}</li>" for r in confidence.get('reasons', [])) or '<li>No reasons recorded.</li>'}</ul>
+<h2>Unresolved questions</h2><ul>{unresolved_html}</ul>
+<h2>Further investigation requirements</h2><ul>{''.join(f"<li>{_esc(g)}</li>" for g in gaps) or '<li>None flagged.</li>'}</ul>
+<h2>Conflict of interest</h2><p>{_esc(dossier.get('conflict_of_interest') or 'None recorded.')}</p>
+<h2>Correction history</h2><ul>{corrections_html}</ul>
+<p class="meta">Evidence-before-conclusions protocol (§12): classifications and independence counts are
+computed from the live ledger at export time. Public lawful sources only.</p>
+</body></html>"""
+    folder = CONFIG.approved_dirs[0] / "intel-exports"
+    folder.mkdir(parents=True, exist_ok=True)
+    safe_type = re.sub(r"[^a-z0-9_]+", "-", product["product_type"].lower())
+    dest = folder / f"{safe_type}-{product['id']}.html"
+    dest.write_text(html_doc, encoding="utf-8")
+    updated = db.update_intel_product(product_id, {"body_path": str(dest)})
+    return {"product": updated, "path": str(dest), "size": dest.stat().st_size,
+            "format": "HTML (print/save to PDF from any browser)"}
+
+
+def collect_evidence(investigation_id: str, query: str = "", limit: int = 5) -> dict[str, Any]:
+    """Stage web-search hits into the ledger as UNVERIFIED items for human
+    classification. Nothing collected here is treated as fact: every item
+    needs a reviewer to classify it with its real source before it can
+    support a finding. Fails plainly without a search provider."""
+    investigation = _require_investigation(investigation_id)
+    from config import CONFIG
+
+    if not CONFIG.search_configured:
+        raise IntelError(
+            "Web search is not configured (set JARVIS_SEARXNG_URL or BRAVE_SEARCH_API_KEY), "
+            "so evidence cannot be collected yet. Configure search, or add evidence manually "
+            "with add_evidence.")
+    import tools as tools_module
+
+    effective_query = query or " ".join(
+        part for part in (investigation.get("subject_name", ""), investigation.get("question", "")) if part).strip()
+    if not effective_query:
+        effective_query = investigation["title"]
+    known_urls = {e["source_url"] for e in db.list_evidence(investigation_id, limit=500) if e.get("source_url")}
+    result = tools_module._search_web({"query": effective_query})
+    payload = result.get("data") or {}
+    added: list[dict[str, Any]] = []
+    warnings: list[str] = []
+    for hit in (payload.get("results") or [])[:max(1, min(int(limit), 10))]:
+        url = str(hit.get("url") or "")
+        title = str(hit.get("title") or "").strip()
+        if not title or (url and url in known_urls):
+            continue
+        snippet = str(hit.get("snippet") or "")
+        try:
+            stored = db.add_evidence_item(
+                investigation_id=investigation_id, claim=title, classification="unverified",
+                stance="contextual", source_name="", source_url=url,
+                source_kind="secondary_reporting", reliability="unknown",
+                independent_group="", excerpt=snippet[:500])
+        except Exception as exc:  # noqa: BLE001 - one sensitive-looking hit must not lose the batch
+            warnings.append(f"Hit '{title[:50]}' skipped ({exc.__class__.__name__}).")
+            continue
+        added.append(stored)
+        if url:
+            known_urls.add(url)
+    warnings.extend(str(w) for w in (result.get("warnings") or []))
+    return {
+        "investigation_id": investigation_id, "query": effective_query,
+        "found": len(added), "evidence": added, "warnings": warnings,
+        "note": ("All collected items are staged as UNVERIFIED/contextual — classify each one "
+                 "(add_evidence/update_evidence) with its real source kind and independence "
+                 "group before it can support any finding."),
+    }
+
+
+def build_weekly_report() -> dict[str, Any]:
+    """Compose this week's strategic intelligence digest as a draft product
+    from live register figures (dashboard, verification backlog, watchlist)."""
+    moment = datetime.now(timezone.utc)
+    dash = institute_dashboard()
+    watch = watchlist_scan(moment)
+    lines = [
+        f"Active investigations: {sum(dash['investigations_by_status'].get(s, 0) for s in ('assigned', 'collecting', 'analysing', 'in_verification'))} "
+        f"across {sum(1 for b in dash['bureaus'].values() if b['active'])} bureau(s).",
+        f"Verification backlog: {len(dash['verification_backlog'])} investigation(s) awaiting independent review.",
+        f"Watch topics overdue for review: {len(watch['overdue'])}"
+        + (": " + "; ".join(t["topic"] for t in watch["overdue"][:5]) if watch["overdue"] else "."),
+        f"Evidence ledger: {dash['evidence_total']} item(s), primary-source share {dash['primary_source_share']:.0%}.",
+        "Products pipeline: " + ", ".join(f"{s} {n}" for s, n in dash["products_by_status"].items() if n) + ".",
+    ]
+    title = f"Weekly Strategic Intelligence Report — {moment.date().isoformat()}"
+    product = db.add_intel_product(
+        title=title, product_type="weekly_strategic_report", investigation_id=None,
+        confidence="unknown", summary=" ".join(lines))
+    return {"product": product, "lines": lines,
+            "note": "Draft digest counted live from the registers; JARVIS expands it with analysis in chat. Publish requires the normal verification path for any investigation-backed claims."}
+
+
+def maybe_weekly_intel_report(now: datetime | None = None) -> dict[str, Any] | None:
+    """Scheduler hook (mirrors the learning review): at most one weekly
+    strategic report per 6 days, tracked by the products themselves."""
+    moment = _moment(now)
+    for product in db.list_intel_products(product_type="weekly_strategic_report", limit=100):
+        try:
+            created = db.parse_utc(product["created_at"])
+        except Exception:  # noqa: BLE001
+            continue
+        if moment - created < timedelta(days=6):
+            return None
+    report = build_weekly_report()
+    return {"product_id": report["product"]["id"], "title": report["product"]["title"]}
 
 
 def verify_investigation(investigation_id: str, verifier_role: str, notes: str = "") -> dict[str, Any]:

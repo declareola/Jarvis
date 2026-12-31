@@ -321,3 +321,69 @@ def test_intel_api(jarvis_env):
 
         denied = client.get("/api/intel/dashboard")
         assert denied.status_code == 401
+
+
+# ---- Export, collection, weekly report ----
+
+def test_export_intel_product_html(jarvis_env):
+    inv = _open()["investigation"]
+    _evidence(inv["id"], "Banks must publish audited liquidity ratios quarterly")
+    _evidence(inv["id"], "Banks must publish audited liquidity ratios quarterly",
+              group="parliament-record", source_name="Parliament record")
+    product = execute_tool("build_dossier", {"id": inv["id"]})["data"]["product"]
+
+    exported = _approve(execute_tool("export_intel_product", {"id": product["id"]}))
+    assert exported["ok"] is True, exported
+    path = exported["data"]["path"]
+    assert path.endswith(".html") and "intel-exports" in path
+    from pathlib import Path
+
+    html = Path(path).read_text(encoding="utf-8")
+    assert "Banks must publish audited liquidity ratios" in html
+    assert "Confidence" in html and "Contradictions" in html
+    assert "corroborated" in html  # two independent families
+    assert db.get_intel_product(product["id"])["body_path"] == path
+
+    missing = _approve(execute_tool("export_intel_product", {"id": "no-such-product"}))
+    assert missing["ok"] is False
+
+
+def test_collect_evidence_stages_unverified(jarvis_env, monkeypatch):
+    import tools as tools_module
+    from config import CONFIG
+
+    inv = _open()["investigation"]
+    # No search provider in the test env: plain failure, nothing staged.
+    refused = execute_tool("collect_evidence", {"investigation_id": inv["id"]})
+    assert refused["ok"] is False and "not configured" in refused["error"]
+    assert db.list_evidence(inv["id"]) == []
+
+    monkeypatch.setattr(CONFIG, "searxng_url", "http://searxng.test")
+    monkeypatch.setattr(tools_module, "_search_web", lambda args: {
+        "ok": True,
+        "data": {"results": [
+            {"title": "Central bank issues new circular", "url": "https://news.example/a",
+             "snippet": "The circular raises capital requirements."},
+            {"title": "Central bank issues new circular", "url": "https://news.example/a",
+             "snippet": "duplicate URL must be skipped"},
+        ]},
+        "warnings": [],
+    })
+    collected = execute_tool("collect_evidence", {"investigation_id": inv["id"], "limit": 5})
+    assert collected["ok"] is True, collected
+    assert collected["data"]["found"] == 1
+    item = collected["data"]["evidence"][0]
+    assert item["classification"] == "unverified" and item["stance"] == "contextual"
+    # Staged items never corroborate anything until a human classifies them.
+    ledger_data = intel.ledger(inv["id"])
+    assert ledger_data["findings"] == []
+
+
+def test_weekly_intel_report_once_per_week(jarvis_env):
+    first = intel.maybe_weekly_intel_report()
+    assert first is not None and first["product_id"]
+    assert intel.maybe_weekly_intel_report() is None  # same week: no duplicate
+    manual = execute_tool("weekly_intel_report", {})
+    assert manual["ok"] is True
+    assert manual["data"]["product"]["product_type"] == "weekly_strategic_report"
+    assert any("Verification backlog" in line for line in manual["data"]["lines"])

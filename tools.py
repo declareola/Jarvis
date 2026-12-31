@@ -2541,6 +2541,26 @@ def _publish_intel_product(args):
     return _tool_result(True, _intel_call(intel.publish_product, args["id"]))
 
 
+def _export_intel_product(args):
+    import intel
+
+    return _tool_result(True, _intel_call(intel.export_intel_product, args["id"]))
+
+
+def _collect_evidence(args):
+    import intel
+
+    return _tool_result(True, _intel_call(
+        intel.collect_evidence, args["investigation_id"], args.get("query", ""),
+        int(args.get("limit", 5))))
+
+
+def _weekly_intel_report(_args):
+    import intel
+
+    return _tool_result(True, intel.build_weekly_report())
+
+
 def _correct_intel_product(args):
     import intel
 
@@ -4078,6 +4098,22 @@ TOOLS: dict[str, dict[str, Any]] = {
         "parameters": _schema({"id": {"type": "string", "minLength": 1}}, ["id"]),
         "handler": _publish_intel_product, "approval": True, "timeout": 10.0,
     },
+    "export_intel_product": {
+        "description": "Render a product with its live evidence ledger to a printable HTML file in the approved intel-exports folder (records body_path). Requires approval (writes a file).",
+        "parameters": _schema({"id": {"type": "string", "minLength": 1}}, ["id"]),
+        "handler": _export_intel_product, "approval": True, "timeout": 20.0,
+    },
+    "collect_evidence": {
+        "description": "Collect web-search hits into an investigation's ledger as UNVERIFIED items for human classification. Fails plainly without a search provider; nothing collected is treated as fact.",
+        "parameters": _schema({
+            "investigation_id": {"type": "string", "minLength": 1}, "query": {"type": "string"},
+            "limit": {"type": "integer"},
+        }, ["investigation_id"]), "handler": _collect_evidence, "approval": False, "timeout": 60.0,
+    },
+    "weekly_intel_report": {
+        "description": "Compose this week's strategic intelligence digest (live register figures: active investigations, verification backlog, overdue watch topics, pipeline) as a draft product. The scheduler also generates it automatically once a week.",
+        "parameters": _schema({}, []), "handler": _weekly_intel_report, "approval": False, "timeout": 20.0,
+    },
     "correct_intel_product": {
         "description": "Append a correction to a product's correction history (§17.10). Requires approval.",
         "parameters": _schema({
@@ -4243,6 +4279,7 @@ def _check_content_before_gate(name: str, args: dict[str, Any]) -> None:
         "update_reading", "log_health", "add_inventory_item", "record_learning",
         "open_investigation", "update_investigation", "register_intel_source", "add_evidence",
         "update_evidence", "verify_investigation", "publish_intel_product", "correct_intel_product",
+        "collect_evidence",
         "add_watch_topic", "update_watch_topic", "record_advantage_position",
     }
     if name in scan_names:

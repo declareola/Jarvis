@@ -33,7 +33,7 @@ configure calendar/email credentials, and the one-week daily-use trial (M3).
 - [x] Action log view
 
 ## M3: Prove it
-- [x] Automated suite: 131 tests (`python -m pytest -q`), incl. restore round-trip, the capability pack, Mission Control, Access/Security/News/Learning, the operating-partner divisions, the Strategic Intelligence Institute and secure storage
+- [x] Automated suite: 134 tests (`python -m pytest -q`), incl. restore round-trip, the capability pack, Mission Control, Access/Security/News/Learning, the operating-partner divisions, the Strategic Intelligence Institute and secure storage
 - [x] Back up the database and restore it (Settings → Backup & restore)
 - [ ] Use daily for one week and log failures *(Sir)*
 - [ ] Fix the top five failures from that week *(after the trial)*
@@ -119,6 +119,9 @@ Blueprint filed at `docs/JARVIS_Strategic_Investigative_Intelligence.pdf` (index
 - [x] Foresight watchlist with review dates (overdue/due-soon), wired into proactive alerts and the briefing
 - [x] Personal Strategic Advantage Engine (§13): professional/intellectual/commercial positions with evidence refs, coverage gaps, open-opportunity pipeline context
 - [x] Command centre: Mission Control Institute card + quick-open investigation form; dashboard figures counted live from registers only (§15); Chief Intelligence Editor specialist with auto-hints
+- [x] Product export: printable HTML rendering of any product with its live ledger (findings/independence, contradictions, chronology, confidence reasons, correction history) into the approved `intel-exports/` folder, `body_path` recorded — approval-gated write
+- [x] Evidence collection: web-search hits staged into the ledger as unverified/contextual with URL dedupe for human classification (never auto-trusted); plain failure without a search provider
+- [x] Weekly strategic report: scheduler hook in `_run_due_chores` generates the digest draft at most once per 6 days from live register figures; manual trigger via tool/API
 - [ ] Sir-side: pick the first subjects (a bank, a bill, a proposal) and open real investigations; configure web search so source collection can be populated from live public records *(Sir's machine)*
 
 ## Secure storage — the vault architecture (built)

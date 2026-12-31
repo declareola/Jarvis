@@ -82,7 +82,9 @@
 | investigation_ledger / assess_confidence | 5 | id | No (independence counting; calibrated confidence) |
 | build_dossier | 5 | id, product_type, title | No (creates a draft product; §12 anatomy) |
 | verify_investigation | 5 | id, verifier_role, notes | No (verifier must differ from investigator; gates publication) |
-| list_intel_products / publish_intel_product / correct_intel_product | 5 | id, correction… | List: No; publish/correct: Yes (publish refused unless verified) |
+| list_intel_products / publish_intel_product / correct_intel_product / export_intel_product | 5 | id, correction… | List: No; publish/correct/export: Yes (publish refused unless verified; export writes HTML to approved intel-exports/) |
+| collect_evidence | 10 | investigation_id, query, limit | No (stages hits as UNVERIFIED for human classification; plain failure without search) |
+| weekly_intel_report | 5 | — | No (draft digest from live registers; scheduler auto-generates weekly) |
 | add_watch_topic / list_watch_topics / update_watch_topic | 5 | topic, bureau, review_due_at… | Add/list: No; update: Yes |
 | record_advantage_position / list_advantage_positions / advantage_report | 5 | area, subject, viewpoint… | No |
 | institute_dashboard | 5 | — | No (live register counts only) |
@@ -129,6 +131,7 @@ Pick one provider with a free tier or a self-hosted SearXNG. Confirm current lim
 - Publication gate (§11): `build_dossier` saves a `draft` product; `verify_investigation` requires a verifier role different from the investigator and checks traceable sources, corroboration, contradictions and (for high impact) conflict-of-interest disclosure; only then do products become `verified`. `publish_intel_product` is approval-gated and refuses unverified products even after approval. `correct_intel_product` appends to the permanent correction history.
 - Confidential sources are registered by codename with handling notes (`confidential=1`); secret-looking text is refused by the same pre-gate scan as every other register, so real identities/credentials never enter the database.
 - `institute_dashboard` counts live register figures only — no invented performance metrics (§15). Watch-topic reviews and investigation deadlines feed the proactive scan and the briefing partner section.
+- `export_intel_product` renders the product with its live ledger (findings with independence counts, contradictions, chronology, confidence reasons, correction history) to a printable HTML file in the first approved folder's `intel-exports/` and records `body_path`; HTML is used because no PDF library is bundled — it saves cleanly to PDF from any browser. `collect_evidence` stages web-search hits as `unverified`/contextual items (deduplicated by URL) for human classification — staged items never corroborate anything. `weekly_intel_report` composes the weekly digest; the scheduler hook (`maybe_weekly_intel_report`, in `_run_due_chores`) generates it at most once per 6 days.
 
 ## Secure storage notes
 
