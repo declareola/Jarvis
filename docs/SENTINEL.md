@@ -46,7 +46,12 @@ on integrity RED. A corrupt/unreadable lockdown file counts as ACTIVE
   `safety.py`, `sentinel.py`, `config.py`. First run creates the
   baseline in `data/sentinel_baseline.json` (0600) and says plainly
   that earlier tampering is undetectable. Any mismatch → **RED event +
-  automatic lockdown**. Runs in the scheduled chores too.
+  automatic lockdown**. Runs in the scheduled chores too. After Sir's
+  own reviewed JARVIS update (which legitimately changes these files),
+  re-baseline from his authenticated device with
+  `POST /api/sentinel/integrity-check {"rebaseline": true}` — that path
+  is endpoint-only (the model can never bless tampered files) and it
+  does **not** release lockdown; unlock separately once verified.
 - Events are **append-only and hash-chained** (`sentinel_events`):
   each row hashes the previous; `sentinel_status` verifies the chain.
   No tool can edit/delete them. Export with the normal backup

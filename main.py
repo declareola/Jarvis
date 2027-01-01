@@ -2565,7 +2565,14 @@ def create_app() -> FastAPI:
         return _tool_get("sentinel_alerts_list", {"limit": limit})
 
     @app.post("/api/sentinel/integrity-check", dependencies=[Depends(auth)])
-    def sentinel_integrity_endpoint():
+    def sentinel_integrity_endpoint(body: dict[str, Any] | None = None):
+        # Default: the read-only check (also the tool). {"rebaseline": true}
+        # recreates the baseline — device-endpoint ONLY, so the model can
+        # never bless tampered files. Used after Sir's own reviewed updates.
+        if body and body.get("rebaseline") is True:
+            import sentinel
+
+            return sentinel.integrity_check(force_rebaseline=True)
         return _tool_post("sentinel_integrity_check", {})
 
     @app.post("/api/sentinel/lockdown", dependencies=[Depends(auth)])

@@ -195,19 +195,22 @@ def _hash_file(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def integrity_check(root: Path | None = None, data_dir: Path | None = None) -> dict[str, Any]:
+def integrity_check(root: Path | None = None, data_dir: Path | None = None,
+                    force_rebaseline: bool = False) -> dict[str, Any]:
     """Compare watched files to the stored baseline.
 
     First run creates the baseline (state=baseline_created — tampering
     before that moment is undetectable, and the report says so).
-    Any mismatch is RED and engages lockdown in code."""
+    Any mismatch is RED and engages lockdown in code.
+    force_rebaseline (device-endpoint only, after Sir's own reviewed
+    JARVIS update) recreates the baseline; it never releases lockdown."""
     root = root or Path(__file__).resolve().parent
     baseline_file = _baseline_path(data_dir)
     current = {}
     for name in WATCH_FILES:
         path = root / name
         current[name] = _hash_file(path) if path.exists() else "MISSING"
-    if not baseline_file.exists():
+    if force_rebaseline or not baseline_file.exists():
         baseline_file.parent.mkdir(parents=True, exist_ok=True)
         baseline_file.write_text(json.dumps(
             {"created_at": utc_iso(), "files": current}, indent=2), encoding="utf-8")
@@ -215,9 +218,11 @@ def integrity_check(root: Path | None = None, data_dir: Path | None = None) -> d
             baseline_file.chmod(0o600)
         except OSError:
             pass
+        reason = ("recreated via the authenticated device endpoint after a reviewed update"
+                  if force_rebaseline else "created (first run)")
         event = record_event(
             "YELLOW", "sentinel:integrity",
-            "Integrity baseline created (first run). Tampering before this baseline cannot be detected.",
+            f"Integrity baseline {reason}. Tampering before this baseline cannot be detected.",
             blocked="nothing", sir_action="Confirm the watched files are the ones you expect, then re-run the check.")
         return {"state": "baseline_created", "level": "YELLOW", "files": {
                     n: {"status": "baselined"} for n in current},

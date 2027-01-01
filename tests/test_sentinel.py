@@ -130,6 +130,21 @@ def test_byte_change_is_red_and_engages_lockdown(tmp_path):
     assert st["detail"] == sentinel.LOCKDOWN_REPLY
 
 
+def test_rebaseline_after_reviewed_update_keeps_lockdown(tmp_path):
+    root = _fake_root(tmp_path)
+    data_dir = tmp_path / "data"
+    sentinel.integrity_check(root=root, data_dir=data_dir)
+    prompt = root / "core_prompt.py"
+    prompt.write_text("genuine core_prompt.py content\nupdated after review\n", encoding="utf-8")
+    changed = sentinel.integrity_check(root=root, data_dir=data_dir)
+    assert changed["state"] == "mismatch" and sentinel.lockdown_active() is True
+    rebaselined = sentinel.integrity_check(root=root, data_dir=data_dir, force_rebaseline=True)
+    assert rebaselined["state"] == "baseline_created"
+    assert sentinel.lockdown_active() is True  # re-baseline never releases lockdown
+    ok = sentinel.integrity_check(root=root, data_dir=data_dir)
+    assert ok["state"] == "ok"
+
+
 # ---- Lockdown enforcement in execute_tool ----
 
 def test_lockdown_refuses_tools_but_allows_sentinel_reads():
