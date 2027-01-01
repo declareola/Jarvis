@@ -2871,6 +2871,7 @@ def _fw_call(fn, *a, **kw):
     import extstack
     import ideabrowser
     import lifeops
+    import ops
     import persistence
     import sentinel
     import uilayout
@@ -2881,7 +2882,7 @@ def _fw_call(fn, *a, **kw):
 
     try:
         return fn(*a, **kw)
-    except (wealth.WealthError, lifeops.LifeOpsError,
+    except (wealth.WealthError, lifeops.LifeOpsError, ops.OpsError,
             cognition.CognitionError, oscontrol.OSControlError,
             appsync.AppSyncError, connectivity.ConnectivityError,
             social.SocialError, extstack.ExtStackError,
@@ -3896,6 +3897,68 @@ def _idea_export_google(_args):
     import ideabrowser
 
     return _tool_result(True, _fw_call(ideabrowser.export_google))
+
+
+# ---- OPERATIONS COMMAND (docs/OPERATIONS.md; Sir's standing directive) ----
+
+def _ops_dashboard(_args):
+    import ops
+
+    return _tool_result(True, _fw_call(ops.dashboard))
+
+
+def _ops_morning_report(_args):
+    import ops
+
+    report = _fw_call(ops.build_morning_report)
+    return _tool_result(True, {**report, "text": ops.render_report(report)})
+
+
+def _ops_evening_report(_args):
+    import ops
+
+    report = _fw_call(ops.build_evening_report)
+    return _tool_result(True, {**report, "text": ops.render_report(report)})
+
+
+def _ops_task_register(args):
+    import ops
+
+    keys = ("task_id", "title", "details", "project_ref", "due_at", "started_at",
+            "priority", "status", "register_status", "percent_complete",
+            "dependencies", "work_completed", "outstanding_work", "challenges",
+            "next_action", "deadline_reason")
+    kwargs = {k: args[k] for k in keys if args.get(k) is not None}
+    return _tool_result(True, _fw_call(ops.register_task, **kwargs))
+
+
+def _ops_project_register(args):
+    import ops
+
+    keys = ("project_ref", "name", "objective", "plan", "status", "next_action",
+            "deadline_at", "started_at", "percent_complete", "challenges",
+            "dependencies", "deadline_reason")
+    kwargs = {k: args[k] for k in keys if args.get(k) is not None}
+    return _tool_result(True, _fw_call(ops.register_project, **kwargs))
+
+
+def _ops_offline_record(args):
+    import ops
+
+    payload = args.get("payload")
+    return _tool_result(True, _fw_call(
+        ops.record_activity, str(args.get("action") or ""),
+        project_id=str(args.get("project_id") or ""),
+        task_id=str(args.get("task_id") or ""),
+        status=str(args.get("status") or "recorded"),
+        payload=payload if isinstance(payload, dict) else None,
+        note=str(args.get("note") or "")))
+
+
+def _ops_sync_now(_args):
+    import ops
+
+    return _tool_result(True, _fw_call(ops.sync_now))
 
 
 def _linkedin_profile(_args):
@@ -6440,6 +6503,61 @@ TOOLS: dict[str, dict[str, Any]] = {
     "idea_export_google": {
         "description": "Save all harvested ideas to Sir's Google Workspace: local CSV artifact always; appends to his Sheet when Google is authorised and data/ideahunt_google.json names the spreadsheet. External write — approval-gated; plain setup steps when not yet configured.",
         "parameters": _schema({}, []), "handler": _idea_export_google, "approval": True, "timeout": 60.0,
+    },
+    # ---- OPERATIONS COMMAND (docs/OPERATIONS.md) ----
+    "ops_dashboard": {
+        "description": "Operations dashboard from recorded registers only: project/task counts, overdue/blocked/awaiting-approval, per-project progress, today's completions, next scheduled, connectivity mode + last sync + pending sync, business-intelligence counts and current risks. Never fabricated.",
+        "parameters": _schema({}, []), "handler": _ops_dashboard, "approval": False, "timeout": 30.0,
+    },
+    "ops_morning_report": {
+        "description": "Build the 07:00 WAT morning operational report on demand (delivered automatically by the daily sweep): executive summary, yesterday's verified activities, current projects, today's ranked priorities, execution schedule, pending work with reasons, opportunities, risks, expected deliverables. Planned work is never reported as completed.",
+        "parameters": _schema({}, []), "handler": _ops_morning_report, "approval": False, "timeout": 30.0,
+    },
+    "ops_evening_report": {
+        "description": "Build the 19:00 WAT evening operational report on demand: verified completions, progress against the morning plan, outstanding work with reasons, new developments, challenges, tomorrow's priorities, timeline changes with reasons, next actions.",
+        "parameters": _schema({}, []), "handler": _ops_evening_report, "approval": False, "timeout": 30.0,
+    },
+    "ops_task_register": {
+        "description": "Create/update a task in the central operations register with the full directive field set: priority, start/due dates, base status, register status (NOT_STARTED/PLANNED/IN_PROGRESS/UNDER_REVIEW/BLOCKED/AWAITING_APPROVAL/ON_HOLD; COMPLETED/OVERDUE derived), percent complete, dependencies, work completed, outstanding work, challenges, next action. Deadline changes record original date + history with a reason. Omit task_id to create.",
+        "parameters": _schema({
+            "task_id": {"type": "string"}, "title": {"type": "string"},
+            "details": {"type": "string"}, "project_ref": {"type": "string"},
+            "due_at": {"type": "string"}, "started_at": {"type": "string"},
+            "priority": {"type": "string", "enum": ["low", "normal", "high", "urgent"]},
+            "status": {"type": "string", "enum": ["open", "in_progress", "done", "cancelled"]},
+            "register_status": {"type": "string", "enum": ["NOT_STARTED", "PLANNED", "IN_PROGRESS", "UNDER_REVIEW", "BLOCKED", "AWAITING_APPROVAL", "ON_HOLD"]},
+            "percent_complete": {"type": "integer", "minimum": 0, "maximum": 100},
+            "dependencies": {"type": "array", "items": {"type": "string"}},
+            "work_completed": {"type": "string"}, "outstanding_work": {"type": "string"},
+            "challenges": {"type": "string"}, "next_action": {"type": "string"},
+            "deadline_reason": {"type": "string"},
+        }, []), "handler": _ops_task_register, "approval": False, "timeout": 20.0,
+    },
+    "ops_project_register": {
+        "description": "Create/update a project in the central register: objective, execution plan, status, next_action, start/deadline dates (changes recorded with reasons), recorded percent complete (computed from tasks when unset), challenges, dependencies. Identify by project_ref (id or name) or create with name.",
+        "parameters": _schema({
+            "project_ref": {"type": "string"}, "name": {"type": "string"},
+            "objective": {"type": "string"}, "plan": {"type": "string"},
+            "status": {"type": "string"}, "next_action": {"type": "string"},
+            "deadline_at": {"type": "string"}, "started_at": {"type": "string"},
+            "percent_complete": {"type": "integer", "minimum": 0, "maximum": 100},
+            "challenges": {"type": "string"},
+            "dependencies": {"type": "array", "items": {"type": "string"}},
+            "deadline_reason": {"type": "string"},
+        }, []), "handler": _ops_project_register, "approval": False, "timeout": 20.0,
+    },
+    "ops_offline_record": {
+        "description": "Log one offline activity (timestamped, with project/task references and status) for later synchronisation. Optional payload {table,id,fields} applies field updates when online, or on sync when connectivity returns — never overwriting newer records.",
+        "parameters": _schema({
+            "action": {"type": "string"}, "project_id": {"type": "string"},
+            "task_id": {"type": "string"}, "status": {"type": "string"},
+            "note": {"type": "string"},
+            "payload": {"type": "object"},
+        }, ["action"]), "handler": _ops_offline_record, "approval": False, "timeout": 15.0,
+    },
+    "ops_sync_now": {
+        "description": "Run offline synchronisation now: if online, queued offline activities are reconciled into the register (newer records win; conflicts are skipped and reported); if offline, returns the queued count plainly. Also runs automatically when connectivity returns.",
+        "parameters": _schema({}, []), "handler": _ops_sync_now, "approval": False, "timeout": 30.0,
     },
     "linkedin_profile": {
         "description": "Sir's LinkedIn profile (id + name) via the official API once authorised.",

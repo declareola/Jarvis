@@ -89,7 +89,14 @@ CREATE TABLE IF NOT EXISTS projects (
     status TEXT NOT NULL DEFAULT 'unverified',
     next_action TEXT NOT NULL DEFAULT '',
     deadline_at TEXT,
-    updated_at TEXT NOT NULL
+    updated_at TEXT NOT NULL,
+    percent_complete INTEGER,
+    plan TEXT NOT NULL DEFAULT '',
+    started_at TEXT,
+    original_deadline_at TEXT,
+    deadline_history TEXT NOT NULL DEFAULT '[]',
+    challenges TEXT NOT NULL DEFAULT '',
+    dependencies TEXT NOT NULL DEFAULT '[]'
 );
 
 CREATE TABLE IF NOT EXISTS decisions (
@@ -164,7 +171,17 @@ CREATE TABLE IF NOT EXISTS tasks (
     priority TEXT NOT NULL DEFAULT 'normal',
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
-    completed_at TEXT
+    completed_at TEXT,
+    percent_complete INTEGER NOT NULL DEFAULT 0,
+    started_at TEXT,
+    register_status TEXT NOT NULL DEFAULT '',
+    dependencies TEXT NOT NULL DEFAULT '[]',
+    work_completed TEXT NOT NULL DEFAULT '',
+    outstanding_work TEXT NOT NULL DEFAULT '',
+    challenges TEXT NOT NULL DEFAULT '',
+    next_action TEXT NOT NULL DEFAULT '',
+    original_due_at TEXT,
+    deadline_history TEXT NOT NULL DEFAULT '[]'
 );
 CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks(status, due_at);
 CREATE INDEX IF NOT EXISTS idx_tasks_project ON tasks(project_id);
@@ -697,6 +714,37 @@ CREATE TABLE IF NOT EXISTS harvested_ideas (
     last_seen_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_harvested_seen ON harvested_ideas(last_seen_at);
+CREATE TABLE IF NOT EXISTS ops_activity_log (
+    id TEXT PRIMARY KEY,
+    ts TEXT NOT NULL,
+    project_id TEXT NOT NULL DEFAULT '',
+    task_id TEXT NOT NULL DEFAULT '',
+    action TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'recorded',
+    mode TEXT NOT NULL DEFAULT 'online',
+    payload_json TEXT NOT NULL DEFAULT '{}',
+    note TEXT NOT NULL DEFAULT '',
+    synced_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_ops_activity_sync ON ops_activity_log(synced_at, ts);
+CREATE TABLE IF NOT EXISTS ops_reports (
+    id TEXT PRIMARY KEY,
+    kind TEXT NOT NULL,
+    wat_date TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'sent',
+    sent_at TEXT NOT NULL,
+    summary_json TEXT NOT NULL DEFAULT '{}',
+    UNIQUE(kind, wat_date)
+);
+CREATE TABLE IF NOT EXISTS ops_state (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    mode TEXT NOT NULL DEFAULT 'unknown',
+    last_sync_at TEXT,
+    last_sync_status TEXT NOT NULL DEFAULT '',
+    last_monitor_at TEXT,
+    alert_fingerprint_json TEXT NOT NULL DEFAULT '{}',
+    updated_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS engine_campaigns (
     id TEXT PRIMARY KEY, offer TEXT NOT NULL, platform TEXT NOT NULL DEFAULT '',
     audience TEXT NOT NULL DEFAULT '', hook TEXT NOT NULL DEFAULT '',
@@ -822,6 +870,42 @@ def _migrate(conn: sqlite3.Connection) -> None:
         for column in missing:
             if cols and column not in cols:
                 conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} TEXT")
+    # Operations Command register fields (docs/OPERATIONS.md): existing rows
+    # gain the columns; original deadlines are backfilled from current ones so
+    # later changes can record history against a known starting point.
+    ops_task_columns = {row[1] for row in conn.execute("PRAGMA table_info(tasks)").fetchall()}
+    if ops_task_columns:
+        for column, ddl in (
+            ("percent_complete", "INTEGER NOT NULL DEFAULT 0"),
+            ("started_at", "TEXT"),
+            ("register_status", "TEXT NOT NULL DEFAULT ''"),
+            ("dependencies", "TEXT NOT NULL DEFAULT '[]'"),
+            ("work_completed", "TEXT NOT NULL DEFAULT ''"),
+            ("outstanding_work", "TEXT NOT NULL DEFAULT ''"),
+            ("challenges", "TEXT NOT NULL DEFAULT ''"),
+            ("next_action", "TEXT NOT NULL DEFAULT ''"),
+            ("original_due_at", "TEXT"),
+            ("deadline_history", "TEXT NOT NULL DEFAULT '[]'"),
+        ):
+            if column not in ops_task_columns:
+                conn.execute(f"ALTER TABLE tasks ADD COLUMN {column} {ddl}")
+        conn.execute("UPDATE tasks SET original_due_at = due_at "
+                     "WHERE original_due_at IS NULL AND due_at IS NOT NULL")
+    ops_project_columns = {row[1] for row in conn.execute("PRAGMA table_info(projects)").fetchall()}
+    if ops_project_columns:
+        for column, ddl in (
+            ("percent_complete", "INTEGER"),
+            ("plan", "TEXT NOT NULL DEFAULT ''"),
+            ("started_at", "TEXT"),
+            ("original_deadline_at", "TEXT"),
+            ("deadline_history", "TEXT NOT NULL DEFAULT '[]'"),
+            ("challenges", "TEXT NOT NULL DEFAULT ''"),
+            ("dependencies", "TEXT NOT NULL DEFAULT '[]'"),
+        ):
+            if column not in ops_project_columns:
+                conn.execute(f"ALTER TABLE projects ADD COLUMN {column} {ddl}")
+        conn.execute("UPDATE projects SET original_deadline_at = deadline_at "
+                     "WHERE original_deadline_at IS NULL AND deadline_at IS NOT NULL")
     # Backfill any pre-migration autonomy rows so ordering by created_at is sane.
     conn.execute("UPDATE autonomy_policies SET created_at = updated_at "
                  "WHERE created_at IS NULL")
@@ -1357,6 +1441,7 @@ DATA_TABLES = [
     "autonomy_policies", "deliberation_records", "plan_records",
     "sentinel_events", "wealth_profile", "engine_opportunities",
     "engine_attempts", "engine_books", "engine_campaigns", "harvested_ideas",
+    "ops_activity_log", "ops_reports", "ops_state",
 ]
 
 

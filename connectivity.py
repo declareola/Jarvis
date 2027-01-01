@@ -454,6 +454,21 @@ def connectivity_report() -> dict[str, Any]:
                         "configured" if stored["count"] else "not_configured",
                         detail[:400])
 
+    def _ops_engine():
+        import ops
+
+        state = ops._state_get() or {}
+        sent = ops.reports_sent(limit=500)
+        sent_count = sum(1 for r in sent if r.get("status") == "sent")
+        pending = len(ops.pending_sync_entries())
+        detail = (f"{sent_count} daily report(s) sent, mode {state.get('mode') or 'unknown'}, "
+                  f"last sync {state.get('last_sync_at') or 'never'}, {pending} offline "
+                  "activit(ies) queued. Operations Command: central register, 07:00/19:00 "
+                  "WAT reports, offline sync; docs/OPERATIONS.md")
+        return _surface("ops_engine",
+                        "configured" if (sent_count or state) else "not_configured",
+                        detail[:400])
+
     for name, fn in (("home_assistant", _ha), ("google_apps", _google),
                      ("microsoft_apps", _microsoft), ("android_phone", _phone),
                      ("paired_node", _node), ("mqtt_iot", _mqtt),
@@ -468,7 +483,7 @@ def connectivity_report() -> dict[str, Any]:
                      ("reverse_engineering", _reverse),
                      ("external_stack", _extstack),
                      ("persistence", _persistence),
-                     ("idea_hunter", _idea_hunter)):
+                     ("idea_hunter", _idea_hunter), ("ops_engine", _ops_engine)):
         add(name, fn)
 
     counts: dict[str, int] = {}

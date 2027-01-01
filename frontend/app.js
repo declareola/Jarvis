@@ -1472,6 +1472,23 @@
         }).join('') : '<div class="empty">No business measurement yet.</div>';
       }
 
+      const opsBox = $('#omega-ops');
+      if (opsBox) {
+        try {
+          const ops = await api('/api/ops/dashboard');
+          if (ops && ops.overall) {
+            const o = ops.overall;
+            const conn = ops.connectivity || {};
+            const exec = ops.execution || {};
+            const doneToday = (exec.completed_today || []).length;
+            const lastSync = conn.last_sync_at ? String(conn.last_sync_at).slice(0, 16).replace('T', ' ') : 'never recorded';
+            opsBox.innerHTML = `
+              <div class="omega-opp"><div class="omega-opp-name"><span>${esc(ops.mode || 'ONLINE')}</span><span class="omega-proj-status">${esc(o.active_projects || 0)} project(s)</span></div><div class="omega-opp-meta">${esc(o.active_tasks || 0)} active task(s) · ${esc(o.overdue_tasks || 0)} overdue · ${esc(o.blocked_tasks || 0)} blocked</div></div>
+              <div class="omega-opp"><div class="omega-opp-name"><span>Today</span><span class="omega-proj-status">${esc(doneToday)} completed</span></div><div class="omega-opp-meta">${esc(o.awaiting_approval || 0)} awaiting Sir's approval · last sync ${esc(lastSync)} · ${esc(conn.pending_sync || 0)} queued</div></div>`;
+          }
+        } catch (e) { /* operations card is best-effort; lockdown/offline keeps the placeholder */ }
+      }
+
       const projBox = $('#omega-projects');
       const projects = (b.active_projects && b.active_projects.length ? b.active_projects : (projectsRaw.projects || []));
       if (projBox) {

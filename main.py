@@ -229,6 +229,14 @@ def _run_due_chores() -> dict[str, Any]:
                                 "new": hunted.get("new"), "error": hunted.get("error")}
     except Exception as exc:  # noqa: BLE001
         results["idea_hunt_error"] = f"{exc.__class__.__name__}: {exc}"
+    try:
+        import ops as ops_module
+
+        due_ops = ops_module.run_due_ops()
+        results["ops"] = {key: due_ops.get(key) for key in
+                          ("morning", "evening", "sync", "pending_sync", "alerts")}
+    except Exception as exc:  # noqa: BLE001
+        results["ops_error"] = f"{exc.__class__.__name__}: {exc}"
     return results
 
 
@@ -2588,6 +2596,10 @@ def create_app() -> FastAPI:
     @app.get("/api/persistence/status", dependencies=[Depends(auth)])
     def persistence_status_endpoint():
         return _tool_get("persistence_status", {})
+
+    @app.get("/api/ops/dashboard", dependencies=[Depends(auth)])
+    def ops_dashboard_endpoint():
+        return _tool_get("ops_dashboard", {})
 
     @app.get("/api/ui/layout", dependencies=[Depends(auth)])
     def ui_layout_get_endpoint():

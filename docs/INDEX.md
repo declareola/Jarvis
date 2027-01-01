@@ -24,6 +24,7 @@ documentation. Each entry notes where the blueprint is implemented.
 | [SENTINEL.md](SENTINEL.md) | SENTINEL security: GREEN→RED threat levels, prompt/code integrity hashing with automatic lockdown, device-only unlock, hash-chained alert log, and the RED incident playbook. |
 | [PERSISTENCE.md](PERSISTENCE.md) | Nothing lost: WAL+FULL durability, daily verified backups with retention, startup resume sweep for offline-missed work, safe-memory status — plus the server-stored interface layout Sir can have rearranged on request. |
 | [IDEA_HUNTER.md](IDEA_HUNTER.md) | Idea Hunter: reverse-engineers the public IdeaBrowser structure, hunts daily for new ideas with full detail, scores them via the Wealth Engine screen, exports to Google Workspace (approval-gated), and promotes winners into build+marketing opportunities. Public pages only — never the Pro paywall. |
+| [OPERATIONS.md](OPERATIONS.md) | Operations Command (Sir's standing directive): central project/task register with deadline history, 07:00/19:00 WAT verified reports, proactive monitoring/escalation, offline activity log with newer-wins sync, and a recorded-facts-only operations dashboard. |
 
 To make a filed document searchable inside JARVIS itself, copy it into an
 approved folder (`JARVIS_APPROVED_DIRS`) and run the document indexer

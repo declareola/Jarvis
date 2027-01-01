@@ -2,7 +2,7 @@
 
 A local-first executive chief-of-staff — chat, memory, operations, intelligence and wealth command over your own registers — built **brakes-first**: every consequential action is classified, previewed for Sir's approval, logged, and stoppable by an independent safety plane. Stark's JARVIS comes with no brakes; this one was built with them first, and it proves every figure from records (down to ITECH GROUPS NIGERIA's measured per-currency ledger — honest zero until real transactions exist).
 
-**At a glance:** 406 tools · 29 specialists/divisions · 382-test suite · local SQLite vault · USD 1bn-by-2027 wealth charter (Sir-confirmed) · go-live 1 Jan 2027 ([checklist](docs/GO_LIVE_2027.md)).
+**At a glance:** 413 tools · 29 specialists/divisions · 395-test suite · local SQLite vault · USD 1bn-by-2027 wealth charter (Sir-confirmed) · go-live 1 Jan 2027 ([checklist](docs/GO_LIVE_2027.md)).
 
 ---
 
@@ -94,6 +94,14 @@ A permanent intelligence division: six bureaus (Investigative; Policy & Governan
 - **Google Workspace**: `idea_export_google` (Sir-approved) writes the hunt CSV artifact and appends to Sir's Google Sheet when authorised+configured — otherwise it returns the exact one-time setup steps.
 - **Promote → build → market**: `idea_promote` fetches the full report, re-scores, and opens a Wealth Engine opportunity with a five-step build plan + drafted marketing hooks. Revenue still needs Sir's approval and payment rails — never faked.
 
+### Operations Command — daily execution, reports, offline sync
+
+- **Standing directive (core-prompt rule 15)**: JARVIS works the cycle IDENTIFY → PRIORITISE → PLAN → EXECUTE → VERIFY → DOCUMENT → REPORT → CONTINUE, and can always answer: what are we working on, what is accomplished, what is being done, what remains, what happens next and when.
+- **Central register**: every project (objective, plan, timeline, progress, next action) and task (priority, dates, classified status — NOT STARTED/PLANNED/IN PROGRESS/UNDER REVIEW/BLOCKED/AWAITING APPROVAL/COMPLETED/OVERDUE/ON HOLD — percent, dependencies, work done/outstanding, challenges, next action). Deadline changes keep the original date, revision and reason.
+- **07:00 / 19:00 WAT reports** delivered automatically from recorded facts (verified completions vs expected deliverables kept separate; missed reports recorded as missed, never back-filled). Evening progress is measured against the morning plan.
+- **Offline operations**: a connectivity probe switches mode; offline work is logged with timestamps/references and synchronised on reconnect — newer records always win, conflicts are reported, duplicates prevented.
+- **Proactive monitoring + dashboard**: overdue/blocked/due-soon changes escalate immediately; the Operations Command panel and `/api/ops/dashboard` show only recorded figures. Guide: `docs/OPERATIONS.md`.
+
 ### Connectivity — apps, home & IoT
 
 Ask JARVIS **"connectivity report"** any time for the verified state of every surface (connected only means *proven*). Full matrix: [`docs/CONNECTIVITY.md`](docs/CONNECTIVITY.md).
@@ -162,7 +170,7 @@ python -m pytest -q
 python scripts/check_model.py   # M0 timing check (needs the live model)
 ```
 
-The suite (**382 tests**) is hermetic — no network, model, phone or broker required — and covers, by area:
+The suite (**395 tests**) is hermetic — no network, model, phone or broker required — and covers, by area:
 
 - **Core:** restart-safe memory, path traversal/symlink refusal, approval lifecycle, backups/restore, real tool-result logging, failed-search honesty, injection-like tool output, UTC/Lagos conversion, reminders, token/origin checks, export/wipe.
 - **Capability pack:** SSRF-guarded fetching, document extraction + FTS5 search with sensitive-file refusal, vision, semantic fallback, MCP discovery + gating, wake-word honesty, browser honesty.

@@ -142,6 +142,7 @@ DEFAULT_POLICIES = {
     "wealth_engine": (2, "Pipeline records are internal; anything sent/applied/posted/spent stays approval-gated in its own tool."),
     "persistence_ui": (1, "Status/layout reads are free; backups and layout changes are internal, reversible records."),
     "idea_hunter": (2, "Daily public-page harvest is Sir-authorised; promoting/building and Google export pass the normal gates."),
+    "ops_command": (2, "Proactive operations register, 07:00/19:00 WAT reports, monitoring and offline sync are Sir-authorised standing work; approvals still gate money, sends and irreversible actions."),
 }
 
 

@@ -33,6 +33,7 @@ def test_omega_dashboard_is_default_view(jarvis_env):
 def test_omega_dashboard_panels_and_globe(jarvis_env):
     html = _read("index.html")
     for marker in ("J.A.R.V.I.S.", "Wealth &amp; Growth", "Top Opportunities",
+                   "Operations Command", "omega-ops",
                    "Active Projects", "Daily Briefing", "Key Metrics",
                    "Strategic Insight", "Quick Actions", "Execute Plan",
                    "System Status", "omega-ask-form", "globe-svg",
@@ -66,11 +67,12 @@ def test_omega_js_live_wiring(jarvis_env):
     js = _read("app.js")
     for marker in ("refreshOmega", "/api/wealth/command-centre",
                    "/api/wealth/daily-briefing", "startOmegaClock",
-                   "Africa/Lagos", "askJarvis", "omegaCountUp"):
+                   "Africa/Lagos", "askJarvis", "omegaCountUp",
+                   "/api/ops/dashboard", "omega-ops"):
         assert marker in js, marker
     # service worker cache bumped so installed PWAs pick up the new shell
     sw = _read("service-worker.js")
-    assert "jarvis-shell-v11" in sw
+    assert "jarvis-shell-v12" in sw
 
 
 def test_omega_dashboard_served_over_http(jarvis_env):
