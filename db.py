@@ -46,6 +46,9 @@ def connect() -> Iterator[sqlite3.Connection]:
     conn = sqlite3.connect(str(CONFIG.db_path), timeout=15, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
+    # FULL synchronous: a committed write survives OS crash/power loss, not
+    # just an app crash — Sir's work must not be lost (docs/PERSISTENCE.md).
+    conn.execute("PRAGMA synchronous=FULL")
     conn.execute("PRAGMA foreign_keys=ON")
     try:
         yield conn

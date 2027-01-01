@@ -26,7 +26,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 @pytest.fixture(autouse=True)
-def no_rae_package(monkeypatch):
+def no_rae_package(jarvis_env, monkeypatch):
     def _missing(name):
         raise importlib.metadata.PackageNotFoundError(name)
 

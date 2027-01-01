@@ -104,6 +104,46 @@
     }).map(([k, v]) => `<div class="k">${esc(k)}</div><div>${esc(v)}</div>`).join('');
   }
 
+  // ---- Interface layout (Sir-arranged; server-stored, survives refresh/logout) ----
+  let appliedLayoutJson = '';
+  async function applyUiLayout() {
+    try {
+      const layout = await api('/api/ui/layout');
+      const key = JSON.stringify(layout);
+      if (key === appliedLayoutJson) return;
+      appliedLayoutJson = key;
+      const nav = $('#nav');
+      if (nav && Array.isArray(layout.tab_order)) {
+        const byView = {};
+        $$('.nav-item').forEach(b => { byView[b.dataset.view] = b; });
+        layout.tab_order.forEach(v => { if (byView[v]) nav.appendChild(byView[v]); });
+      }
+      const hidden = new Set(layout.hidden_tabs || []);
+      $$('.nav-item').forEach(b => { b.style.display = hidden.has(b.dataset.view) ? 'none' : ''; });
+      document.body.classList.toggle('focus-mode', !!layout.focus_mode);
+      const status = $('#layout-status');
+      if (status) status.textContent = `Tabs: ${(layout.tab_order || []).filter(v => !hidden.has(v)).join(' · ') || 'default'}${layout.focus_mode ? ' · focus mode on' : ''}`;
+      const activeBtn = $('.nav-item.active');
+      if (activeBtn && hidden.has(activeBtn.dataset.view)) {
+        const fallback = $$('.nav-item').find(b => !hidden.has(b.dataset.view) && b.dataset.view !== 'settings')
+          || $$('.nav-item').find(b => !hidden.has(b.dataset.view));
+        if (fallback) fallback.click();
+      }
+    } catch { /* layout must never break the app */ }
+  }
+  document.addEventListener('click', async (e) => {
+    const btn = e.target.closest('[data-layout-preset]');
+    if (!btn) return;
+    try {
+      await api('/api/ui/layout', { method: 'PUT', body: { preset: btn.dataset.layoutPreset } });
+      appliedLayoutJson = '';
+      await applyUiLayout();
+      toast('Interface layout updated, Sir.');
+    } catch { toast('Could not update layout right now.'); }
+  });
+  applyUiLayout();
+  setInterval(applyUiLayout, 30000);
+
   // ---- Navigation ----
   $('#nav').addEventListener('click', (e) => {
     const btn = e.target.closest('.nav-item');

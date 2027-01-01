@@ -426,6 +426,22 @@ def connectivity_report() -> dict[str, Any]:
                         "configured" if st["configured"] else "not_configured",
                         detail[:400])
 
+    def _persistence():
+        import persistence
+
+        st = persistence.status()
+        backups = st["backups"]
+        integrity = st["database"]["integrity"]
+        memory_rows = sum(st["memory_rows"].get(k, 0)
+                          for k in ("memories", "messages", "projects", "sentinel_events"))
+        detail = (f"DB integrity={integrity} · journal={st['database']['journal_mode']} · "
+                  f"{backups['count']} backup(s), latest age "
+                  f"{backups['latest_age_hours']}h (daily auto, keep {backups['retention_keep']}) · "
+                  f"{st['memory_rows'].get('pending_approvals', 0)} approval(s) awaiting Sir · "
+                  f"{memory_rows} memory/message/project rows preserved")
+        return _surface("persistence", "configured" if integrity == "ok" else "not_configured",
+                        detail[:400])
+
     for name, fn in (("home_assistant", _ha), ("google_apps", _google),
                      ("microsoft_apps", _microsoft), ("android_phone", _phone),
                      ("paired_node", _node), ("mqtt_iot", _mqtt),
@@ -438,7 +454,8 @@ def connectivity_report() -> dict[str, Any]:
                      ("youtube", _social("youtube", "youtube")),
                      ("tiktok", _social("tiktok", "tiktok")),
                      ("reverse_engineering", _reverse),
-                     ("external_stack", _extstack)):
+                     ("external_stack", _extstack),
+                     ("persistence", _persistence)):
         add(name, fn)
 
     counts: dict[str, int] = {}

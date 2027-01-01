@@ -339,3 +339,6 @@ body { background:
 .jarvis-activated .globe-nameplate { border-color: #ffe1a1; box-shadow: 0 0 44px rgba(247,183,49,.85); }
 .omega-ask .voice-btn { flex: none; }
 .omega-ask .voice-btn.on { background: rgba(247,183,49,.16); border-color: rgba(247,183,49,.65); color: #ffe1a1; box-shadow: 0 0 14px rgba(247,183,49,.3); animation: livePulse 2.2s infinite; }
+/* Sir-arranged interface: focus mode collapses tab labels to icons-only */
+body.focus-mode .nav-item span { display: none; }
+body.focus-mode .nav-item { justify-content: center; }

@@ -2870,7 +2870,9 @@ def _fw_call(fn, *a, **kw):
     import contentwork
     import extstack
     import lifeops
+    import persistence
     import sentinel
+    import uilayout
     import wealthengine
     import oscontrol
     import social
@@ -2883,6 +2885,7 @@ def _fw_call(fn, *a, **kw):
             appsync.AppSyncError, connectivity.ConnectivityError,
             social.SocialError, extstack.ExtStackError,
             sentinel.SentinelError, wealthengine.WealthEngineError,
+            persistence.PersistenceError, uilayout.UILayoutError,
             contentwork.ContentError, ValueError) as exc:
         raise ToolError(str(exc)) from exc
 
@@ -3808,6 +3811,57 @@ def _engine_campaign_record(args):
         args.get("audience", ""), args.get("hook", ""), args.get("asset", ""),
         args.get("call_to_action", ""), args.get("timing", ""), args.get("viewers", 0),
         args.get("leads", 0), args.get("customers", 0), args.get("repeat_customers", 0)))
+
+
+# ---- Persistence & safe memory (docs/PERSISTENCE.md) ----
+
+def _persistence_status(_args):
+    import persistence
+
+    return _tool_result(True, _fw_call(persistence.status))
+
+
+def _backup_now(_args):
+    import persistence
+
+    return _tool_result(True, _fw_call(persistence.create_backup))
+
+
+def _work_resume_sweep(_args):
+    import persistence
+
+    return _tool_result(True, _fw_call(persistence.resume_sweep, "on-demand"))
+
+
+# ---- Interface layout Sir can have rearranged on request ----
+
+def _ui_layout_get(_args):
+    import uilayout
+
+    return _tool_result(True, _fw_call(uilayout.get_layout))
+
+
+def _ui_layout_set(args):
+    import uilayout
+
+    preset = args.get("preset", "")
+    if preset:
+        presets = uilayout.presets()
+        if preset not in presets:
+            raise ToolError(f"Unknown layout preset '{preset}'. Use: {', '.join(presets)}.")
+        chosen = presets[preset]
+        return _tool_result(True, _fw_call(
+            uilayout.set_layout, chosen["tab_order"], chosen["hidden_tabs"],
+            chosen["focus_mode"]))
+    return _tool_result(True, _fw_call(
+        uilayout.set_layout, args.get("tab_order") or None,
+        args.get("hidden_tabs") or None, args.get("focus_mode")))
+
+
+def _ui_layout_reset(_args):
+    import uilayout
+
+    return _tool_result(True, _fw_call(uilayout.reset_layout))
 
 
 def _linkedin_profile(_args):
@@ -6298,6 +6352,36 @@ TOOLS: dict[str, dict[str, Any]] = {
                                "leads": {"type": "integer"}, "customers": {"type": "integer"},
                                "repeat_customers": {"type": "integer"}}, ["offer"]),
         "handler": _engine_campaign_record, "approval": False, "timeout": 10.0,
+    },
+    # ---- Persistence & safe memory (docs/PERSISTENCE.md) ----
+    "persistence_status": {
+        "description": "Durability report: database integrity/journal, verified backups (count, latest age, retention), memory row counts, pending approvals/due reminders, last resume sweep. Nothing counts as safe unless it is measured here.",
+        "parameters": _schema({}, []), "handler": _persistence_status, "approval": False, "timeout": 20.0,
+    },
+    "backup_now": {
+        "description": "Take a verified database backup now (online SQLite backup + integrity check + retention prune to 14). Local copy — advise copying data/backups/ off-machine for disk-loss protection.",
+        "parameters": _schema({}, []), "handler": _backup_now, "approval": False, "timeout": 120.0,
+    },
+    "work_resume_sweep": {
+        "description": "Run the resume sweep on demand: integrity check, fire reminders missed while offline, count approvals awaiting Sir, record a resume notification. Also runs automatically at startup.",
+        "parameters": _schema({}, []), "handler": _work_resume_sweep, "approval": False, "timeout": 30.0,
+    },
+    # ---- Interface layout (rearrange the UI at Sir's request; server-stored) ----
+    "ui_layout_get": {
+        "description": "Current dashboard layout Sir arranged (tab order, hidden tabs, focus mode) or the factory default. Views: omega, chat, briefing, mission, wealth, memory, projects, reminders, email, files, approvals, log, settings.",
+        "parameters": _schema({}, []), "handler": _ui_layout_get, "approval": False, "timeout": 10.0,
+    },
+    "ui_layout_set": {
+        "description": "Rearrange Sir's interface at his request: reorder tabs, hide tabs (chat+settings always stay, ≥2 visible), or toggle focus mode. Or apply preset default/focus/minimal. Saved server-side; applies on refresh and live within ~30s. E.g. 'hide the Files and Log tabs, put Wealth first'.",
+        "parameters": _schema({"tab_order": {"type": "array", "items": {"type": "string"}},
+                               "hidden_tabs": {"type": "array", "items": {"type": "string"}},
+                               "focus_mode": {"type": "boolean"},
+                               "preset": {"type": "string", "enum": ["default", "focus", "minimal"]}}, []),
+        "handler": _ui_layout_set, "approval": False, "timeout": 10.0,
+    },
+    "ui_layout_reset": {
+        "description": "Restore the factory dashboard layout (all 13 tabs, default order, focus off).",
+        "parameters": _schema({}, []), "handler": _ui_layout_reset, "approval": False, "timeout": 10.0,
     },
     "linkedin_profile": {
         "description": "Sir's LinkedIn profile (id + name) via the official API once authorised.",

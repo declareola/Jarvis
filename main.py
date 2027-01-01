@@ -213,12 +213,29 @@ def _run_due_chores() -> dict[str, Any]:
         results["sentinel_integrity"] = {"state": check["state"], "level": check["level"]}
     except Exception as exc:  # noqa: BLE001 - one failing chore must not stop the rest
         results["sentinel_error"] = f"{exc.__class__.__name__}: {exc}"
+    try:
+        import persistence as persistence_module
+
+        backup = persistence_module.maybe_daily_backup()
+        results["daily_backup"] = {"created": backup.get("created"),
+                                   "name": backup.get("name") or backup.get("latest")}
+    except Exception as exc:  # noqa: BLE001
+        results["daily_backup_error"] = f"{exc.__class__.__name__}: {exc}"
     return results
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     init_db()
+    # Resume sweep: whatever came due while JARVIS was offline/restarting is
+    # fired and counted now, so work continues instead of being dropped
+    # (docs/PERSISTENCE.md). Failures here never block startup.
+    try:
+        import persistence
+
+        persistence.resume_sweep("startup")
+    except Exception:  # noqa: BLE001
+        pass
     task = None
     if os.environ.get("JARVIS_DISABLE_REMINDER_LOOP") != "1":
         task = asyncio.create_task(reminder_loop())
@@ -2552,6 +2569,44 @@ def create_app() -> FastAPI:
     @app.get("/api/apps/social/status", dependencies=[Depends(auth)])
     def social_status_endpoint():
         return _tool_get("social_status", {})
+
+    # ---- Persistence & interface layout (docs/PERSISTENCE.md) ----
+    @app.get("/api/persistence/status", dependencies=[Depends(auth)])
+    def persistence_status_endpoint():
+        return _tool_get("persistence_status", {})
+
+    @app.get("/api/ui/layout", dependencies=[Depends(auth)])
+    def ui_layout_get_endpoint():
+        import uilayout
+
+        try:
+            return uilayout.get_layout()
+        except uilayout.UILayoutError as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    @app.put("/api/ui/layout", dependencies=[Depends(auth)])
+    def ui_layout_put_endpoint(body: dict[str, Any]):
+        import uilayout
+
+        preset = str(body.get("preset") or "")
+        try:
+            if preset:
+                presets = uilayout.presets()
+                if preset not in presets:
+                    raise HTTPException(400, f"Unknown preset. Use one of: {', '.join(presets)}.")
+                chosen = presets[preset]
+                return uilayout.set_layout(chosen["tab_order"], chosen["hidden_tabs"],
+                                           chosen["focus_mode"])
+            return uilayout.set_layout(body.get("tab_order"), body.get("hidden_tabs"),
+                                       body.get("focus_mode"))
+        except uilayout.UILayoutError as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    @app.post("/api/ui/layout/reset", dependencies=[Depends(auth)])
+    def ui_layout_reset_endpoint():
+        import uilayout
+
+        return uilayout.reset_layout()
 
     # ---- SENTINEL device channel (docs/SENTINEL.md) ----
     # The ONLY security channel: authenticated device requests. Chat text

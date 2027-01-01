@@ -632,6 +632,14 @@
             <button class="btn" id="backup-btn">Back up now</button>
             <div id="backup-list" class="list" style="margin-top:12px"></div>
           </div>
+          <div class="card"><h3>Interface layout</h3><p class="muted">Arrange the tabs: hide the ones you don't use and reorder the rest. Saved on the server, so it survives refresh and logout — or just ask JARVIS in chat (“hide Files and Log, put Wealth first”). Chat and Settings always stay reachable.</p>
+            <div class="form-row">
+              <button class="btn" data-layout-preset="default">Default tabs</button>
+              <button class="btn" data-layout-preset="focus">Focus</button>
+              <button class="btn" data-layout-preset="minimal">Minimal</button>
+            </div>
+            <div id="layout-status" class="muted" style="margin-top:8px"></div>
+          </div>
           <div class="card"><h3>MCP servers</h3><p class="muted">External tool servers JARVIS can use (configured in <code>data/mcp_servers.json</code>). Read-only tools run directly; all others need approval.</p>
             <button class="btn" id="mcp-refresh">Refresh MCP tools</button>
             <div id="mcp-list" class="list" style="margin-top:12px"><div class="muted">Not loaded yet.</div></div>

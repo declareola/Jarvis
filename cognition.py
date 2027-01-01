@@ -140,6 +140,7 @@ DEFAULT_POLICIES = {
     "external_stack": (2, "n8n/Postiz sidecar actions and MCP-spawned control need Sir per action; doctor/status reads are free."),
     "sentinel_security": (1, "Sentinel status/scan/alert reads are free; lockdown itself is code-enforced and device-released only."),
     "wealth_engine": (2, "Pipeline records are internal; anything sent/applied/posted/spent stays approval-gated in its own tool."),
+    "persistence_ui": (1, "Status/layout reads are free; backups and layout changes are internal, reversible records."),
 }
 
 
