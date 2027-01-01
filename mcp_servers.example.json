@@ -26,6 +26,25 @@
       "_comment": "REA reverse-engineering MCP (morluto/rea, MIT): evidence-based analysis of binaries/APKs/Electron/JS/network recordings. Requires Node 22.23.4+/24.22.1+/26.12.1+. Read-only tools run free in JARVIS; long analyses can exceed the bridge timeout — use the REA CLI via the gated shell. Guide: docs/REVERSE_ENGINEERING.md."
     },
     {
+      "name": "mobile-mcp",
+      "command": "npx",
+      "args": ["-y", "@mobilenext/mobile-mcp@latest"],
+      "_comment": "Mobile Next MCP: Android/iOS accessibility-tree automation (tap/swipe/launch/extract). Android real device needs adb paired (JARVIS phone setup); iOS needs Xcode/macOS locally or Mobile Next Cloud. Action tools stay approval-gated in JARVIS."
+    },
+    {
+      "name": "computer-use",
+      "command": "/absolute/path/to/node",
+      "args": ["/absolute/path/to/open-computer-use/packages/node-repl/dist/index.js"],
+      "_comment": "Open Computer Use (QwenLM) desktop MCP via OS accessibility APIs (Windows/macOS/Linux X11). Upstream 0.28 is a build-from-source dev snapshot: setup --install builds tools/open-computer-use when Node>=22+pnpm+Rust exist, then fix these absolute paths. Powerful: every action tool is approval-gated in JARVIS."
+    },
+    {
+      "name": "ha-mcp",
+      "command": "uvx",
+      "args": ["ha-mcp"],
+      "env": { "HOMEASSISTANT_URL": "PASTE_HOMEASSISTANT_URL_HERE", "HOMEASSISTANT_TOKEN": "PASTE_YOUR_LONG_LIVED_TOKEN_HERE" },
+      "_comment": "Home Assistant MCP (homeassistant-ai/ha-mcp): HA entities/services as MCP tools. Optional for JARVIS (home.py already uses the HA API directly) — mainly for other MCP clients. Copy URL/token from data/homeassistant.json."
+    },
+    {
       "name": "github",
       "command": "npx",
       "args": ["-y", "@modelcontextprotocol/server-github"],

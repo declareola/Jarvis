@@ -108,6 +108,15 @@ TEMPLATES: dict[str, dict] = {
     "tiktok_client.json": {
         "client_id": "PASTE_YOUR_CLIENT_KEY_HERE", "client_secret": "PASTE_YOUR_CLIENT_SECRET_HERE",
         "_instructions": "developers.tiktok.com app. See docs/SOCIAL.md."},
+    "n8n.json": {
+        "base_url": "PASTE_N8N_BASE_URL_HERE", "webhook_secret": "",
+        "_instructions": "Your self-hosted n8n base URL (e.g. http://localhost:5678). See docs/EXTERNAL_STACK.md."},
+    "postiz.json": {
+        "base_url": "https://api.postiz.com/public/v1", "api_key": "PASTE_POSTIZ_API_KEY_HERE",
+        "_instructions": "Postiz API key (Settings -> API) or self-host http://localhost:4007/public/v1. See docs/EXTERNAL_STACK.md."},
+    "mixpost.json": {
+        "base_url": "PASTE_MIXPOST_BASE_URL_HERE", "api_key": "PASTE_MIXPOST_API_KEY_HERE",
+        "_instructions": "Mixpost base URL + API key (Lite API limits; LinkedIn/Instagram need Pro). See docs/EXTERNAL_STACK.md."},
 }
 
 
@@ -175,6 +184,9 @@ def main(argv: list[str] | None = None) -> int:
                         help="skip the automatic platform-tools (adb) download")
     parser.add_argument("--no-reverse-eng", action="store_true",
                         help="skip RAE install / REA npx warm-up (docs/REVERSE_ENGINEERING.md)")
+    parser.add_argument("--no-external-stack", action="store_true",
+                        help="skip external-stack installs: n8n image/npx+uvx warm-ups, "
+                             "open-computer-use build (docs/EXTERNAL_STACK.md)")
     args = parser.parse_args(argv)
 
     in_venv = sys.prefix != getattr(sys, "base_prefix", sys.prefix)
@@ -198,6 +210,14 @@ def main(argv: list[str] | None = None) -> int:
             for item in reverseeng.install_plan():
                 print(f"    - {item['component']}: {'present' if item['present'] else item['action']}")
         except Exception as exc:  # noqa: BLE001 - doctor must never crash the dry run
+            print(f"    - unavailable ({exc.__class__.__name__})")
+        print("  external-stack plan (docs/EXTERNAL_STACK.md):")
+        try:
+            import extstack
+
+            for item in extstack.install_plan():
+                print(f"    - {item['component']}: {'present' if item['present'] else item['action']}")
+        except Exception as exc:  # noqa: BLE001 - advisory section must never crash
             print(f"    - unavailable ({exc.__class__.__name__})")
         print("\nDry run — nothing installed or downloaded. Re-run with --install to execute.")
         print("\n" + adb_guidance())
@@ -254,6 +274,22 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"  FAILED (advisory): {line}")
         except Exception as exc:  # noqa: BLE001 - advisory step must not fail setup
             print(f"  FAILED (advisory): reverse-engineering check unavailable ({exc.__class__.__name__})")
+
+    if args.no_external_stack:
+        print("\nSkipping external-stack installs (--no-external-stack).")
+    else:
+        print("\nEnsuring external stack (n8n/Postiz/Mixpost sidecars guided; MCP warm-ups; "
+              "open-computer-use build when toolchain present)...")
+        try:
+            import extstack
+
+            ext = extstack.ensure_extstack()
+            for line in ext["actions"]:
+                print(f"  {line}")
+            for line in ext["failures"]:
+                print(f"  FAILED (advisory): {line}")
+        except Exception as exc:  # noqa: BLE001 - advisory step must not fail setup
+            print(f"  FAILED (advisory): external-stack check unavailable ({exc.__class__.__name__})")
 
     caps = oscontrol.capabilities()
     print("\nLive capability verdicts after install:")

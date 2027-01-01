@@ -19,6 +19,7 @@ documentation. Each entry notes where the blueprint is implemented.
 | [CONNECTIVITY.md](CONNECTIVITY.md) | External connectivity matrix: Home Assistant, MQTT/IoT, inbound webhooks, generic gated HTTP connector, MCP servers, browser, email/search — setup per surface, approval levels, and the verified connectivity report. |
 | [SOCIAL.md](SOCIAL.md) | Social platforms CRUD: LinkedIn, X, Facebook/Instagram, YouTube, TikTok via official APIs — per-platform developer-app setup, connect scripts, approval/audit realities, and safety notes (page tokens never surfaced). |
 | [REVERSE_ENGINEERING.md](REVERSE_ENGINEERING.md) | Apps with no API: RAE website→typed-API captures and REA (MCP/CLI) evidence-based analysis of binaries/APKs/Electron/network — connector ladder, workflows, Node/provider requirements, secret handling and responsible-use boundaries. |
+| [EXTERNAL_STACK.md](EXTERNAL_STACK.md) | Sir's open-source stack: n8n workflows, Postiz/Mixpost social sidecars, Open Computer Use, Ari VoiceCommand, mobile-mcp, Playwright MCP, Home Assistant + ha-mcp, openWakeWord/faster-whisper, Xiaozhi ESP32 — JARVIS wiring, install automation, and honest component states. |
 
 To make a filed document searchable inside JARVIS itself, copy it into an
 approved folder (`JARVIS_APPROVED_DIRS`) and run the document indexer

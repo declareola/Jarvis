@@ -70,7 +70,8 @@ def classify_tool(name: str, approval: bool | None = None) -> int:
                 "social_status", "linkedin_profile", "linkedin_my_posts",
                 "x_profile", "x_my_tweets", "meta_pages", "youtube_me",
                 "youtube_my_videos", "tiktok_profile",
-                "reverse_engineering_status"):
+                "reverse_engineering_status", "external_stack_status",
+                "postiz_integrations"):
         return 1
     if lower.startswith(_READ_PREFIXES) or lower in {"status", "report", "overview", "summary"}:
         return 1

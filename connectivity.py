@@ -414,6 +414,18 @@ def connectivity_report() -> dict[str, Any]:
                         "configured" if st["configured"] else "not_configured",
                         detail[:400])
 
+    def _extstack():
+        import extstack
+
+        st = extstack.status()
+        ready = [k for k, v in st["items"].items() if v["state"] == "configured"]
+        detail = (f"{st['ready_count']}/{st['total']} ready: {', '.join(ready) or 'none'}"
+                  " · n8n/Postiz/Mixpost sidecars + MCP control servers — "
+                  "docs/EXTERNAL_STACK.md")
+        return _surface("external_stack",
+                        "configured" if st["configured"] else "not_configured",
+                        detail[:400])
+
     for name, fn in (("home_assistant", _ha), ("google_apps", _google),
                      ("microsoft_apps", _microsoft), ("android_phone", _phone),
                      ("paired_node", _node), ("mqtt_iot", _mqtt),
@@ -425,7 +437,8 @@ def connectivity_report() -> dict[str, Any]:
                      ("meta_fb_instagram", _social("meta", "meta_fb_instagram")),
                      ("youtube", _social("youtube", "youtube")),
                      ("tiktok", _social("tiktok", "tiktok")),
-                     ("reverse_engineering", _reverse)):
+                     ("reverse_engineering", _reverse),
+                     ("external_stack", _extstack)):
         add(name, fn)
 
     counts: dict[str, int] = {}

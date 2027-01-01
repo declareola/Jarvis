@@ -1620,6 +1620,8 @@
       const hubDetail = (hub.surfaces || []).map(s => `${s.surface}: ${s.state}`).join(' · ');
       const revSurface = (hub.surfaces || []).find(s => s.surface === 'reverse_engineering');
       const revLine = revSurface ? revSurface.detail : 'see connectivity report';
+      const extSurface = (hub.surfaces || []).find(s => s.surface === 'external_stack');
+      const extLine = extSurface ? extSurface.detail : 'see connectivity report';
       const verdicts = (caps.verdicts || []).map(v => `<div class="item-meta">${esc(v)}</div>`).join('');
       const devices = (phone.devices || []).map(d =>
         `<span class="tag ${d.state === 'device' ? '' : 'warn'}">${esc(d.state)}</span> ${esc(d.serial)}`).join(' · ')
@@ -1661,6 +1663,11 @@
           <div class="item-title">Reverse engineering (RAE + REA)</div>
           <div class="item-meta">${esc(revLine)}</div>
           <div class="item-meta">Website→API captures (RAE) and evidence-based app/binary analysis (REA) — guide: docs/REVERSE_ENGINEERING.md</div>
+        </div></div>
+        <div class="item"><div class="item-main">
+          <div class="item-title">External stack (n8n · Postiz · MCP control)</div>
+          <div class="item-meta">${esc(extLine)}</div>
+          <div class="item-meta">Workflow webhooks, social sidecar and computer/phone MCP servers — guide: docs/EXTERNAL_STACK.md</div>
         </div></div>
         <div class="item"><div class="item-main">
           <div class="item-title">External hub verified</div>

@@ -2868,6 +2868,7 @@ def _fw_call(fn, *a, **kw):
     import cognition
     import connectivity
     import contentwork
+    import extstack
     import lifeops
     import oscontrol
     import social
@@ -2878,7 +2879,7 @@ def _fw_call(fn, *a, **kw):
     except (wealth.WealthError, lifeops.LifeOpsError,
             cognition.CognitionError, oscontrol.OSControlError,
             appsync.AppSyncError, connectivity.ConnectivityError,
-            social.SocialError,
+            social.SocialError, extstack.ExtStackError,
             contentwork.ContentError, ValueError) as exc:
         raise ToolError(str(exc)) from exc
 
@@ -3645,6 +3646,34 @@ def _reverse_engineering_status(_args):
     import reverseeng
 
     return _tool_result(True, _fw_call(reverseeng.status))
+
+
+def _external_stack_status(_args):
+    import extstack
+
+    return _tool_result(True, _fw_call(extstack.status))
+
+
+def _n8n_trigger(args):
+    import extstack
+
+    return _tool_result(True, _fw_call(
+        extstack.n8n_trigger, args.get("path", ""), args.get("payload") or {}))
+
+
+def _postiz_integrations(_args):
+    import extstack
+
+    return _tool_result(True, _fw_call(extstack.postiz_integrations))
+
+
+def _postiz_publish(args):
+    import extstack
+
+    return _tool_result(True, _fw_call(
+        extstack.postiz_publish, args.get("integration_id", ""), args.get("content", ""),
+        args.get("settings_type", ""), args.get("settings") or {},
+        args.get("images") or [], args.get("when") or "now", args.get("date", "")))
 
 
 def _linkedin_profile(_args):
@@ -6004,6 +6033,31 @@ TOOLS: dict[str, dict[str, Any]] = {
         "description": "Readiness of the reverse-engineering integrations: RAE (reverse-api-engineer — website to typed API client) installed?, REA (rea-agents MCP/CLI — evidence-based analysis of binaries/APKs/apps) Node + provider readiness, with exact install steps. Read-only doctor; never installs from chat.",
         "parameters": _schema({}, []), "handler": _reverse_engineering_status, "approval": False, "timeout": 15.0,
     },
+    "external_stack_status": {
+        "description": "Readiness of Sir's external open-source stack (n8n, Postiz, Mixpost, open-computer-use, Ari VoiceCommand, mobile-mcp, Playwright MCP, Home Assistant + ha-mcp, openWakeWord, faster-whisper, Xiaozhi ESP32): configured/not-installed/hardware-required per component with exact install steps. Read-only doctor.",
+        "parameters": _schema({}, []), "handler": _external_stack_status, "approval": False, "timeout": 15.0,
+    },
+    "n8n_trigger": {
+        "description": "POST a payload to one of Sir's n8n webhook workflows (base from JARVIS_N8N_BASE_URL or data/n8n.json). External action — requires Sir's approval; secret-screened like other writes.",
+        "parameters": _schema({"path": {"type": "string", "minLength": 1},
+                               "payload": {"type": "object"}}, ["path"]),
+        "handler": _n8n_trigger, "approval": True, "timeout": 40.0,
+    },
+    "postiz_integrations": {
+        "description": "List Sir's connected Postiz channels (id/name/provider) via the Postiz public API. API key never shown.",
+        "parameters": _schema({}, []), "handler": _postiz_integrations, "approval": False, "timeout": 30.0,
+    },
+    "postiz_publish": {
+        "description": "Publish/schedule a post through Postiz (n8n_trigger-independent; AGPL sidecar over its public API) to one integration. External write — requires Sir's approval. Settings __type per provider (x/linkedin/instagram/youtube/tiktok…); rate limit 90 creations/hour/instance.",
+        "parameters": _schema({"integration_id": {"type": "string", "minLength": 1},
+                               "content": {"type": "string", "minLength": 1},
+                               "settings_type": {"type": "string"},
+                               "settings": {"type": "object"},
+                               "images": {"type": "array", "items": {"type": "string"}},
+                               "when": {"type": "string", "enum": ["now", "schedule"]},
+                               "date": {"type": "string"}}, ["integration_id", "content"]),
+        "handler": _postiz_publish, "approval": True, "timeout": 40.0,
+    },
     "linkedin_profile": {
         "description": "Sir's LinkedIn profile (id + name) via the official API once authorised.",
         "parameters": _schema({}, []), "handler": _linkedin_profile, "approval": False, "timeout": 30.0,
@@ -6211,6 +6265,7 @@ def _check_content_before_gate(name: str, args: dict[str, Any]) -> None:
         "linkedin_post_create", "x_post_create", "fb_page_post_create",
         "ig_publish", "youtube_update_video", "youtube_delete_video",
         "youtube_upload", "tiktok_publish",
+        "n8n_trigger", "postiz_publish",
     }
     if name in scan_names:
         stack: list[tuple[str, Any]] = [("", args)]
