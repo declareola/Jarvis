@@ -280,7 +280,10 @@ def status(which: Callable[[str], str | None] = _which, root: Path | None = None
             ha_configured = False
     n8n_cfg, postiz_cfg, mixpost_cfg = n8n_config(), postiz_config(), mixpost_config()
     docker, npx, uvx = which("docker"), which("npx"), which("uvx") or which("uv")
-    adb = which("adb")
+    adb = which("adb") or next(
+        (str(p) for p in (root / "tools" / "platform-tools" / "adb",
+                          root / "tools" / "platform-tools" / "adb.exe") if p.exists()),
+        None)
     ocu_root = _open_computer_use_root(which, root)
     items: dict[str, dict[str, Any]] = {
         "n8n": {"label": "n8n workflow orchestrator", "repo": REPOS["n8n"],
