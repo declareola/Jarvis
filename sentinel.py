@@ -329,6 +329,8 @@ def status() -> dict[str, Any]:
         level = "GREEN"
         cutoff = datetime.now(timezone.utc).timestamp() - 24 * 3600
         for event in recent:
+            if str(event.get("source", "")).startswith("sentinel:lockdown"):
+                continue  # lockdown.active above already drives RED; a released drill must not linger
             try:
                 ts = datetime.fromisoformat((event["created_at"] or "").replace("Z", "+00:00")).timestamp()
             except ValueError:
