@@ -135,6 +135,7 @@ DEFAULT_POLICIES = {
     "home_automation": (2, "Home Assistant service calls need Sir per action; entity reads internal."),
     "mqtt_iot": (2, "MQTT publishes need Sir per action; inbound hooks only record notifications."),
     "external_http": (2, "Generic HTTP calls need Sir per action (universal connector, metadata endpoints refused)."),
+    "social_media": (2, "Social posts/uploads/deletes need Sir per action; platform app approvals may also gate."),
 }
 
 

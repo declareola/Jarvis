@@ -102,7 +102,8 @@ def load_client(provider: str) -> tuple[str, str, str]:
     cfg = _load_json(_data_file(f"{provider}_client.json"))
     cid = str(cfg.get("client_id") or "").strip()
     secret = str(cfg.get("client_secret") or "").strip()
-    if cid and secret:
+    # Scaffolded templates carry PASTE_ placeholders — those are NOT credentials.
+    if cid and secret and not cid.startswith("PASTE_") and not secret.startswith("PASTE_"):
         return cid, secret, str(_data_file(f"{provider}_client.json"))
     return "", "", "none"
 

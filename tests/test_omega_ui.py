@@ -70,7 +70,7 @@ def test_omega_js_live_wiring(jarvis_env):
         assert marker in js, marker
     # service worker cache bumped so installed PWAs pick up the new shell
     sw = _read("service-worker.js")
-    assert "jarvis-shell-v6" in sw
+    assert "jarvis-shell-v7" in sw
 
 
 def test_omega_dashboard_served_over_http(jarvis_env):

@@ -2870,6 +2870,7 @@ def _fw_call(fn, *a, **kw):
     import contentwork
     import lifeops
     import oscontrol
+    import social
     import wealth
 
     try:
@@ -2877,6 +2878,7 @@ def _fw_call(fn, *a, **kw):
     except (wealth.WealthError, lifeops.LifeOpsError,
             cognition.CognitionError, oscontrol.OSControlError,
             appsync.AppSyncError, connectivity.ConnectivityError,
+            social.SocialError,
             contentwork.ContentError, ValueError) as exc:
         raise ToolError(str(exc)) from exc
 
@@ -3629,6 +3631,131 @@ def _hook_list(_args):
     import connectivity
 
     return _tool_result(True, _fw_call(connectivity.hook_list))
+
+
+# ---- Social platforms CRUD (official APIs; writes approval-gated) ----
+
+def _social_status(_args):
+    import social
+
+    return _tool_result(True, _fw_call(social.social_status))
+
+
+def _linkedin_profile(_args):
+    import social
+
+    return _tool_result(True, _fw_call(social.linkedin_profile))
+
+
+def _linkedin_my_posts(args):
+    import social
+
+    return _tool_result(True, _fw_call(social.linkedin_my_posts, int(args.get("limit") or 10)))
+
+
+def _linkedin_post_create(args):
+    import social
+
+    return _tool_result(True, _fw_call(social.linkedin_post_create, args.get("text", "")))
+
+
+def _linkedin_post_delete(args):
+    import social
+
+    return _tool_result(True, _fw_call(social.linkedin_post_delete, args.get("post_id", "")))
+
+
+def _x_profile(_args):
+    import social
+
+    return _tool_result(True, _fw_call(social.x_profile))
+
+
+def _x_my_tweets(args):
+    import social
+
+    return _tool_result(True, _fw_call(social.x_my_tweets, int(args.get("limit") or 10)))
+
+
+def _x_post_create(args):
+    import social
+
+    return _tool_result(True, _fw_call(social.x_post_create, args.get("text", "")))
+
+
+def _x_post_delete(args):
+    import social
+
+    return _tool_result(True, _fw_call(social.x_post_delete, args.get("tweet_id", "")))
+
+
+def _meta_pages(_args):
+    import social
+
+    return _tool_result(True, _fw_call(social.meta_pages))
+
+
+def _fb_page_post_create(args):
+    import social
+
+    return _tool_result(True, _fw_call(
+        social.fb_page_post_create, args.get("page_id", ""), args.get("message", ""),
+        args.get("link") or ""))
+
+
+def _ig_publish(args):
+    import social
+
+    return _tool_result(True, _fw_call(
+        social.ig_publish, args.get("image_url", ""), args.get("caption") or "",
+        args.get("page_id") or ""))
+
+
+def _youtube_me(_args):
+    import social
+
+    return _tool_result(True, _fw_call(social.youtube_me))
+
+
+def _youtube_my_videos(args):
+    import social
+
+    return _tool_result(True, _fw_call(social.youtube_my_videos, int(args.get("limit") or 10)))
+
+
+def _youtube_update_video(args):
+    import social
+
+    return _tool_result(True, _fw_call(
+        social.youtube_update_video, args.get("video_id", ""),
+        args.get("title") or None, args.get("description")))
+
+
+def _youtube_delete_video(args):
+    import social
+
+    return _tool_result(True, _fw_call(social.youtube_delete_video, args.get("video_id", "")))
+
+
+def _youtube_upload(args):
+    import social
+
+    return _tool_result(True, _fw_call(
+        social.youtube_upload, args.get("file_path", ""), args.get("title", ""),
+        args.get("description") or "", args.get("privacy") or "private"))
+
+
+def _tiktok_profile(_args):
+    import social
+
+    return _tool_result(True, _fw_call(social.tiktok_profile))
+
+
+def _tiktok_publish(args):
+    import social
+
+    return _tool_result(True, _fw_call(
+        social.tiktok_publish, args.get("file_path", ""), args.get("title", "")))
 
 
 # ---- Registry ----
@@ -5862,6 +5989,108 @@ TOOLS: dict[str, dict[str, Any]] = {
         "description": "List inbound webhook hooks Sir configured in data/hooks.json (name + description only — tokens never shown). IoT devices/HA automations POSTing to /api/hooks/<name> with the hook token become JARVIS notifications.",
         "parameters": _schema({}, []), "handler": _hook_list, "approval": False, "timeout": 10.0,
     },
+    # ---- Social platforms CRUD (official APIs; docs/SOCIAL.md) ----
+    "social_status": {
+        "description": "LinkedIn/X/Meta/YouTube/TikTok connection states with per-platform one-time setup steps. Placeholders and missing credentials read as not configured — never faked.",
+        "parameters": _schema({}, []), "handler": _social_status, "approval": False, "timeout": 15.0,
+    },
+    "linkedin_profile": {
+        "description": "Sir's LinkedIn profile (id + name) via the official API once authorised.",
+        "parameters": _schema({}, []), "handler": _linkedin_profile, "approval": False, "timeout": 30.0,
+    },
+    "linkedin_my_posts": {
+        "description": "List Sir's recent LinkedIn posts (ids, timestamps, lifecycle state).",
+        "parameters": _schema({"limit": {"type": "integer"}}, []),
+        "handler": _linkedin_my_posts, "approval": False, "timeout": 30.0,
+    },
+    "linkedin_post_create": {
+        "description": "Publish a LinkedIn post (text) via the official UGC API. External write — requires Sir's approval; subject to LinkedIn's app/program approvals.",
+        "parameters": _schema({"text": {"type": "string", "minLength": 1}}, ["text"]),
+        "handler": _linkedin_post_create, "approval": True, "timeout": 30.0,
+    },
+    "linkedin_post_delete": {
+        "description": "Delete one of Sir's LinkedIn posts by id (or full post ID/URN ending in the id). Requires Sir's approval.",
+        "parameters": _schema({"post_id": {"type": "string", "minLength": 1}}, ["post_id"]),
+        "handler": _linkedin_post_delete, "approval": True, "timeout": 30.0,
+    },
+    "x_profile": {
+        "description": "Sir's X profile (id, username, name) via the official API once authorised.",
+        "parameters": _schema({}, []), "handler": _x_profile, "approval": False, "timeout": 30.0,
+    },
+    "x_my_tweets": {
+        "description": "List Sir's recent tweets (id, text ≤280, timestamp) on X.",
+        "parameters": _schema({"limit": {"type": "integer"}}, []),
+        "handler": _x_my_tweets, "approval": False, "timeout": 30.0,
+    },
+    "x_post_create": {
+        "description": "Post a tweet (≤280 chars) via the official X API. External write — requires Sir's approval.",
+        "parameters": _schema({"text": {"type": "string", "minLength": 1}}, ["text"]),
+        "handler": _x_post_create, "approval": True, "timeout": 30.0,
+    },
+    "x_post_delete": {
+        "description": "Delete one of Sir's tweets by id. Requires Sir's approval.",
+        "parameters": _schema({"tweet_id": {"type": "string", "minLength": 1}}, ["tweet_id"]),
+        "handler": _x_post_delete, "approval": True, "timeout": 30.0,
+    },
+    "meta_pages": {
+        "description": "List Sir's Facebook Pages (id + name; page access tokens are used internally only and NEVER returned).",
+        "parameters": _schema({}, []), "handler": _meta_pages, "approval": False, "timeout": 30.0,
+    },
+    "fb_page_post_create": {
+        "description": "Publish a post to a Facebook Page (message + optional link) via the Graph API. Requires Sir's approval; Meta app-review rules may apply to public posting.",
+        "parameters": _schema({
+            "page_id": {"type": "string", "minLength": 1},
+            "message": {"type": "string", "minLength": 1},
+            "link": {"type": "string"}}, ["page_id", "message"]),
+        "handler": _fb_page_post_create, "approval": True, "timeout": 30.0,
+    },
+    "ig_publish": {
+        "description": "Publish an Instagram photo post: public https image_url + caption, via Meta's two-step container flow (first Page with a linked IG Business account, or page_id given). Requires Sir's approval.",
+        "parameters": _schema({
+            "image_url": {"type": "string", "minLength": 1},
+            "caption": {"type": "string"}, "page_id": {"type": "string"}}, ["image_url"]),
+        "handler": _ig_publish, "approval": True, "timeout": 60.0,
+    },
+    "youtube_me": {
+        "description": "Sir's YouTube channel (id, title, subscriber count) via the official API once authorised.",
+        "parameters": _schema({}, []), "handler": _youtube_me, "approval": False, "timeout": 30.0,
+    },
+    "youtube_my_videos": {
+        "description": "List Sir's uploaded YouTube videos (uploads playlist: id, title, publish time).",
+        "parameters": _schema({"limit": {"type": "integer"}}, []),
+        "handler": _youtube_my_videos, "approval": False, "timeout": 30.0,
+    },
+    "youtube_update_video": {
+        "description": "Update a YouTube video's title/description (existing snippet preserved for untouched fields). Requires Sir's approval.",
+        "parameters": _schema({
+            "video_id": {"type": "string", "minLength": 1},
+            "title": {"type": "string"}, "description": {"type": "string"}}, ["video_id"]),
+        "handler": _youtube_update_video, "approval": True, "timeout": 30.0,
+    },
+    "youtube_delete_video": {
+        "description": "Delete one of Sir's YouTube videos by id. Destructive — requires Sir's approval showing the exact id.",
+        "parameters": _schema({"video_id": {"type": "string", "minLength": 1}}, ["video_id"]),
+        "handler": _youtube_delete_video, "approval": True, "timeout": 30.0,
+    },
+    "youtube_upload": {
+        "description": "Upload a video file (from approved folders/data only, ≤512MB) to Sir's YouTube channel via resumable upload. Privacy defaults to private. Requires Sir's approval.",
+        "parameters": _schema({
+            "file_path": {"type": "string", "minLength": 1},
+            "title": {"type": "string", "minLength": 1},
+            "description": {"type": "string"}, "privacy": {"type": "string"}}, ["file_path", "title"]),
+        "handler": _youtube_upload, "approval": True, "timeout": 900.0,
+    },
+    "tiktok_profile": {
+        "description": "Sir's TikTok profile (display name, open_id) via the official API once authorised.",
+        "parameters": _schema({}, []), "handler": _tiktok_profile, "approval": False, "timeout": 30.0,
+    },
+    "tiktok_publish": {
+        "description": "Publish a video file (approved folders only) to TikTok via the Content Posting API (FILE_UPLOAD; privacy from creator options). Requires Sir's approval and TikTok's app audit — platform errors surface plainly.",
+        "parameters": _schema({
+            "file_path": {"type": "string", "minLength": 1},
+            "title": {"type": "string", "minLength": 1}}, ["file_path", "title"]),
+        "handler": _tiktok_publish, "approval": True, "timeout": 600.0,
+    },
 }
 
 
@@ -5969,6 +6198,9 @@ def _check_content_before_gate(name: str, args: dict[str, Any]) -> None:
         "os_type_text", "os_launch_app", "os_focus_window", "os_open_url",
         "phone_shell", "phone_launch_app", "node_run",
         "gmail_send", "gmail_draft", "gcal_create", "gsheets_append",
+        "linkedin_post_create", "x_post_create", "fb_page_post_create",
+        "ig_publish", "youtube_update_video", "youtube_delete_video",
+        "youtube_upload", "tiktok_publish",
     }
     if name in scan_names:
         stack: list[tuple[str, Any]] = [("", args)]

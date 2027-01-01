@@ -17,6 +17,7 @@ documentation. Each entry notes where the blueprint is implemented.
 | [OS_CONTROL.md](OS_CONTROL.md) | OS-level control install & pairing guide: local machine automation, Android phone via ADB, paired-node agent — one-command setup (`scripts/setup_os_control.py`), safety model, honest limits (iOS, lock screens), troubleshooting. |
 | [APP_INTEGRATIONS.md](APP_INTEGRATIONS.md) | Google Workspace + Microsoft 365 connection guide: one-time OAuth app registration (click-by-click), automatic token refresh afterwards, Gmail/Calendar/Drive/Sheets/Outlook/OneDrive tool surface, automatic-vs-Sir-only step table. |
 | [CONNECTIVITY.md](CONNECTIVITY.md) | External connectivity matrix: Home Assistant, MQTT/IoT, inbound webhooks, generic gated HTTP connector, MCP servers, browser, email/search — setup per surface, approval levels, and the verified connectivity report. |
+| [SOCIAL.md](SOCIAL.md) | Social platforms CRUD: LinkedIn, X, Facebook/Instagram, YouTube, TikTok via official APIs — per-platform developer-app setup, connect scripts, approval/audit realities, and safety notes (page tokens never surfaced). |
 
 To make a filed document searchable inside JARVIS itself, copy it into an
 approved folder (`JARVIS_APPROVED_DIRS`) and run the document indexer

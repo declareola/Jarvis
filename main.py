@@ -2525,6 +2525,10 @@ def create_app() -> FastAPI:
         except connectivity.ConnectivityError as exc:
             raise HTTPException(status_code=403, detail=str(exc)) from exc
 
+    @app.get("/api/apps/social/status", dependencies=[Depends(auth)])
+    def social_status_endpoint():
+        return _tool_get("social_status", {})
+
     @app.post("/api/life/pricing", dependencies=[Depends(auth)])
     def price_analysis_endpoint(body: dict[str, Any]):
         return _tool_post("price_analysis", body)

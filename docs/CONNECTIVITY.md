@@ -15,6 +15,7 @@ Mission Control → Devices & OS Control) any time for the live picture:
 | **Home Assistant** | REST (`home.py`) | `home_status`, `list_home_entities`, `get_home_entity`, `home_services`, `call_home_service` | reads free; service calls gated | URL + long-lived token (below) |
 | **Google Workspace** | OAuth2 REST (`appsync.py`) | `google_status`, `gmail_*`, `gcal_*`, `gdrive_*`, `gsheets_*` | reads free; writes gated | `docs/APP_INTEGRATIONS.md` |
 | **Microsoft 365** | OAuth2 Graph (`appsync.py`) | `microsoft_status`, `outlook_list`, `onedrive_list` | reads free | `docs/APP_INTEGRATIONS.md` |
+| **Social: LinkedIn · X · FB/IG · YouTube · TikTok** | Official APIs (`social.py`) | `social_status` + per-platform CRUD (reads free; posts/uploads/deletes gated) | writes gated | `docs/SOCIAL.md` |
 | **Android phone** | ADB (`oscontrol.py`) | `phone_status/doctor/info/shell/tap/swipe/keyevent/launch_app/screenshot` | status free; actions gated | `docs/OS_CONTROL.md` (adb auto-downloads) |
 | **Paired PC/phone node** | Token HTTP (`node_agent.py`) | `node_status`, `node_run` | run gated | `docs/OS_CONTROL.md` |
 | **MQTT brokers/devices** | MQTT 3.1.1 QoS0 (`connectivity.py`) | `mqtt_status`, `mqtt_publish` | publish gated | broker host/port (below) |

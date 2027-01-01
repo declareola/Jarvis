@@ -19,6 +19,8 @@ remain approval-gated inside JARVIS regardless of what is installed here.
 from __future__ import annotations
 
 import argparse
+import json
+import secrets
 import shutil
 import subprocess
 import sys
@@ -73,6 +75,92 @@ def pip_command() -> list[str]:
     return [sys.executable, "-m", "pip", "install", *PACKAGES]
 
 
+# Local config files JARVIS reads from data/ (0600, gitignored). Templates
+# carry PASTE_ placeholders which every loader treats as "not configured" —
+# scaffolding prepares everything except the secrets only Sir holds.
+TEMPLATES: dict[str, dict] = {
+    "homeassistant.json": {
+        "url": "PASTE_HOMEASSISTANT_URL_HERE", "token": "PASTE_YOUR_LONG_LIVED_TOKEN_HERE",
+        "_instructions": "Home Assistant -> Profile -> Long-Lived Access Tokens. See docs/CONNECTIVITY.md."},
+    "mqtt.json": {
+        "host": "PASTE_BROKER_HOST_HERE", "port": 1883, "username": "", "password": "",
+        "client_id": "jarvis",
+        "_instructions": "Your MQTT broker (Mosquitto/EMQX/HA MQTT). See docs/CONNECTIVITY.md."},
+    "google_client.json": {
+        "client_id": "PASTE_YOUR_CLIENT_ID_HERE", "client_secret": "PASTE_YOUR_CLIENT_SECRET_HERE",
+        "_instructions": "Google console OAuth Desktop client. See docs/APP_INTEGRATIONS.md."},
+    "microsoft_client.json": {
+        "client_id": "PASTE_YOUR_CLIENT_ID_HERE", "client_secret": "PASTE_YOUR_CLIENT_SECRET_HERE",
+        "_instructions": "Azure app registration. See docs/APP_INTEGRATIONS.md."},
+    "linkedin_client.json": {
+        "client_id": "PASTE_YOUR_CLIENT_ID_HERE", "client_secret": "PASTE_YOUR_CLIENT_SECRET_HERE",
+        "_instructions": "linkedin.com/developers/apps. See docs/SOCIAL.md."},
+    "x_client.json": {
+        "client_id": "PASTE_YOUR_CLIENT_ID_HERE", "client_secret": "PASTE_YOUR_CLIENT_SECRET_HERE",
+        "_instructions": "developer.x.com app (OAuth2). See docs/SOCIAL.md."},
+    "meta_client.json": {
+        "client_id": "PASTE_YOUR_APP_ID_HERE", "client_secret": "PASTE_YOUR_APP_SECRET_HERE",
+        "_instructions": "developers.facebook.com app. See docs/SOCIAL.md."},
+    "tiktok_client.json": {
+        "client_id": "PASTE_YOUR_CLIENT_KEY_HERE", "client_secret": "PASTE_YOUR_CLIENT_SECRET_HERE",
+        "_instructions": "developers.tiktok.com app. See docs/SOCIAL.md."},
+}
+
+
+def _write_private(path: Path, payload: dict) -> None:
+    path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    try:
+        path.chmod(0o600)
+    except OSError:
+        pass
+
+
+def scaffold_local_configs(data_dir: Path) -> dict[str, list[str]]:
+    """Create-if-absent every local config JARVIS needs (templates for
+    Sir-issued credentials; REAL generated tokens for inbound hooks).
+    Never overwrites an existing file. Returns created/existing names."""
+    data_dir.mkdir(parents=True, exist_ok=True)
+    created: list[str] = []
+    existing: list[str] = []
+    for name, payload in TEMPLATES.items():
+        path = data_dir / name
+        if path.exists():
+            existing.append(name)
+        else:
+            _write_private(path, payload)
+            created.append(name)
+    hooks = data_dir / "hooks.json"
+    if hooks.exists():
+        existing.append("hooks.json")
+    else:
+        _write_private(hooks, {
+            "doorbell": {"token": secrets.token_urlsafe(24),
+                         "description": "Front door button (rename/edit freely)"},
+            "motion": {"token": secrets.token_urlsafe(24),
+                       "description": "Motion sensor event"},
+            "button": {"token": secrets.token_urlsafe(24),
+                       "description": "Generic IoT button"},
+        })
+        created.append("hooks.json (generated tokens — copy them into your devices)")
+    example = Path(__file__).resolve().parent.parent / "mcp_servers.example.json"
+    mcp = data_dir / "mcp_servers.json"
+    if mcp.exists():
+        existing.append("mcp_servers.json")
+    elif example.exists():
+        shutil.copyfile(example, mcp)
+        created.append("mcp_servers.json (from example — edit commands)")
+    return {"created": created, "existing": existing}
+
+
+def _data_dir() -> Path:
+    try:
+        from config import CONFIG
+
+        return Path(CONFIG.data_dir)
+    except Exception:  # noqa: BLE001 - fall back to repo-local data/
+        return Path(__file__).resolve().parent.parent / "data"
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Set up JARVIS OS-level control on this machine")
     parser.add_argument("--install", action="store_true",
@@ -94,6 +182,9 @@ def main(argv: list[str] | None = None) -> int:
 
         print(f"  platform-tools plan: download {oscontrol._platform_tools_url()} "
               f"-> tools/platform-tools/ (official Google zip, auto-extracted)")
+        scaffold_names = [f"data/{name}" for name in TEMPLATES] + \
+            ["data/hooks.json (generated tokens)", "data/mcp_servers.json (from example)"]
+        print(f"  config scaffold plan (create-if-absent): {', '.join(scaffold_names)}")
         print("\nDry run — nothing installed or downloaded. Re-run with --install to execute.")
         print("\n" + adb_guidance())
         print("\n" + PHONE_STEPS)
@@ -120,6 +211,20 @@ def main(argv: list[str] | None = None) -> int:
         except oscontrol.OSControlError as exc:
             adb_ok = False
             print(f"  adb automatic install FAILED: {exc}")
+
+    print("\nScaffolding local config files (create-if-absent; templates carry PASTE_ "
+          "placeholders JARVIS treats as 'not configured' until Sir pastes real values)...")
+    try:
+        scaffolded = scaffold_local_configs(_data_dir())
+        for name in scaffolded["created"]:
+            print(f"  created data/{name}")
+        for name in scaffolded["existing"]:
+            print(f"  kept existing data/{name}")
+        if scaffolded["created"]:
+            print("  Next: paste real credentials into the PASTE_ templates (each file's "
+                  "_instructions names its guide), then run the connect scripts.")
+    except OSError as exc:
+        print(f"  Config scaffolding FAILED ({exc.__class__.__name__}) — create data/ files manually per docs.")
 
     caps = oscontrol.capabilities()
     print("\nLive capability verdicts after install:")

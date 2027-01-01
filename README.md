@@ -2,7 +2,7 @@
 
 A local-first executive chief-of-staff — chat, memory, operations, intelligence and wealth command over your own registers — built **brakes-first**: every consequential action is classified, previewed for Sir's approval, logged, and stoppable by an independent safety plane. Stark's JARVIS comes with no brakes; this one was built with them first, and it proves every figure from records (down to ITECH GROUPS NIGERIA's measured per-currency ledger — honest zero until real transactions exist).
 
-**At a glance:** 355 tools · 29 specialists/divisions · 276-test suite · local SQLite vault · USD 1bn-by-2027 wealth charter (Sir-confirmed) · go-live 1 Jan 2027 ([checklist](docs/GO_LIVE_2027.md)).
+**At a glance:** 374 tools · 29 specialists/divisions · 292-test suite · local SQLite vault · USD 1bn-by-2027 wealth charter (Sir-confirmed) · go-live 1 Jan 2027 ([checklist](docs/GO_LIVE_2027.md)).
 
 ---
 
@@ -93,6 +93,7 @@ Ask JARVIS **"connectivity report"** any time for the verified state of every su
 | Surface | How | Guide |
 |---|---|---|
 | Google Workspace (Gmail, Calendar, Drive, Sheets) | Official OAuth2 APIs, auto token refresh | [`docs/APP_INTEGRATIONS.md`](docs/APP_INTEGRATIONS.md) |
+| Social — LinkedIn · X · Facebook/Instagram · YouTube · TikTok | Official APIs; full CRUD (reads free, writes gated); page tokens never surfaced | [`docs/SOCIAL.md`](docs/SOCIAL.md) |
 | Microsoft 365 (Outlook, OneDrive) | Microsoft Graph OAuth2 | [`docs/APP_INTEGRATIONS.md`](docs/APP_INTEGRATIONS.md) |
 | Home Assistant (lights, climate, sensors…) | REST + long-lived token; service calls gated | [`docs/CONNECTIVITY.md`](docs/CONNECTIVITY.md) |
 | MQTT brokers & IoT topics | MQTT 3.1.1 publish, CONNACK-verified | [`docs/CONNECTIVITY.md`](docs/CONNECTIVITY.md) |
@@ -137,7 +138,7 @@ SSRF-guarded web/feed reading; PDF/DOCX/PPTX/XLSX/EPUB/HTML extraction into an F
 - **Voice:** browser Web Speech by default; optional `JARVIS_PIPER_BINARY`/`JARVIS_PIPER_VOICE`, `requirements-voice.txt`, `JARVIS_WAKEWORD_MODEL`.
 - **Ops:** `JARVIS_BRIEFING_TIME` (07:00 Lagos), `JARVIS_NEWS_*`, `JARVIS_CRON_SECRET` (serverless tick), `JARVIS_AUTH_MAX_FAILURES` / `JARVIS_AUTH_LOCKOUT_SECONDS`.
 
-One-command setup for OS control + phone: `python scripts/setup_os_control.py --install` (also auto-downloads adb), then `python scripts/pair_phone.py`. One-time OAuth: `scripts/connect_google.py`, `scripts/connect_microsoft.py`.
+One-command setup for OS control + phone: `python scripts/setup_os_control.py --install` (also auto-downloads adb **and scaffolds every local config file** — templates for Sir-issued credentials, real generated tokens for inbound hooks), then `python scripts/pair_phone.py`. One-time OAuth sign-ins: `scripts/connect_google.py`, `scripts/connect_microsoft.py`, `scripts/connect_linkedin.py`, `connect_x.py`, `connect_meta.py`, `connect_youtube.py`, `connect_tiktok.py`.
 
 ---
 
@@ -148,7 +149,7 @@ python -m pytest -q
 python scripts/check_model.py   # M0 timing check (needs the live model)
 ```
 
-The suite (**276 tests**) is hermetic — no network, model, phone or broker required — and covers, by area:
+The suite (**292 tests**) is hermetic — no network, model, phone or broker required — and covers, by area:
 
 - **Core:** restart-safe memory, path traversal/symlink refusal, approval lifecycle, backups/restore, real tool-result logging, failed-search honesty, injection-like tool output, UTC/Lagos conversion, reminders, token/origin checks, export/wipe.
 - **Capability pack:** SSRF-guarded fetching, document extraction + FTS5 search with sensitive-file refusal, vision, semantic fallback, MCP discovery + gating, wake-word honesty, browser honesty.

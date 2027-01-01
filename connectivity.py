@@ -124,7 +124,7 @@ def _mqtt_config() -> dict[str, Any]:
 
         path = Path(CONFIG.data_dir) / "mqtt.json"
         data = json.loads(path.read_text(encoding="utf-8"))
-        if data.get("host"):
+        if data.get("host") and not str(data["host"]).startswith("PASTE_"):
             return {
                 "host": str(data["host"]).strip(),
                 "port": int(data.get("port") or 1883),
@@ -391,12 +391,27 @@ def connectivity_report() -> dict[str, Any]:
                         "Search provider configured." if configured else
                         "No search provider (JARVIS_SEARXNG_URL or BRAVE_SEARCH_API_KEY) — search fails plainly, never invents sources.")
 
+    def _social(platform_name: str, surface: str):
+        def _run():
+            import social
+
+            st = social.platform_status(platform_name)
+            state = "connected" if st["authorised"] else (
+                "configured" if st["client_configured"] else "not_configured")
+            return _surface(surface, state, st["detail"][:300])
+        return _run
+
     for name, fn in (("home_assistant", _ha), ("google_apps", _google),
                      ("microsoft_apps", _microsoft), ("android_phone", _phone),
                      ("paired_node", _node), ("mqtt_iot", _mqtt),
                      ("mcp_servers", _mcp), ("browser_automation", _browser),
                      ("email_imap_smtp", _email), ("webhooks_inbound", _hooks),
-                     ("server_wakeword", _voice), ("web_search", _web)):
+                     ("server_wakeword", _voice), ("web_search", _web),
+                     ("linkedin", _social("linkedin", "linkedin")),
+                     ("x_twitter", _social("x", "x_twitter")),
+                     ("meta_fb_instagram", _social("meta", "meta_fb_instagram")),
+                     ("youtube", _social("youtube", "youtube")),
+                     ("tiktok", _social("tiktok", "tiktok"))):
         add(name, fn)
 
     counts: dict[str, int] = {}

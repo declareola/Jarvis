@@ -1603,7 +1603,7 @@
     const host = $('#devices-card');
     if (!host) return;
     try {
-      const [caps, phone, node, doctor, google, microsoft, hub] = await Promise.all([
+      const [caps, phone, node, doctor, google, microsoft, hub, social] = await Promise.all([
         api('/api/os/capabilities'),
         api('/api/phone/status'),
         api('/api/node/status'),
@@ -1611,7 +1611,10 @@
         api('/api/apps/google/status'),
         api('/api/apps/microsoft/status'),
         api('/api/connectivity/report'),
+        api('/api/apps/social/status'),
       ]);
+      const socialLine = (social.platforms || []).map(p =>
+        `${p.label}: ${p.authorised ? 'connected' : (p.client_configured ? 'client set' : 'not set')}`).join(' · ');
       const hubSummary = hub.summary || {};
       const hubLine = `External hub: ${hubSummary.connected || 0} connected · ${hubSummary.configured || 0} configured · ${hubSummary.not_configured || 0} not set up (Home Assistant, MQTT/IoT, MCP, webhooks…)`;
       const hubDetail = (hub.surfaces || []).map(s => `${s.surface}: ${s.state}`).join(' · ');
@@ -1646,6 +1649,11 @@
         <div class="item"><div class="item-main">
           <div class="item-title">Microsoft apps ${microsoft.authorised ? '<span class="tag">connected</span>' : '<span class="tag warn">not connected</span>'}</div>
           <div class="item-meta">${esc(microsoft.detail || '')} Outlook · OneDrive — guide: docs/APP_INTEGRATIONS.md</div>
+        </div></div>
+        <div class="item"><div class="item-main">
+          <div class="item-title">Social platforms</div>
+          <div class="item-meta">${esc(socialLine)}</div>
+          <div class="item-meta">LinkedIn · X · Facebook/Instagram · YouTube · TikTok — CRUD is approval-gated; setup guide: docs/SOCIAL.md</div>
         </div></div>
         <div class="item"><div class="item-main">
           <div class="item-title">External hub verified</div>

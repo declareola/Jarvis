@@ -36,7 +36,8 @@ def _ensure_file_config() -> None:
 
         cfg = json.loads((Path(CONFIG.data_dir) / "homeassistant.json")
                          .read_text(encoding="utf-8"))
-        if cfg.get("url") and cfg.get("token"):
+        url, token = str(cfg.get("url") or ""), str(cfg.get("token") or "")
+        if url and token and not url.startswith("PASTE_") and not token.startswith("PASTE_"):
             CONFIG.homeassistant_url = str(cfg["url"]).rstrip("/")
             CONFIG.homeassistant_token = str(cfg["token"])
     except Exception:  # noqa: BLE001 - absence/corruption means "not configured", plainly
@@ -48,7 +49,7 @@ def status() -> dict[str, Any]:
     if not CONFIG.homeassistant_configured:
         return {
             "configured": False,
-            "detail": "Home Assistant is not configured. Set JARVIS_HOMEASSISTANT_URL and JARVIS_HOMEASSISTANT_TOKEN in .env (create the token under Profile -> Long-Lived Access Tokens).",
+            "detail": "Home Assistant is not configured. Set JARVIS_HOMEASSISTANT_URL and JARVIS_HOMEASSISTANT_TOKEN in .env (create the token under Profile -> Long-Lived Access Tokens), or put real values in data/homeassistant.json.",
         }
     try:
         data = _request("GET", "/api/")
