@@ -62,7 +62,10 @@ def classify_tool(name: str, approval: bool | None = None) -> int:
     # OS-control reads stay L1 (monitoring); every OS-control *action* tool is
     # approval-gated at the registry and lands at L3 below.
     if name in ("os_capabilities", "os_system_info", "os_list_processes",
-                "os_window_list", "phone_status", "phone_info", "node_status"):
+                "os_window_list", "phone_status", "phone_info", "node_status",
+                "phone_doctor", "google_status", "microsoft_status",
+                "gmail_search", "gmail_read", "gcal_list", "gdrive_list",
+                "gdrive_search", "gsheets_read", "outlook_list", "onedrive_list"):
         return 1
     if lower.startswith(_READ_PREFIXES) or lower in {"status", "report", "overview", "summary"}:
         return 1

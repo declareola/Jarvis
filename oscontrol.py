@@ -45,9 +45,97 @@ class OSControlError(Exception):
 
 
 INSTALL_HINT = "See docs/OS_CONTROL.md — run: python scripts/setup_os_control.py --install"
-ADB_HINT = ("Install Android platform-tools (adb) — "
+ADB_HINT = ("Automatic: python scripts/setup_os_control.py --install downloads "
+            "Android platform-tools (adb) for you. Manual alternative: "
             "https://developer.android.com/tools/adb — then pair the phone "
             "(USB debugging or Wireless debugging). " + INSTALL_HINT)
+
+_TOOLS_DIR = Path(__file__).parent / "tools" / "platform-tools"
+
+
+def _platform_tools_url() -> str:
+    if sys.platform.startswith("win"):
+        flavour = "windows"
+    elif sys.platform == "darwin":
+        flavour = "darwin"
+    else:
+        flavour = "linux"
+    return f"https://dl.google.com/android/repository/platform-tools-latest-{flavour}.zip"
+
+
+def _bundled_adb() -> Path | None:
+    candidate = _TOOLS_DIR / ("adb.exe" if sys.platform.startswith("win") else "adb")
+    return candidate if candidate.exists() else None
+
+
+def _find_adb() -> str | None:
+    bundled = _bundled_adb()
+    if bundled is not None:
+        return str(bundled)
+    return shutil.which("adb")
+
+
+def ensure_platform_tools(download: bool = True, timeout: float = 180.0) -> dict[str, Any]:
+    """Return the adb binary path, downloading official platform-tools into
+    ``tools/platform-tools/`` when missing (the automatic path Sir asked
+    for). PATH-installed adb is used as-is; nothing is downloaded twice.
+    Plain failures carry the manual steps."""
+    bundled = _bundled_adb()
+    if bundled is not None:
+        return {"adb_path": str(bundled), "source": "bundled (tools/platform-tools)",
+                "url": _platform_tools_url()}
+    on_path = shutil.which("adb")
+    if on_path:
+        return {"adb_path": on_path, "source": "PATH", "url": _platform_tools_url()}
+    url = _platform_tools_url()
+    if not download:
+        raise OSControlError(
+            f"adb is not installed (no bundled copy, not on PATH). Automatic install: "
+            f"python scripts/setup_os_control.py --install (downloads {url}). "
+            "Manual: download the zip, unzip, put the folder on PATH.")
+    import zipfile
+
+    _TOOLS_DIR.mkdir(parents=True, exist_ok=True)
+    archive = _TOOLS_DIR.parent / "platform-tools-download.zip"
+    try:
+        with urllib.request.urlopen(url, timeout=timeout) as resp, \
+                open(archive, "wb") as fh:
+            shutil.copyfileobj(resp, fh, length=1024 * 256)
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        raise OSControlError(
+            f"Automatic platform-tools download failed ({exc.__class__.__name__}) from {url}. "
+            "Check the network, then re-run — or install manually: download the zip, "
+            "unzip it, and put the platform-tools folder on PATH "
+            "(full steps: docs/OS_CONTROL.md#phone).") from exc
+    try:
+        with zipfile.ZipFile(archive) as zf:
+            # The official zip contains a top-level platform-tools/ folder;
+            # extract into tools/ so it lands at tools/platform-tools/adb.
+            dest_root = _TOOLS_DIR.parent.resolve()
+            for member in zf.infolist():
+                target = (dest_root / member.filename).resolve()
+                if not str(target).startswith(str(dest_root)):
+                    raise OSControlError("Refusing unsafe path inside platform-tools archive.")
+                zf.extract(member, dest_root)
+    except zipfile.BadZipFile as exc:
+        raise OSControlError("Downloaded platform-tools archive was corrupt — "
+                             "delete tools/platform-tools-download.zip and retry.") from exc
+    finally:
+        try:
+            archive.unlink(missing_ok=True)
+        except OSError:
+            pass
+    installed = _bundled_adb()
+    if installed is None:
+        raise OSControlError("platform-tools downloaded but no adb binary appeared "
+                             f"under {_TOOLS_DIR} — manual install: {url}")
+    if not sys.platform.startswith("win"):
+        try:
+            installed.chmod(0o755)
+        except OSError:
+            pass
+    return {"adb_path": str(installed), "source": "auto-downloaded official platform-tools",
+            "url": url}
 
 NODE_ACTIONS = ("system_info", "list_processes", "window_list", "launch_app",
                 "focus_window", "type_text", "press_keys", "click",
@@ -76,7 +164,7 @@ def _package_hint(module: str, pip_name: str) -> dict[str, Any]:
 
 
 def capabilities() -> dict[str, Any]:
-    adb_path = shutil.which("adb")
+    adb_path = _find_adb()
     node_url, _token, node_source = _node_config()
     display = _display_present()
     gui_ready = _has("pyautogui") and display
@@ -303,7 +391,7 @@ def open_url(url: str) -> dict[str, Any]:
 # ---- Android phone via ADB ----
 
 def _adb_binary() -> str:
-    path = shutil.which("adb")
+    path = _find_adb()
     if not path:
         raise OSControlError(f"adb not found on this machine. {ADB_HINT}")
     return path
@@ -326,7 +414,7 @@ def _run_adb(args: list[str], timeout: float = 30.0, binary: bool = False):
 
 
 def adb_status() -> dict[str, Any]:
-    path = shutil.which("adb")
+    path = _find_adb()
     if not path:
         return {"adb_available": False, "adb_path": None, "version": None,
                 "devices": [], "detail": ADB_HINT}
@@ -379,6 +467,77 @@ def phone_status() -> dict[str, Any]:
                             "adb present but no authorised device — pair the phone "
                             "(see docs/OS_CONTROL.md#phone)")
     return status
+
+
+def phone_doctor() -> dict[str, Any]:
+    """Diagnose exactly why the phone is/isn't connected, attempt the safe
+    automatic repairs (adb server start, offline reconnect), and name the
+    single next action — usually a tap only Sir can make on the phone."""
+    checks: list[dict[str, Any]] = []
+    acted: list[str] = []
+    devices: list[dict[str, Any]] = []
+    adb_path = _find_adb()
+    checks.append({
+        "check": "adb binary", "ok": bool(adb_path),
+        "detail": (f"found at {adb_path}" if adb_path else
+                   "missing — automatic install: python scripts/setup_os_control.py "
+                   f"--install (downloads {_platform_tools_url()}), or ask JARVIS "
+                   "'set yourself up'")})
+    ready_serial = None
+    if adb_path:
+        try:
+            version = _run_adb(["version"]).splitlines()[0]
+            checks.append({"check": "adb server", "ok": True, "detail": version})
+        except (OSControlError, IndexError) as exc:
+            checks.append({"check": "adb server", "ok": False, "detail": str(exc)[:200]})
+        try:
+            devices = adb_devices()
+        except OSControlError as exc:
+            checks.append({"check": "device list", "ok": False, "detail": str(exc)[:200]})
+        if any(d["state"] == "offline" for d in devices):
+            try:
+                _run_adb(["reconnect"], timeout=15)
+                acted.append("ran 'adb reconnect' to revive offline device(s)")
+                devices = adb_devices()
+            except OSControlError:
+                acted.append("'adb reconnect' attempted but the device stayed offline")
+        for device in devices:
+            state = device["state"]
+            advice = {
+                "device": "authorised and ready",
+                "unauthorized": "tap ALLOW on the phone ('Allow USB debugging?' prompt) — "
+                                "only Sir can do this tap",
+                "offline": "link dropped — unplug/replug USB, or toggle USB debugging off/on; "
+                           "for Wi-Fi, re-read the port in Wireless debugging and reconnect",
+            }.get(state, f"state '{state}' — unplug/reconnect, then run scripts/pair_phone.py")
+            checks.append({"check": f"device {device['serial']}", "ok": state == "device",
+                           "detail": advice})
+            if state == "device" and ready_serial is None:
+                ready_serial = device["serial"]
+        if ready_serial:
+            try:
+                model = _adb_shell(ready_serial, "getprop", "ro.product.model").strip()
+                checks.append({"check": "phone responds", "ok": bool(model),
+                               "detail": f"model: {model or 'unknown'}"})
+            except OSControlError as exc:
+                checks.append({"check": "phone responds", "ok": False,
+                               "detail": str(exc)[:200]})
+    if ready_serial:
+        nxt = "Connected — JARVIS can control the phone now (each action still asks approval)."
+    elif not adb_path:
+        nxt = "Run: python scripts/setup_os_control.py --install  (installs Python libraries AND auto-downloads adb)"
+    elif any(d["state"] == "unauthorized" for d in devices):
+        nxt = "On the PHONE: tap Allow on the USB/Wireless debugging prompt. JARVIS will see it instantly."
+    elif any(d["state"] == "offline" for d in devices):
+        nxt = "Reconnect the phone (USB replug or Wireless-debugging port refresh), then say 'phone doctor' again."
+    else:
+        nxt = ("No device seen: enable Developer options -> USB debugging (USB cable) or "
+               "Wireless debugging, then run: python scripts/pair_phone.py")
+    return {"checks": checks, "devices": devices, "ready": bool(ready_serial),
+            "ready_serial": ready_serial, "auto_repairs_attempted": acted,
+            "next_action_for_sir": nxt,
+            "rule": "The phone's Allow tap and first-time Developer-options enable are "
+                    "Android's own locks — Sir does those two taps; everything else here is automatic."}
 
 
 def _adb_shell(serial: str | None, *shell_args: str, timeout: float = 30.0) -> str:
@@ -545,3 +704,25 @@ def node_run(action: str, params: dict[str, Any] | None = None) -> dict[str, Any
             result = {k: v for k, v in result.items() if k != "screenshot_base64"}
             result["screenshot_note"] = "Node screenshot could not be decoded/saved here."
     return result
+
+
+def run_setup() -> dict[str, Any]:
+    """Run the one-command installer against THIS machine (pip libraries +
+    platform-tools auto-download), invoked as the approval-gated
+    ``os_setup_run`` tool so Sir can say 'set yourself up, JARVIS'.
+    Output is returned as a tail; the full log streams to the installer's
+    own stdout capture here — nothing is invented if it fails."""
+    script = Path(__file__).parent / "scripts" / "setup_os_control.py"
+    if not script.exists():
+        raise OSControlError(f"Setup script not found at {script}.")
+    try:
+        proc = subprocess.run([sys.executable, str(script), "--install"],
+                              cwd=str(Path(__file__).parent),
+                              capture_output=True, text=True, timeout=1500)
+    except subprocess.TimeoutExpired:
+        raise OSControlError("Setup timed out after 25 minutes — check the network and "
+                             "re-run: python scripts/setup_os_control.py --install")
+    tail = ((proc.stdout or "") + (proc.stderr or ""))[-4000:]
+    return {"returncode": proc.returncode, "success": proc.returncode == 0,
+            "output_tail": tail,
+            "capabilities_after": capabilities()["verdicts"]}

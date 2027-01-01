@@ -50,7 +50,14 @@ Then try: *"list processes"*, *"screenshot this machine"* (approval),
 ## 2. Phone control (Android via ADB) {#phone}
 
 ADB is Google's official debug bridge — no root, no third-party spyware
-APK. One-time setup on the JARVIS machine:
+APK. **The automatic path (recommended)**: `scripts/setup_os_control.py
+--install` now also **auto-downloads the official platform-tools** into
+`tools/platform-tools/` when `adb` is missing (verified, traversal-safe
+extraction; plain failure with manual steps if the network blocks it).
+Then `scripts/pair_phone.py` diagnoses the connection, attempts safe
+repairs, and walks the pairing (the phone-side *Allow* tap / pairing
+code remain Sir's — Android's own locks). In chat: **"phone doctor"**
+runs the same diagnosis any time. Manual install, if ever needed:
 
 1. **Install platform-tools** (contains `adb`):
    - Windows/macOS/Linux: <https://developer.android.com/tools/releases/platform-tools>

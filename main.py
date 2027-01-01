@@ -2489,6 +2489,24 @@ def create_app() -> FastAPI:
     def node_run_endpoint(body: dict[str, Any]):
         return _tool_post("node_run", body)
 
+    @app.get("/api/phone/doctor", dependencies=[Depends(auth)])
+    def phone_doctor_endpoint():
+        return _tool_get("phone_doctor", {})
+
+    @app.post("/api/os/setup", dependencies=[Depends(auth)])
+    def os_setup_endpoint(body: dict[str, Any]):
+        # Approval-gated inside execute_tool (os_setup_run) — downloads
+        # platform-tools + pip libs only after Sir approves/previews.
+        return _tool_post("os_setup_run", {})
+
+    @app.get("/api/apps/google/status", dependencies=[Depends(auth)])
+    def google_status_endpoint():
+        return _tool_get("google_status", {})
+
+    @app.get("/api/apps/microsoft/status", dependencies=[Depends(auth)])
+    def microsoft_status_endpoint():
+        return _tool_get("microsoft_status", {})
+
     @app.post("/api/life/pricing", dependencies=[Depends(auth)])
     def price_analysis_endpoint(body: dict[str, Any]):
         return _tool_post("price_analysis", body)

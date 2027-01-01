@@ -79,6 +79,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="actually run pip install (default: dry run)")
     parser.add_argument("--dry-run", action="store_true",
                         help="explicit dry run (the default): show the plan only")
+    parser.add_argument("--no-adb", action="store_true",
+                        help="skip the automatic platform-tools (adb) download")
     args = parser.parse_args(argv)
 
     in_venv = sys.prefix != getattr(sys, "base_prefix", sys.prefix)
@@ -88,7 +90,11 @@ def main(argv: list[str] | None = None) -> int:
     print(f"  pip plan: {' '.join(cmd)}")
     print(f"  adb: {adb_guidance().splitlines()[0]}")
     if not args.install:
-        print("\nDry run — nothing installed. Re-run with --install to execute.")
+        import oscontrol
+
+        print(f"  platform-tools plan: download {oscontrol._platform_tools_url()} "
+              f"-> tools/platform-tools/ (official Google zip, auto-extracted)")
+        print("\nDry run — nothing installed or downloaded. Re-run with --install to execute.")
         print("\n" + adb_guidance())
         print("\n" + PHONE_STEPS)
         print(NODE_STEPS)
@@ -103,6 +109,18 @@ def main(argv: list[str] | None = None) -> int:
 
     import oscontrol
 
+    adb_ok = True
+    if args.no_adb:
+        print("\nSkipping platform-tools download (--no-adb).")
+    else:
+        print("\nEnsuring Android platform-tools (adb) — automatic download if missing...")
+        try:
+            ensured = oscontrol.ensure_platform_tools(download=True)
+            print(f"  adb ready: {ensured['adb_path']} ({ensured['source']})")
+        except oscontrol.OSControlError as exc:
+            adb_ok = False
+            print(f"  adb automatic install FAILED: {exc}")
+
     caps = oscontrol.capabilities()
     print("\nLive capability verdicts after install:")
     for verdict in caps["verdicts"]:
@@ -110,8 +128,13 @@ def main(argv: list[str] | None = None) -> int:
     print("\n" + adb_guidance())
     print("\n" + PHONE_STEPS)
     print(NODE_STEPS)
-    print("Done. Restart JARVIS, then ask: 'os capabilities'. Every OS action still needs Sir's approval.")
-    return 0
+    if adb_ok:
+        print("Done. Restart JARVIS, then ask: 'os capabilities' and 'phone doctor'. "
+              "Every OS action still needs Sir's approval.")
+        return 0
+    print("Setup PARTIAL: Python libraries installed, but adb is still missing (see above) — "
+          "fix that step, then re-run --install (it is idempotent).")
+    return 1
 
 
 if __name__ == "__main__":

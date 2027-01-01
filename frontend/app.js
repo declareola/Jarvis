@@ -1603,10 +1603,13 @@
     const host = $('#devices-card');
     if (!host) return;
     try {
-      const [caps, phone, node] = await Promise.all([
+      const [caps, phone, node, doctor, google, microsoft] = await Promise.all([
         api('/api/os/capabilities'),
         api('/api/phone/status'),
         api('/api/node/status'),
+        api('/api/phone/doctor'),
+        api('/api/apps/google/status'),
+        api('/api/apps/microsoft/status'),
       ]);
       const verdicts = (caps.verdicts || []).map(v => `<div class="item-meta">${esc(v)}</div>`).join('');
       const devices = (phone.devices || []).map(d =>
@@ -1627,6 +1630,18 @@
         <div class="item"><div class="item-main">
           <div class="item-title">Paired node</div>
           <div class="item-meta">${nodeLine}</div>
+        </div></div>
+        <div class="item"><div class="item-main">
+          <div class="item-title">Phone doctor</div>
+          <div class="item-meta">${esc(doctor.next_action_for_sir || '')}</div>
+        </div></div>
+        <div class="item"><div class="item-main">
+          <div class="item-title">Google apps ${google.authorised ? '<span class="tag">connected</span>' : '<span class="tag warn">not connected</span>'}</div>
+          <div class="item-meta">${esc(google.detail || '')} Gmail · Calendar · Drive · Sheets — guide: docs/APP_INTEGRATIONS.md</div>
+        </div></div>
+        <div class="item"><div class="item-main">
+          <div class="item-title">Microsoft apps ${microsoft.authorised ? '<span class="tag">connected</span>' : '<span class="tag warn">not connected</span>'}</div>
+          <div class="item-meta">${esc(microsoft.detail || '')} Outlook · OneDrive — guide: docs/APP_INTEGRATIONS.md</div>
         </div></div>`;
     } catch {
       host.innerHTML = '<div class="empty">Device status unavailable right now.</div>';

@@ -2864,6 +2864,7 @@ def _restore_encrypted_backup(args):
 # ---- Prompt Library v2 + Billionaire 2027 + life/content handlers ----
 
 def _fw_call(fn, *a, **kw):
+    import appsync
     import cognition
     import contentwork
     import lifeops
@@ -2874,6 +2875,7 @@ def _fw_call(fn, *a, **kw):
         return fn(*a, **kw)
     except (wealth.WealthError, lifeops.LifeOpsError,
             cognition.CognitionError, oscontrol.OSControlError,
+            appsync.AppSyncError,
             contentwork.ContentError, ValueError) as exc:
         raise ToolError(str(exc)) from exc
 
@@ -3470,6 +3472,117 @@ def _node_run(args):
 
     return _tool_result(True, _fw_call(
         oscontrol.node_run, args.get("action", ""), args.get("params") or {}))
+
+
+def _phone_doctor(_args):
+    import oscontrol
+
+    return _tool_result(True, _fw_call(oscontrol.phone_doctor))
+
+
+def _os_setup_run(_args):
+    import oscontrol
+
+    return _tool_result(True, _fw_call(oscontrol.run_setup))
+
+
+# ---- Connected apps: Google Workspace + Microsoft 365 (official APIs) ----
+
+def _google_status(_args):
+    import appsync
+
+    return _tool_result(True, _fw_call(appsync.google_status))
+
+
+def _microsoft_status(_args):
+    import appsync
+
+    return _tool_result(True, _fw_call(appsync.microsoft_status))
+
+
+def _gmail_search(args):
+    import appsync
+
+    return _tool_result(True, _fw_call(
+        appsync.gmail_search, args.get("q", ""), int(args.get("max_results") or 10)))
+
+
+def _gmail_read(args):
+    import appsync
+
+    return _tool_result(True, _fw_call(appsync.gmail_read, args.get("message_id", "")))
+
+
+def _gmail_draft(args):
+    import appsync
+
+    return _tool_result(True, _fw_call(
+        appsync.gmail_draft, args.get("to", ""), args.get("subject", ""), args.get("body", "")))
+
+
+def _gmail_send(args):
+    import appsync
+
+    return _tool_result(True, _fw_call(
+        appsync.gmail_send, args.get("to", ""), args.get("subject", ""), args.get("body", "")))
+
+
+def _gcal_list(args):
+    import appsync
+
+    return _tool_result(True, _fw_call(
+        appsync.gcal_list, args.get("calendar_id") or "primary",
+        int(args.get("max_results") or 10), args.get("time_min") or None))
+
+
+def _gcal_create(args):
+    import appsync
+
+    return _tool_result(True, _fw_call(
+        appsync.gcal_create, args.get("summary", ""), args.get("start", ""),
+        args.get("end", ""), args.get("description", ""), args.get("attendees") or None))
+
+
+def _gdrive_list(args):
+    import appsync
+
+    return _tool_result(True, _fw_call(appsync.gdrive_list, int(args.get("max_results") or 20)))
+
+
+def _gdrive_search(args):
+    import appsync
+
+    return _tool_result(True, _fw_call(
+        appsync.gdrive_search, args.get("query", ""), int(args.get("max_results") or 20)))
+
+
+def _gsheets_read(args):
+    import appsync
+
+    return _tool_result(True, _fw_call(
+        appsync.gsheets_read, args.get("spreadsheet_id", ""),
+        args.get("range_name") or "A1:Z100"))
+
+
+def _gsheets_append(args):
+    import appsync
+
+    return _tool_result(True, _fw_call(
+        appsync.gsheets_append, args.get("spreadsheet_id", ""),
+        args.get("range_name") or "A1", args.get("values") or []))
+
+
+def _outlook_list(args):
+    import appsync
+
+    return _tool_result(True, _fw_call(
+        appsync.outlook_list, int(args.get("top") or 10), args.get("folder") or "inbox"))
+
+
+def _onedrive_list(args):
+    import appsync
+
+    return _tool_result(True, _fw_call(appsync.onedrive_list, args.get("folder_path") or ""))
 
 
 # ---- Registry ----
@@ -5576,6 +5689,101 @@ TOOLS: dict[str, dict[str, Any]] = {
             "params": {"type": "object"}}, ["action"]),
         "handler": _node_run, "approval": True, "timeout": 100.0,
     },
+    "phone_doctor": {
+        "description": "Diagnose why the phone is/isn't connected: adb presence, device states with per-state advice, safe auto-repairs attempted (adb reconnect for offline devices), phone probe, and the single next action for Sir (usually the phone's Allow tap).",
+        "parameters": _schema({}, []), "handler": _phone_doctor, "approval": False, "timeout": 60.0,
+    },
+    "os_setup_run": {
+        "description": "Run the one-command OS setup on THIS machine (pip-installs control libraries + auto-downloads official Android platform-tools when adb is missing, then verifies capabilities). Long-running and consequential — always approval-gated. This is 'set yourself up, JARVIS'.",
+        "parameters": _schema({}, []), "handler": _os_setup_run, "approval": True, "timeout": 1500.0,
+    },
+    # ---- Connected apps (official Google/Microsoft APIs; docs/APP_INTEGRATIONS.md) ----
+    "google_status": {
+        "description": "Google connection state: client credentials configured?, authorised?, plus the exact one-time setup steps. Never raises; secrets/agents cut-off safe.",
+        "parameters": _schema({}, []), "handler": _google_status, "approval": False, "timeout": 10.0,
+    },
+    "microsoft_status": {
+        "description": "Microsoft 365 connection state (Outlook/OneDrive via Graph): client configured?, authorised?, exact one-time setup steps.",
+        "parameters": _schema({}, []), "handler": _microsoft_status, "approval": False, "timeout": 10.0,
+    },
+    "gmail_search": {
+        "description": "Search Sir's Gmail (official API) by query; returns message IDs (use gmail_read for full text). Fails plainly with connect steps when unauthorised.",
+        "parameters": _schema({
+            "q": {"type": "string"}, "max_results": {"type": "integer"}}, ["q"]),
+        "handler": _gmail_search, "approval": False, "timeout": 30.0,
+    },
+    "gmail_read": {
+        "description": "Read one Gmail message fully (headers, snippet, plain-text body) via the official API.",
+        "parameters": _schema({"message_id": {"type": "string", "minLength": 1}}, ["message_id"]),
+        "handler": _gmail_read, "approval": False, "timeout": 30.0,
+    },
+    "gmail_draft": {
+        "description": "Create a Gmail DRAFT in Sir's mailbox (nothing sent). External write — requires Sir's approval; secret-like content is screened first.",
+        "parameters": _schema({
+            "to": {"type": "string", "minLength": 1}, "subject": {"type": "string"},
+            "body": {"type": "string"}}, ["to", "subject", "body"]),
+        "handler": _gmail_draft, "approval": True, "timeout": 30.0,
+    },
+    "gmail_send": {
+        "description": "SEND an email from Sir's Gmail via the official API. Consequential external action — always approval-gated; secret-like content screened and refused first.",
+        "parameters": _schema({
+            "to": {"type": "string", "minLength": 1}, "subject": {"type": "string"},
+            "body": {"type": "string"}}, ["to", "subject", "body"]),
+        "handler": _gmail_send, "approval": True, "timeout": 30.0,
+    },
+    "gcal_list": {
+        "description": "List upcoming Google Calendar events (official API), ordered by start time.",
+        "parameters": _schema({
+            "calendar_id": {"type": "string"}, "max_results": {"type": "integer"},
+            "time_min": {"type": "string"}}, []),
+        "handler": _gcal_list, "approval": False, "timeout": 30.0,
+    },
+    "gcal_create": {
+        "description": "Create a Google Calendar event (ISO start/end dateTimes, optional attendees). External write — requires Sir's approval.",
+        "parameters": _schema({
+            "summary": {"type": "string", "minLength": 1},
+            "start": {"type": "string", "minLength": 1}, "end": {"type": "string", "minLength": 1},
+            "description": {"type": "string"},
+            "attendees": {"type": "array", "items": {"type": "string"}, "maxItems": 50}}, ["summary", "start", "end"]),
+        "handler": _gcal_create, "approval": True, "timeout": 30.0,
+    },
+    "gdrive_list": {
+        "description": "List recent files in Sir's Google Drive (official API, most recently modified first).",
+        "parameters": _schema({"max_results": {"type": "integer"}}, []),
+        "handler": _gdrive_list, "approval": False, "timeout": 30.0,
+    },
+    "gdrive_search": {
+        "description": "Search Sir's Google Drive by file-name substring (official API).",
+        "parameters": _schema({
+            "query": {"type": "string", "minLength": 1}, "max_results": {"type": "integer"}}, ["query"]),
+        "handler": _gdrive_search, "approval": False, "timeout": 30.0,
+    },
+    "gsheets_read": {
+        "description": "Read a range of values from a Google Sheet (official API) by spreadsheet ID + A1 range.",
+        "parameters": _schema({
+            "spreadsheet_id": {"type": "string", "minLength": 1},
+            "range_name": {"type": "string"}}, ["spreadsheet_id"]),
+        "handler": _gsheets_read, "approval": False, "timeout": 30.0,
+    },
+    "gsheets_append": {
+        "description": "Append rows (list of row lists) to a Google Sheet range (official API, RAW input). External write — requires Sir's approval.",
+        "parameters": _schema({
+            "spreadsheet_id": {"type": "string", "minLength": 1},
+            "range_name": {"type": "string"},
+            "values": {"type": "array", "items": {"type": "array"}, "minItems": 1}}, ["spreadsheet_id", "values"]),
+        "handler": _gsheets_append, "approval": True, "timeout": 30.0,
+    },
+    "outlook_list": {
+        "description": "List recent Outlook mail (Microsoft Graph): subject, sender, time, read state, preview. Folder: inbox/sentitems/drafts/deleteditems/junkemail.",
+        "parameters": _schema({
+            "top": {"type": "integer"}, "folder": {"type": "string"}}, []),
+        "handler": _outlook_list, "approval": False, "timeout": 30.0,
+    },
+    "onedrive_list": {
+        "description": "List a OneDrive folder's items (Microsoft Graph): name, size, modified, folder/file. Empty path = root.",
+        "parameters": _schema({"folder_path": {"type": "string"}}, []),
+        "handler": _onedrive_list, "approval": False, "timeout": 30.0,
+    },
 }
 
 
@@ -5682,6 +5890,7 @@ def _check_content_before_gate(name: str, args: dict[str, Any]) -> None:
         # for secrets before they can be persisted in approvals or logs.
         "os_type_text", "os_launch_app", "os_focus_window", "os_open_url",
         "phone_shell", "phone_launch_app", "node_run",
+        "gmail_send", "gmail_draft", "gcal_create", "gsheets_append",
     }
     if name in scan_names:
         stack: list[tuple[str, Any]] = [("", args)]
