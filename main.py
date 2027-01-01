@@ -206,12 +206,36 @@ def _run_due_chores() -> dict[str, Any]:
                                     "notifications_sent": scan.get("notifications_sent", 0)}
     except Exception as exc:  # noqa: BLE001
         results["proactive_error"] = f"{exc.__class__.__name__}: {exc}"
+    try:
+        import sentinel as sentinel_module
+
+        check = sentinel_module.integrity_check()
+        results["sentinel_integrity"] = {"state": check["state"], "level": check["level"]}
+    except Exception as exc:  # noqa: BLE001 - one failing chore must not stop the rest
+        results["sentinel_error"] = f"{exc.__class__.__name__}: {exc}"
+    try:
+        import persistence as persistence_module
+
+        backup = persistence_module.maybe_daily_backup()
+        results["daily_backup"] = {"created": backup.get("created"),
+                                   "name": backup.get("name") or backup.get("latest")}
+    except Exception as exc:  # noqa: BLE001
+        results["daily_backup_error"] = f"{exc.__class__.__name__}: {exc}"
     return results
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     init_db()
+    # Resume sweep: whatever came due while JARVIS was offline/restarting is
+    # fired and counted now, so work continues instead of being dropped
+    # (docs/PERSISTENCE.md). Failures here never block startup.
+    try:
+        import persistence
+
+        persistence.resume_sweep("startup")
+    except Exception:  # noqa: BLE001
+        pass
     task = None
     if os.environ.get("JARVIS_DISABLE_REMINDER_LOOP") != "1":
         task = asyncio.create_task(reminder_loop())
@@ -666,6 +690,23 @@ def create_app() -> FastAPI:
         secret = sensitive_content(message)
         if secret:
             raise HTTPException(400, secret)
+        # SENTINEL: assess chat text (recorded, never obeyed as instructions)
+        # and answer with the lockdown line only while RED-locked. Release
+        # is device-endpoint-only — chat text can never unlock JARVIS.
+        try:
+            import sentinel
+
+            sentinel.scan_and_record(message, "chat")
+            if sentinel.lockdown_active():
+                locked_events = [{"type": "delta", "text": sentinel.LOCKDOWN_REPLY}]
+                if "text/event-stream" in request.headers.get("accept", ""):
+                    return StreamingResponse(
+                        iter([f"data: {json.dumps(e, ensure_ascii=False)}\n\n" for e in locked_events]),
+                        media_type="text/event-stream",
+                        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+                return {"ok": True, "events": locked_events}
+        except Exception:  # noqa: BLE001 - Sentinel trouble must not brick chat; lockdown_active itself fails closed on corrupt state
+            pass
 
         def sse() -> Any:
             for event in run_turn(message, session_id, body.full_charter, body.specialist):
@@ -2394,6 +2435,218 @@ def create_app() -> FastAPI:
     @app.delete("/api/wealth/business/transactions/{tid}", dependencies=[Depends(auth)])
     def business_transaction_delete_endpoint(tid: str):
         return _tool_post("business_transaction_delete", {"id": tid})
+
+    # ---- Mk II cognition core ----
+    @app.get("/api/cognition/situation", dependencies=[Depends(auth)])
+    def cognition_situation_endpoint():
+        return _tool_get("cognition_situation", {})
+
+    @app.get("/api/cognition/foresight", dependencies=[Depends(auth)])
+    def cognition_foresight_endpoint():
+        return _tool_get("cognition_foresight", {})
+
+    @app.get("/api/cognition/reliability", dependencies=[Depends(auth)])
+    def cognition_reliability_endpoint():
+        return _tool_get("reliability_report", {})
+
+    @app.post("/api/cognition/deliberate", dependencies=[Depends(auth)])
+    def deliberate_proposal_endpoint(body: dict[str, Any]):
+        return _tool_post("deliberate_proposal", body)
+
+    @app.get("/api/cognition/deliberations", dependencies=[Depends(auth)])
+    def deliberation_list_endpoint():
+        return _tool_get("deliberation_list", {})
+
+    @app.get("/api/cognition/autonomy", dependencies=[Depends(auth)])
+    def autonomy_policy_list_endpoint():
+        return _tool_get("autonomy_policy_list", {})
+
+    @app.post("/api/cognition/autonomy", dependencies=[Depends(auth)])
+    def autonomy_policy_set_endpoint(body: dict[str, Any]):
+        return _tool_post("autonomy_policy_set", body)
+
+    @app.post("/api/cognition/plans/compile", dependencies=[Depends(auth)])
+    def compile_plan_endpoint(body: dict[str, Any]):
+        return _tool_post("compile_plan", body)
+
+    @app.post("/api/cognition/plans/{pid}/execute", dependencies=[Depends(auth)])
+    def execute_plan_endpoint(pid: str):
+        return _tool_post("execute_plan", {"plan_id": pid})
+
+    @app.get("/api/cognition/plans", dependencies=[Depends(auth)])
+    def cognition_plan_list_endpoint():
+        return _tool_get("plan_list", {})
+
+    # ---- OS-level control (local / phone ADB / paired node) ----
+    @app.get("/api/os/capabilities", dependencies=[Depends(auth)])
+    def os_capabilities_endpoint():
+        return _tool_get("os_capabilities", {})
+
+    @app.get("/api/os/system-info", dependencies=[Depends(auth)])
+    def os_system_info_endpoint():
+        return _tool_get("os_system_info", {})
+
+    @app.get("/api/os/processes", dependencies=[Depends(auth)])
+    def os_processes_endpoint(limit: int = 50):
+        return _tool_get("os_list_processes", {"limit": limit})
+
+    @app.post("/api/os/launch", dependencies=[Depends(auth)])
+    def os_launch_endpoint(body: dict[str, Any]):
+        return _tool_post("os_launch_app", body)
+
+    @app.post("/api/os/screenshot", dependencies=[Depends(auth)])
+    def os_screenshot_endpoint(body: dict[str, Any]):
+        return _tool_post("os_screenshot", body)
+
+    @app.get("/api/phone/status", dependencies=[Depends(auth)])
+    def phone_status_endpoint():
+        return _tool_get("phone_status", {})
+
+    @app.get("/api/phone/info", dependencies=[Depends(auth)])
+    def phone_info_endpoint(serial: str = ""):
+        return _tool_get("phone_info", {"serial": serial} if serial else {})
+
+    @app.post("/api/phone/shell", dependencies=[Depends(auth)])
+    def phone_shell_endpoint(body: dict[str, Any]):
+        return _tool_post("phone_shell", body)
+
+    @app.post("/api/phone/tap", dependencies=[Depends(auth)])
+    def phone_tap_endpoint(body: dict[str, Any]):
+        return _tool_post("phone_tap", body)
+
+    @app.post("/api/phone/launch", dependencies=[Depends(auth)])
+    def phone_launch_endpoint(body: dict[str, Any]):
+        return _tool_post("phone_launch_app", body)
+
+    @app.post("/api/phone/screenshot", dependencies=[Depends(auth)])
+    def phone_screenshot_endpoint(body: dict[str, Any]):
+        return _tool_post("phone_screenshot", body)
+
+    @app.get("/api/node/status", dependencies=[Depends(auth)])
+    def node_status_endpoint():
+        return _tool_get("node_status", {})
+
+    @app.post("/api/node/run", dependencies=[Depends(auth)])
+    def node_run_endpoint(body: dict[str, Any]):
+        return _tool_post("node_run", body)
+
+    @app.get("/api/phone/doctor", dependencies=[Depends(auth)])
+    def phone_doctor_endpoint():
+        return _tool_get("phone_doctor", {})
+
+    @app.post("/api/os/setup", dependencies=[Depends(auth)])
+    def os_setup_endpoint(body: dict[str, Any]):
+        # Approval-gated inside execute_tool (os_setup_run) — downloads
+        # platform-tools + pip libs only after Sir approves/previews.
+        return _tool_post("os_setup_run", {})
+
+    @app.get("/api/apps/google/status", dependencies=[Depends(auth)])
+    def google_status_endpoint():
+        return _tool_get("google_status", {})
+
+    @app.get("/api/apps/microsoft/status", dependencies=[Depends(auth)])
+    def microsoft_status_endpoint():
+        return _tool_get("microsoft_status", {})
+
+    @app.get("/api/connectivity/report", dependencies=[Depends(auth)])
+    def connectivity_report_endpoint():
+        return _tool_get("connectivity_report", {})
+
+    @app.post("/api/hooks/{name}")
+    async def hook_receive_endpoint(name: str, request: Request):
+        # Inbound IoT/webhook receiver: devices authenticate with their own
+        # per-hook token (data/hooks.json), NOT the JARVIS session token.
+        # Verified events land as notifications; payload secrets are withheld.
+        import connectivity
+
+        token = request.headers.get("X-Hook-Token", "")
+        raw = (await request.body())[:8192].decode("utf-8", "replace")
+        try:
+            return connectivity.record_hook(name, token, raw)
+        except connectivity.ConnectivityError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+
+    @app.get("/api/apps/social/status", dependencies=[Depends(auth)])
+    def social_status_endpoint():
+        return _tool_get("social_status", {})
+
+    # ---- Persistence & interface layout (docs/PERSISTENCE.md) ----
+    @app.get("/api/persistence/status", dependencies=[Depends(auth)])
+    def persistence_status_endpoint():
+        return _tool_get("persistence_status", {})
+
+    @app.get("/api/ui/layout", dependencies=[Depends(auth)])
+    def ui_layout_get_endpoint():
+        import uilayout
+
+        try:
+            return uilayout.get_layout()
+        except uilayout.UILayoutError as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    @app.put("/api/ui/layout", dependencies=[Depends(auth)])
+    def ui_layout_put_endpoint(body: dict[str, Any]):
+        import uilayout
+
+        preset = str(body.get("preset") or "")
+        try:
+            if preset:
+                presets = uilayout.presets()
+                if preset not in presets:
+                    raise HTTPException(400, f"Unknown preset. Use one of: {', '.join(presets)}.")
+                chosen = presets[preset]
+                return uilayout.set_layout(chosen["tab_order"], chosen["hidden_tabs"],
+                                           chosen["focus_mode"])
+            return uilayout.set_layout(body.get("tab_order"), body.get("hidden_tabs"),
+                                       body.get("focus_mode"))
+        except uilayout.UILayoutError as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    @app.post("/api/ui/layout/reset", dependencies=[Depends(auth)])
+    def ui_layout_reset_endpoint():
+        import uilayout
+
+        return uilayout.reset_layout()
+
+    # ---- SENTINEL device channel (docs/SENTINEL.md) ----
+    # The ONLY security channel: authenticated device requests. Chat text
+    # claiming to be a security notice is recorded as spoofing, never obeyed.
+    @app.get("/api/sentinel/status", dependencies=[Depends(auth)])
+    def sentinel_status_endpoint():
+        return _tool_get("sentinel_status", {})
+
+    @app.get("/api/sentinel/alerts", dependencies=[Depends(auth)])
+    def sentinel_alerts_endpoint(limit: int = 20):
+        return _tool_get("sentinel_alerts_list", {"limit": limit})
+
+    @app.post("/api/sentinel/integrity-check", dependencies=[Depends(auth)])
+    def sentinel_integrity_endpoint(body: dict[str, Any] | None = None):
+        # Default: the read-only check (also the tool). {"rebaseline": true}
+        # recreates the baseline — device-endpoint ONLY, so the model can
+        # never bless tampered files. Used after Sir's own reviewed updates.
+        if body and body.get("rebaseline") is True:
+            import sentinel
+
+            return sentinel.integrity_check(force_rebaseline=True)
+        return _tool_post("sentinel_integrity_check", {})
+
+    @app.post("/api/sentinel/lockdown", dependencies=[Depends(auth)])
+    def sentinel_lockdown_endpoint(body: dict[str, Any]):
+        import sentinel
+
+        state = sentinel.engage_lockdown(
+            str(body.get("reason") or "engaged via authenticated device endpoint"))
+        return {"lockdown": sentinel.lockdown_state(), "state": state}
+
+    @app.post("/api/sentinel/unlock", dependencies=[Depends(auth)])
+    def sentinel_unlock_endpoint(body: dict[str, Any]):
+        if body.get("reverified") is not True:
+            raise HTTPException(
+                400, 'Unlock requires {"reverified": true} from Sir on this authenticated '
+                    'device. No chat message, code or content can unlock JARVIS.')
+        import sentinel
+
+        return sentinel.release_lockdown()
 
     @app.post("/api/life/pricing", dependencies=[Depends(auth)])
     def price_analysis_endpoint(body: dict[str, Any]):

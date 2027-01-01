@@ -25,11 +25,31 @@ class HomeAssistantError(Exception):
     pass
 
 
+def _ensure_file_config() -> None:
+    """Fall back to data/homeassistant.json {url, token} when the env vars
+    are unset (same secrets discipline as every other token file)."""
+    if CONFIG.homeassistant_configured:
+        return
+    try:
+        import json
+        from pathlib import Path
+
+        cfg = json.loads((Path(CONFIG.data_dir) / "homeassistant.json")
+                         .read_text(encoding="utf-8"))
+        url, token = str(cfg.get("url") or ""), str(cfg.get("token") or "")
+        if url and token and not url.startswith("PASTE_") and not token.startswith("PASTE_"):
+            CONFIG.homeassistant_url = str(cfg["url"]).rstrip("/")
+            CONFIG.homeassistant_token = str(cfg["token"])
+    except Exception:  # noqa: BLE001 - absence/corruption means "not configured", plainly
+        return
+
+
 def status() -> dict[str, Any]:
+    _ensure_file_config()
     if not CONFIG.homeassistant_configured:
         return {
             "configured": False,
-            "detail": "Home Assistant is not configured. Set JARVIS_HOMEASSISTANT_URL and JARVIS_HOMEASSISTANT_TOKEN in .env (create the token under Profile -> Long-Lived Access Tokens).",
+            "detail": "Home Assistant is not configured. Set JARVIS_HOMEASSISTANT_URL and JARVIS_HOMEASSISTANT_TOKEN in .env (create the token under Profile -> Long-Lived Access Tokens), or put real values in data/homeassistant.json.",
         }
     try:
         data = _request("GET", "/api/")
@@ -47,6 +67,7 @@ def _base_url() -> str:
 
 
 def _request(method: str, path: str, payload: dict[str, Any] | None = None) -> Any:
+    _ensure_file_config()
     if not CONFIG.homeassistant_configured:
         raise HomeAssistantError("Home Assistant is not configured. Set JARVIS_HOMEASSISTANT_URL and JARVIS_HOMEASSISTANT_TOKEN in .env.")
     headers = {"Authorization": f"Bearer {CONFIG.homeassistant_token}", "Content-Type": "application/json"}

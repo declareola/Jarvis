@@ -64,6 +64,31 @@ def wakeword_status() -> dict[str, Any]:
     return {"library": library, "models_present": models_present, "model": CONFIG.wakeword_model, "available": bool(library and models_present)}
 
 
+def download_wake_models() -> dict[str, Any]:
+    """Download openWakeWord model files on this machine (one-time setup for
+    server-side wake-word detection). Fails plainly without the library."""
+    status = wakeword_status()
+    if not status["library"]:
+        raise VoiceError(
+            "openWakeWord is not installed. Install requirements-local.txt first, "
+            "or use the browser wake word (Chrome/Edge) in the JARVIS UI.")
+    if status["available"]:
+        return {**status, "downloaded": False,
+                "note": "Wake-word models already present; nothing downloaded."}
+    try:
+        from openwakeword.utils import download_models
+
+        download_models()
+    except Exception as exc:  # noqa: BLE001 - plain failure, never a fake success
+        raise VoiceError(f"Wake-word model download failed ({exc.__class__.__name__}). "
+                         "Check the machine's internet connection and retry.") from exc
+    after = wakeword_status()
+    return {**after, "downloaded": True,
+            "note": ("Models downloaded; server wake word ready."
+                     if after["available"] else
+                     "Download ran but models are still missing — check disk/network and retry.")}
+
+
 _wake_model: Any = None
 
 

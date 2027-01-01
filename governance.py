@@ -59,6 +59,24 @@ def classify_tool(name: str, approval: bool | None = None) -> int:
         return 4
     if name in ("safety_status", "safety_report", "safety_procedures", "safe_shutdown_checklist"):
         return 1
+    # OS-control reads stay L1 (monitoring); every OS-control *action* tool is
+    # approval-gated at the registry and lands at L3 below.
+    if name in ("os_capabilities", "os_system_info", "os_list_processes",
+                "os_window_list", "phone_status", "phone_info", "node_status",
+                "phone_doctor", "google_status", "microsoft_status",
+                "gmail_search", "gmail_read", "gcal_list", "gdrive_list",
+                "gdrive_search", "gsheets_read", "outlook_list", "onedrive_list",
+                "mqtt_status", "connectivity_report", "hook_list",
+                "social_status", "linkedin_profile", "linkedin_my_posts",
+                "x_profile", "x_my_tweets", "meta_pages", "youtube_me",
+                "youtube_my_videos", "tiktok_profile",
+                "reverse_engineering_status", "external_stack_status",
+                "postiz_integrations",
+                "sentinel_status", "sentinel_scan_text", "sentinel_integrity_check",
+                "sentinel_alerts_list", "wealth_profile_get", "engine_opportunity_list",
+                "engine_diagnose", "engine_fastest_cash", "engine_report", "engine_book_list",
+                "persistence_status", "ui_layout_get"):
+        return 1
     if lower.startswith(_READ_PREFIXES) or lower in {"status", "report", "overview", "summary"}:
         return 1
     if approval is True:

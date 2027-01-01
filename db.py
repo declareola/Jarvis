@@ -46,6 +46,9 @@ def connect() -> Iterator[sqlite3.Connection]:
     conn = sqlite3.connect(str(CONFIG.db_path), timeout=15, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
+    # FULL synchronous: a committed write survives OS crash/power loss, not
+    # just an app crash — Sir's work must not be lost (docs/PERSISTENCE.md).
+    conn.execute("PRAGMA synchronous=FULL")
     conn.execute("PRAGMA foreign_keys=ON")
     try:
         yield conn
@@ -641,6 +644,62 @@ CREATE TABLE IF NOT EXISTS commercialisation_assessments (
     created_at TEXT NOT NULL, updated_at TEXT NOT NULL
 );
 
+-- SENTINEL (docs/SENTINEL.md): append-only, hash-chained security events.
+-- Rows are never updated/deleted by any tool; prev_hash chains tampering out.
+CREATE TABLE IF NOT EXISTS sentinel_events (
+    id TEXT PRIMARY KEY, level TEXT NOT NULL, source TEXT NOT NULL DEFAULT '',
+    detail TEXT NOT NULL DEFAULT '', blocked TEXT NOT NULL DEFAULT '',
+    sir_action TEXT NOT NULL DEFAULT '', prev_hash TEXT NOT NULL DEFAULT '',
+    hash TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_sentinel_created ON sentinel_events(created_at);
+-- WEALTH ENGINE (docs/WEALTH_ENGINE.md): Sir's hunter profile (singleton),
+-- the 9-stage opportunity pipeline with 1-5 component scores, honest
+-- attempts log, and the books income stream. Amounts stay estimates until
+-- business_transactions prove cash (per-currency, never summed).
+CREATE TABLE IF NOT EXISTS wealth_profile (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    weekly_hours REAL, starting_budget REAL, budget_currency TEXT NOT NULL DEFAULT 'NGN',
+    income_target REAL, target_date TEXT NOT NULL DEFAULT '', risk_limit TEXT NOT NULL DEFAULT '',
+    assets_contacts TEXT NOT NULL DEFAULT '', wont_do TEXT NOT NULL DEFAULT '',
+    skills_notes TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS engine_opportunities (
+    id TEXT PRIMARY KEY, title TEXT NOT NULL, sector TEXT NOT NULL DEFAULT '',
+    stage TEXT NOT NULL DEFAULT 'verify', status TEXT NOT NULL DEFAULT 'queued',
+    score_demand INTEGER NOT NULL DEFAULT 0, score_ability INTEGER NOT NULL DEFAULT 0,
+    score_access INTEGER NOT NULL DEFAULT 0, score_profit INTEGER NOT NULL DEFAULT 0,
+    score_speed INTEGER NOT NULL DEFAULT 0, engine_score INTEGER NOT NULL DEFAULT 0,
+    expected_value REAL, currency TEXT NOT NULL DEFAULT 'NGN', cost_estimate REAL,
+    next_action TEXT NOT NULL DEFAULT '', owner TEXT NOT NULL DEFAULT 'JARVIS',
+    due_at TEXT, stop_limit TEXT NOT NULL DEFAULT '', buyer TEXT NOT NULL DEFAULT '',
+    offer TEXT NOT NULL DEFAULT '', price_notes TEXT NOT NULL DEFAULT '',
+    red_flags TEXT NOT NULL DEFAULT '', diagnosis TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_engine_opps_status ON engine_opportunities(status);
+CREATE TABLE IF NOT EXISTS engine_attempts (
+    id TEXT PRIMARY KEY, opportunity_id TEXT NOT NULL, outcome TEXT NOT NULL DEFAULT '',
+    note TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS engine_campaigns (
+    id TEXT PRIMARY KEY, offer TEXT NOT NULL, platform TEXT NOT NULL DEFAULT '',
+    audience TEXT NOT NULL DEFAULT '', hook TEXT NOT NULL DEFAULT '',
+    asset TEXT NOT NULL DEFAULT '', call_to_action TEXT NOT NULL DEFAULT '',
+    timing TEXT NOT NULL DEFAULT '', viewers INTEGER NOT NULL DEFAULT 0,
+    leads INTEGER NOT NULL DEFAULT 0, customers INTEGER NOT NULL DEFAULT 0,
+    repeat_customers INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS engine_books (
+    id TEXT PRIMARY KEY, title TEXT NOT NULL, reader TEXT NOT NULL DEFAULT '',
+    promise TEXT NOT NULL DEFAULT '', cover_notes TEXT NOT NULL DEFAULT '',
+    description TEXT NOT NULL DEFAULT '', keywords TEXT NOT NULL DEFAULT '',
+    price REAL, currency TEXT NOT NULL DEFAULT 'NGN', channels TEXT NOT NULL DEFAULT '',
+    launch_plan TEXT NOT NULL DEFAULT '', promo_plan TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'concept', created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+
 -- Per-business money measurement (ITECH GROUPS NIGERIA etc.): every recorded
 -- in/out flow so "how much has been made" is provable from records, per currency.
 CREATE TABLE IF NOT EXISTS business_transactions (
@@ -651,6 +710,23 @@ CREATE TABLE IF NOT EXISTS business_transactions (
     created_at TEXT NOT NULL, updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_business_txn_name ON business_transactions(business_name);
+
+-- Mk II cognition core: autonomy policies per domain, deliberation records,
+-- compiled execution plans.
+CREATE TABLE IF NOT EXISTS autonomy_policies (
+    id TEXT PRIMARY KEY, domain TEXT NOT NULL UNIQUE, level INTEGER NOT NULL DEFAULT 1,
+    notes TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS deliberation_records (
+    id TEXT PRIMARY KEY, topic TEXT NOT NULL, lenses_json TEXT NOT NULL DEFAULT '[]',
+    consensus TEXT NOT NULL DEFAULT '', recommendation TEXT NOT NULL DEFAULT '',
+    dissent_json TEXT NOT NULL DEFAULT '[]', created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS plan_records (
+    id TEXT PRIMARY KEY, goal TEXT NOT NULL, steps_json TEXT NOT NULL DEFAULT '[]',
+    status TEXT NOT NULL DEFAULT 'compiled', results_json TEXT NOT NULL DEFAULT '[]',
+    created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
 
 CREATE TABLE IF NOT EXISTS document_chunks (
     id TEXT PRIMARY KEY,
@@ -725,11 +801,15 @@ def _migrate(conn: sqlite3.Connection) -> None:
                            ("mentions", ("created_at",)),
                            ("skills", ("created_at",)),
                            ("study_sessions", ("created_at", "updated_at")),
-                           ("health_logs", ("created_at", "updated_at"))):
+                           ("health_logs", ("created_at", "updated_at")),
+                           ("autonomy_policies", ("created_at",))):
         cols = {row[1] for row in conn.execute(f"PRAGMA table_info({table})").fetchall()}
         for column in missing:
             if cols and column not in cols:
                 conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} TEXT")
+    # Backfill any pre-migration autonomy rows so ordering by created_at is sane.
+    conn.execute("UPDATE autonomy_policies SET created_at = updated_at "
+                 "WHERE created_at IS NULL")
 
 
 def init_db(seed_if_empty: bool = True) -> None:
@@ -1259,6 +1339,9 @@ DATA_TABLES = [
     "itineraries", "meetings", "meeting_actions", "wealth_opportunities",
     "wealth_positions", "wealth_target", "commercialisation_assessments",
     "business_transactions",
+    "autonomy_policies", "deliberation_records", "plan_records",
+    "sentinel_events", "wealth_profile", "engine_opportunities",
+    "engine_attempts", "engine_books", "engine_campaigns",
 ]
 
 
@@ -3671,3 +3754,56 @@ def update_business_transaction(tid: str, fields: dict[str, Any]) -> dict[str, A
     return _reg_update("business_transactions", tid, fields)
 def delete_business_transaction(tid: str) -> bool:
     return _reg_delete("business_transactions", tid)
+
+
+# ---- Mk II cognition: autonomy policies, deliberations, plans ----
+
+def set_autonomy_policy(domain: str, level: int, notes: str = "") -> dict[str, Any]:
+    level = max(0, min(3, int(level)))
+    existing = _reg_list("autonomy_policies", where="domain=?", params=(domain,), limit=1)
+    if existing:
+        return _reg_update("autonomy_policies", existing[0]["id"],
+                           {"level": level, "notes": notes, "updated_at": utc_iso()}) or {}
+    return _reg_insert("autonomy_policies", _stamp_new({
+        "domain": domain, "level": level, "notes": notes}))
+
+
+def get_autonomy_policy(domain: str, default_level: int = 1) -> dict[str, Any]:
+    rows = _reg_list("autonomy_policies", where="domain=?", params=(domain,), limit=1)
+    if rows:
+        return rows[0]
+    return {"domain": domain, "level": default_level, "notes": "default (no policy set)"}
+
+
+def list_autonomy_policies() -> list[dict[str, Any]]:
+    return _reg_list("autonomy_policies", order="domain ASC", limit=200)
+
+
+def add_deliberation(topic: str, lenses_json: str, consensus: str,
+                     recommendation: str, dissent_json: str) -> dict[str, Any]:
+    return _reg_insert("deliberation_records", _stamp_new({
+        "topic": topic, "lenses_json": lenses_json, "consensus": consensus,
+        "recommendation": recommendation, "dissent_json": dissent_json}))
+
+
+def list_deliberations(limit: int = 100) -> list[dict[str, Any]]:
+    return _reg_list("deliberation_records", limit=limit)
+
+
+def add_plan_record(goal: str, steps_json: str) -> dict[str, Any]:
+    return _reg_insert("plan_records", _stamp_new({
+        "goal": goal, "steps_json": steps_json, "status": "compiled",
+        "results_json": "[]"}))
+
+
+def get_plan_record(pid: str) -> dict[str, Any] | None:
+    return _reg_get("plan_records", pid)
+
+
+def update_plan_record(pid: str, fields: dict[str, Any]) -> dict[str, Any] | None:
+    fields["updated_at"] = utc_iso()
+    return _reg_update("plan_records", pid, fields)
+
+
+def list_plan_records(limit: int = 100) -> list[dict[str, Any]]:
+    return _reg_list("plan_records", limit=limit)

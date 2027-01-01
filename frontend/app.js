@@ -65,6 +65,8 @@
     $('#shell').classList.remove('hidden');
     try { await loadStatus(); } catch {}
     await Promise.all([loadMessages(), refreshAll()]);
+    refreshOmega(); startOmegaClock();
+    try { if (localStorage.getItem('jarvis_wake') === '1') startWakeWord(true); } catch {}
     flushPendingChat();
     pollNotifications();
     setInterval(refreshApprovals, 12000);
@@ -102,6 +104,46 @@
     }).map(([k, v]) => `<div class="k">${esc(k)}</div><div>${esc(v)}</div>`).join('');
   }
 
+  // ---- Interface layout (Sir-arranged; server-stored, survives refresh/logout) ----
+  let appliedLayoutJson = '';
+  async function applyUiLayout() {
+    try {
+      const layout = await api('/api/ui/layout');
+      const key = JSON.stringify(layout);
+      if (key === appliedLayoutJson) return;
+      appliedLayoutJson = key;
+      const nav = $('#nav');
+      if (nav && Array.isArray(layout.tab_order)) {
+        const byView = {};
+        $$('.nav-item').forEach(b => { byView[b.dataset.view] = b; });
+        layout.tab_order.forEach(v => { if (byView[v]) nav.appendChild(byView[v]); });
+      }
+      const hidden = new Set(layout.hidden_tabs || []);
+      $$('.nav-item').forEach(b => { b.style.display = hidden.has(b.dataset.view) ? 'none' : ''; });
+      document.body.classList.toggle('focus-mode', !!layout.focus_mode);
+      const status = $('#layout-status');
+      if (status) status.textContent = `Tabs: ${(layout.tab_order || []).filter(v => !hidden.has(v)).join(' · ') || 'default'}${layout.focus_mode ? ' · focus mode on' : ''}`;
+      const activeBtn = $('.nav-item.active');
+      if (activeBtn && hidden.has(activeBtn.dataset.view)) {
+        const fallback = $$('.nav-item').find(b => !hidden.has(b.dataset.view) && b.dataset.view !== 'settings')
+          || $$('.nav-item').find(b => !hidden.has(b.dataset.view));
+        if (fallback) fallback.click();
+      }
+    } catch { /* layout must never break the app */ }
+  }
+  document.addEventListener('click', async (e) => {
+    const btn = e.target.closest('[data-layout-preset]');
+    if (!btn) return;
+    try {
+      await api('/api/ui/layout', { method: 'PUT', body: { preset: btn.dataset.layoutPreset } });
+      appliedLayoutJson = '';
+      await applyUiLayout();
+      toast('Interface layout updated, Sir.');
+    } catch { toast('Could not update layout right now.'); }
+  });
+  applyUiLayout();
+  setInterval(applyUiLayout, 30000);
+
   // ---- Navigation ----
   $('#nav').addEventListener('click', (e) => {
     const btn = e.target.closest('.nav-item');
@@ -124,6 +166,7 @@
     if (btn.dataset.view === 'settings') { refreshBackups(); refreshMcp(); }
     if (btn.dataset.view === 'mission') refreshMissionControl();
     if (btn.dataset.view === 'wealth') refreshWealth();
+    if (btn.dataset.view === 'omega') refreshOmega();
   });
 
   // ---- Chat ----
@@ -288,7 +331,16 @@
             appendWarning(ev.message);
           } else if (ev.type === 'done') {
             await refreshAll();
-            if ($('#read-aloud') && $('#read-aloud').checked) speakText(replyText || reply.querySelector('.bubble').textContent);
+            const spokenReply = replyText || reply.querySelector('.bubble').textContent;
+            if (typeof conversation !== 'undefined' && conversation.active) {
+              // Voice conversation: always speak the reply, then re-open the
+              // mic for Sir's follow-up (unless he has switched wake off).
+              noteAssistantReply(spokenReply);
+              speakReply(spokenReply);
+              scheduleFollowupListen();
+            } else if ($('#read-aloud') && $('#read-aloud').checked) {
+              speakText(spokenReply);
+            }
           }
         }
       }
@@ -525,16 +577,38 @@
   // ---- Voice: push-to-talk, wake word, read-aloud ----
   function voiceStatus(msg) {
     const el = $('#voice-status');
-    if (!el) return;
-    el.textContent = msg || '';
-    el.classList.toggle('hidden', !msg);
+    if (el) {
+      el.textContent = msg || '';
+      el.classList.toggle('hidden', !msg);
+    }
+    const omegaEl = $('#omega-voice-status');
+    if (omegaEl) {
+      omegaEl.textContent = msg || '';
+      omegaEl.classList.toggle('hidden', !msg);
+    }
   }
+  // Emotive speech filter (Stark detail): machine notation becomes spoken
+  // language — percentages, currency, arrows and status tokens read naturally.
+  function emotiveFilter(text) {
+    return String(text || '')
+      .replace(/->/g, ',')
+      .replace(/≥/g, ' at least ')
+      .replace(/≤/g, ' at most ')
+      .replace(/\bOK\b/g, 'all right')
+      .replace(/\d+(\.\d+)?%/g, (m) => `${parseFloat(m)} percent`)
+      .replace(/₦/g, 'naira ')
+      .replace(/&gt;/g, ' greater than ')
+      .replace(/&lt;/g, ' less than ')
+      .replace(/&amp;/g, ' and ');
+  }
+
   function speakText(text) {
-    const clean = String(text || '').trim();
+    const clean = String(text || '').trim().replace(/\s+/g, ' ');
     if (!clean) return;
+    const filtered = emotiveFilter(clean);
     if ('speechSynthesis' in window) {
       window.speechSynthesis.cancel();
-      const utter = new SpeechSynthesisUtterance(clean.slice(0, 4000));
+      const utter = new SpeechSynthesisUtterance(filtered.slice(0, 4000));
       utter.lang = 'en-NG';
       window.speechSynthesis.speak(utter);
       return;
@@ -543,7 +617,7 @@
     fetch('/api/voice/speak', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Jarvis-Token': token },
-      body: JSON.stringify({ text: clean.slice(0, 4000) }),
+      body: JSON.stringify({ text: filtered.slice(0, 4000) }),
     }).then(async (res) => {
       if (!res.ok) throw new Error('unavailable');
       const blob = await res.blob();
@@ -561,6 +635,10 @@
   async function submitVoiceText(text) {
     const clean = String(text || '').trim();
     if (!clean) { voiceStatus('No speech was heard.'); return; }
+    // Voice commands land in chat so Sir sees the exchange, even when spoken
+    // from the OMEGA dashboard.
+    const omegaView = $('#view-omega');
+    if (omegaView && omegaView.classList.contains('active')) omegaSwitchView('chat');
     const input = $('#chat-input');
     input.value = clean;
     voiceStatus(`Heard: “${clean}”`);
@@ -571,6 +649,9 @@
     pttActive = false;
     $('#mic-btn').classList.remove('active');
     $('#mic-btn').textContent = 'Voice input';
+    const omegaMic = $('#omega-mic-btn');
+    if (omegaMic) omegaMic.classList.remove('active');
+    resumeWakeLoop();
     if (pttRecognition) { try { pttRecognition.stop(); } catch {} pttRecognition = null; }
     if (mediaRecorder && mediaRecorder.state !== 'inactive') { try { mediaRecorder.stop(); } catch {} }
     if (mediaStream) { mediaStream.getTracks().forEach(t => t.stop()); mediaStream = null; }
@@ -579,9 +660,12 @@
   async function togglePushToTalk() {
     if (pttActive) { stopPushToTalk(); return; }
     if (SR) {
+      pauseWakeLoop();
       pttActive = true;
       $('#mic-btn').classList.add('active');
       $('#mic-btn').textContent = 'Listening…';
+      const omegaMic = $('#omega-mic-btn');
+      if (omegaMic) omegaMic.classList.add('active');
       voiceStatus('Listening. Speak now, then tap Voice input again to stop.');
       const rec = new SR();
       pttRecognition = rec;
@@ -613,10 +697,13 @@
       toast('Microphone access was refused. Type your message instead.');
       return;
     }
+    pauseWakeLoop();
     pttActive = true;
     mediaChunks = [];
     $('#mic-btn').classList.add('active');
     $('#mic-btn').textContent = 'Recording…';
+    const omegaMic = $('#omega-mic-btn');
+    if (omegaMic) omegaMic.classList.add('active');
     voiceStatus('Recording. Tap Voice input again when finished.');
     mediaRecorder = new MediaRecorder(mediaStream);
     mediaRecorder.ondataavailable = (e) => { if (e.data.size) mediaChunks.push(e.data); };
@@ -639,53 +726,326 @@
   }
   $('#mic-btn').addEventListener('click', togglePushToTalk);
 
+  // Voice activation: say "Hey JARVIS" (or "OK JARVIS") → JARVIS greets,
+  // listens for the command, executes it in chat, then resumes listening.
   let wakeOn = false;
   let wakeRecognition = null;
+  let commandRecognition = null;
+  let commandTimer = null;
+  let wakePausedByPtt = false;
+
+  function setWakeUi() {
+    const chatBtn = $('#wake-btn');
+    if (chatBtn) {
+      chatBtn.classList.toggle('on', wakeOn);
+      chatBtn.textContent = wakeOn ? 'Wake word: On' : 'Wake word: Off';
+    }
+    const omegaBtn = $('#omega-wake-btn');
+    if (omegaBtn) {
+      omegaBtn.classList.toggle('on', wakeOn);
+      omegaBtn.textContent = wakeOn ? 'Wake: On' : 'Wake: Off';
+    }
+    const view = $('#view-omega');
+    if (view) view.classList.toggle('wake-listening', wakeOn);
+  }
+
+  function speakGreeting() {
+    try {
+      if (!('speechSynthesis' in window)) return;
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance('At your service, Sir.');
+      utter.lang = 'en-NG';
+      utter.rate = 1.02;
+      window.speechSynthesis.speak(utter);
+    } catch { /* greeting is a courtesy; activation never depends on it */ }
+  }
+
+  function flashActivated() {
+    const view = $('#view-omega');
+    if (!view) return;
+    view.classList.add('jarvis-activated');
+    setTimeout(() => view.classList.remove('jarvis-activated'), 2200);
+  }
+
   function stopWakeWord(silent = false) {
     wakeOn = false;
-    $('#wake-btn').classList.remove('on');
-    $('#wake-btn').textContent = 'Wake word: Off';
+    wakePausedByPtt = false;
+    if (typeof conversation !== 'undefined') {
+      conversation.active = false;
+      conversation.awaitingFollowup = false;
+    }
+    try { localStorage.setItem('jarvis_wake', '0'); } catch {}
+    if (commandTimer) { clearTimeout(commandTimer); commandTimer = null; }
+    if (commandRecognition) { try { commandRecognition.abort(); } catch {} commandRecognition = null; }
     if (wakeRecognition) { try { wakeRecognition.abort(); } catch {} wakeRecognition = null; }
-    if (!silent) voiceStatus('Wake word off.');
+    setWakeUi();
+    if (!silent) voiceStatus('Wake word off. Tap Wake to listen for “Hey JARVIS” again.');
   }
-  function startWakeWord() {
-    if (!SR) {
-      toast('Wake word needs the Web Speech API (Chrome or Edge). Server wake word (openWakeWord) is not configured.');
+
+  function pauseWakeLoop() {
+    if (!wakeOn) return;
+    wakePausedByPtt = true;
+    if (wakeRecognition) { try { wakeRecognition.abort(); } catch {} wakeRecognition = null; }
+  }
+
+  function resumeWakeLoop() {
+    if (!wakeOn || pttActive || commandRecognition) return;
+    if (typeof conversation !== 'undefined' && conversation.awaitingFollowup) return;
+    wakePausedByPtt = false;
+    startWakeLoop();
+  }
+
+  function finishCommand(text) {
+    if (commandTimer) { clearTimeout(commandTimer); commandTimer = null; }
+    if (commandRecognition) { try { commandRecognition.abort(); } catch {} commandRecognition = null; }
+    const view = $('#view-omega');
+    if (view) view.classList.remove('command-listening');
+    if (text && text.trim()) {
+      handleVoiceTurn(text.trim());
+      voiceStatus(`Heard: “${text.trim()}”`);
+    } else if (wakeOn) {
+      voiceStatus('No command heard. Still listening for “Hey JARVIS”.');
+    }
+    // Resume wake listening after a short beat so the greeting/TTS tail and
+    // JARVIS's own reply are not mistaken for a wake phrase.
+    setTimeout(resumeWakeLoop, 1200);
+  }
+
+  function listenForCommand() {
+    if (!SR) { finishCommand(''); return; }
+    const view = $('#view-omega');
+    if (view) view.classList.add('command-listening');
+    const rec = new SR();
+    commandRecognition = rec;
+    rec.lang = 'en-NG';
+    rec.interimResults = true;
+    rec.continuous = false;
+    let finalText = '';
+    rec.onresult = (e) => {
+      let interim = '';
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        if (e.results[i].isFinal) finalText += e.results[i][0].transcript;
+        else interim += e.results[i][0].transcript;
+      }
+      if (interim) voiceStatus('Hearing: ' + interim);
+      if (finalText.trim()) finishCommand(finalText);
+    };
+    rec.onerror = (e) => {
+      if (e.error === 'not-allowed') { toast('Microphone permission refused.'); stopWakeWord(); return; }
+      finishCommand(finalText);
+    };
+    rec.onend = () => { if (commandRecognition === rec) finishCommand(finalText); };
+    commandTimer = setTimeout(() => finishCommand(finalText), 9000);
+    try { rec.start(); } catch { finishCommand(finalText); }
+  }
+
+  // ---- Multi-turn voice conversation (Stark-style continuity) ----
+  // After a wake activation, JARVIS stays in conversation: follow-ups like
+  // "and tomorrow?" or "what about the other one?" resolve against the last
+  // exchange, and the mic re-opens briefly after each spoken reply. Sir ends
+  // it by saying "stop" / "that's all", by silence, or by turning wake off.
+  // Typed chat is untouched; every consequential command still passes the
+  // normal approval gates inside the chat pipeline.
+  const conversation = {
+    active: false,
+    awaitingFollowup: false,
+    lastUser: '',
+    lastAssistant: '',
+  };
+
+  function classifyUtterance(text) {
+    const t = String(text || '').trim().toLowerCase().replace(/^jarvis[, ]+/, '');
+    const words = t.split(/\s+/).filter(Boolean);
+    if (/^(stop|never mind|that's all|that is all|no thanks|goodbye|bye)\b/.test(t)) return 'end';
+    if (/^(hi+|hello|hey|good (morning|afternoon|evening)|how are you|how's it going)/.test(t) && words.length <= 6) return 'greeting';
+    if (/^(yes|yeah|yep|ok|okay|sure|go ahead|please do|correct|absolutely|of course)\b/.test(t) && words.length <= 5) return 'ack';
+    if (/^(and|then|what about|how about)\b/.test(t)) return 'followup';
+    if (/\b(i meant|not that|the other one|that one|it|them|those|this)\b/.test(t) && words.length <= 9) return 'followup';
+    if (/^(how|what|when|where|who|why|can|could|would|should|do|does|is|are|will|give me|show me|tell me)\b/.test(t)) {
+      return conversation.active ? 'followup' : 'question';
+    }
+    return 'command';
+  }
+
+  function speakReply(text) {
+    // Voice conversation replies are always spoken (that is the point of the
+    // mode); typed chat keeps the read-aloud checkbox behaviour.
+    speakText(text);
+  }
+
+  function handleVoiceTurn(rawText) {
+    const text = String(rawText || '').trim().replace(/^jarvis[, ]+/i, '');
+    if (!text) return;
+    const intent = classifyUtterance(text);
+    if (intent === 'end') {
+      endConversation('Very well, Sir. Standing by.');
       return;
     }
-    wakeOn = true;
-    $('#wake-btn').classList.add('on');
-    $('#wake-btn').textContent = 'Wake word: On';
-    voiceStatus('Wake word on. Say “Hey JARVIS”, then speak your command.');
+    if (intent === 'greeting' && !conversation.active) {
+      conversation.active = true;
+      conversation.lastUser = text;
+      const hour = new Date().getHours();
+      const part = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
+      const greeting = `${part}, Sir. Always a pleasure. What can I do for you?`;
+      conversation.lastAssistant = greeting;
+      speakReply(greeting);
+      voiceStatus('In conversation. Speak freely — say “stop” to end.');
+      scheduleFollowupListen();
+      return;
+    }
+    if (intent === 'ack' && conversation.active && words_short(text)) {
+      speakReply('Very good, Sir.');
+      scheduleFollowupListen();
+      return;
+    }
+    // Follow-ups and questions travel into chat with their antecedent attached
+    // so elliptical speech ("and tomorrow?") resolves correctly.
+    let payload = text;
+    if (intent === 'followup' && conversation.lastUser) {
+      payload = `(following up on my last voice message: “${conversation.lastUser}”) ${text}`;
+    }
+    conversation.active = true;
+    conversation.lastUser = text;
+    submitVoiceText(payload);
+  }
+
+  function words_short(text) {
+    return String(text || '').trim().split(/\s+/).filter(Boolean).length <= 5;
+  }
+
+  function noteAssistantReply(text) {
+    conversation.lastAssistant = String(text || '').slice(0, 400);
+  }
+
+  function endConversation(spokenLine) {
+    conversation.active = false;
+    conversation.awaitingFollowup = false;
+    if (spokenLine) speakReply(spokenLine);
+    voiceStatus('Standing by, Sir. Say “Hey JARVIS” when you need me.');
+    setTimeout(resumeWakeLoop, 900);
+  }
+
+  function scheduleFollowupListen() {
+    if (!conversation.active) return;
+    conversation.awaitingFollowup = true;
+    const reply = conversation.lastAssistant || '';
+    // Estimate spoken duration (~15 chars/sec) so the mic opens just after
+    // JARVIS finishes talking, never over its own voice.
+    const waitMs = Math.min(20000, 900 + (reply.length / 15) * 1000);
+    setTimeout(() => {
+      if (conversation.active && wakeOn && !pttActive) listenForFollowup();
+    }, waitMs);
+  }
+
+  function listenForFollowup() {
+    if (!SR) { endConversation(''); return; }
+    const view = $('#view-omega');
+    if (view) view.classList.add('command-listening');
+    voiceStatus('Listening for your reply, Sir. Say “stop” to end the conversation.');
+    const rec = new SR();
+    commandRecognition = rec;
+    rec.lang = 'en-NG';
+    rec.interimResults = true;
+    rec.continuous = false;
+    let finalText = '';
+    let heard = false;
+    rec.onresult = (e) => {
+      let interim = '';
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        if (e.results[i].isFinal) { finalText += e.results[i][0].transcript; heard = true; }
+        else interim += e.results[i][0].transcript;
+      }
+      if (interim) voiceStatus('Hearing: ' + interim);
+    };
+    rec.onerror = (e) => {
+      if (e.error === 'not-allowed') { toast('Microphone permission refused.'); stopWakeWord(); return; }
+      settleFollowup(heard ? finalText : '');
+    };
+    rec.onend = () => { if (commandRecognition === rec) settleFollowup(heard ? finalText : ''); };
+    try { rec.start(); } catch { settleFollowup(''); }
+  }
+
+  function settleFollowup(text) {
+    if (commandRecognition) { try { commandRecognition.abort(); } catch {} commandRecognition = null; }
+    const view = $('#view-omega');
+    if (view) view.classList.remove('command-listening');
+    conversation.awaitingFollowup = false;
+    const clean = String(text || '').trim();
+    if (clean) {
+      handleVoiceTurn(clean);
+    } else {
+      // Silence ends the conversation politely and returns to wake-word watch.
+      endConversation('');
+    }
+  }
+
+  function activateJarvis(sameUtteranceCommand) {
+    // Stop the wake loop while activated so we never hear ourselves.
+    if (wakeRecognition) { try { wakeRecognition.abort(); } catch {} wakeRecognition = null; }
+    flashActivated();
+    speakGreeting();
+    if (sameUtteranceCommand) {
+      voiceStatus(`Heard: “${sameUtteranceCommand}”`);
+      handleVoiceTurn(sameUtteranceCommand);
+      setTimeout(resumeWakeLoop, 1500);
+      return;
+    }
+    voiceStatus('At your service, Sir. Speak your command…');
+    listenForCommand();
+  }
+
+  function startWakeLoop() {
     const rec = new SR();
     wakeRecognition = rec;
     rec.lang = 'en-NG';
     rec.interimResults = true;
     rec.continuous = true;
     rec.onresult = (e) => {
-      let sawWake = false;
-      let command = '';
-      for (const result of e.results) {
-        const transcript = result[0].transcript.toLowerCase();
-        const at = transcript.search(/\bjarvis\b/);
-        if (at >= 0) {
-          sawWake = true;
-          if (result.isFinal) command = result[0].transcript.slice(at + 'jarvis'.length).trim();
-        }
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        const result = e.results[i];
+        const transcript = result[0].transcript;
+        const match = transcript.toLowerCase().match(/\bjarvis\b/);
+        if (!match) continue;
+        const after = transcript.slice(match.index + match[0].length).trim();
+        if (result.isFinal && after) { activateJarvis(after); return; }
+        if (!result.isFinal) { activateJarvis(''); return; }
+        // Bare final "Hey JARVIS" with nothing after it: activate and listen.
+        activateJarvis('');
+        return;
       }
-      if (sawWake && command) { stopWakeWord(true); voiceStatus('Hey JARVIS heard.'); submitVoiceText(command); }
-      else if (sawWake) voiceStatus('Hey JARVIS heard. Speak your command now…');
     };
-    rec.onerror = (e) => { if (e.error === 'not-allowed') { toast('Microphone permission refused for wake word.'); stopWakeWord(); } };
+    rec.onerror = (e) => {
+      if (e.error === 'not-allowed') {
+        toast('Microphone permission refused for wake word. Allow microphone access, then toggle Wake again.');
+        stopWakeWord();
+      }
+    };
     rec.onend = () => {
-      if (wakeOn && wakeRecognition === rec) {
-        // Continuous recognition ends on its own in some browsers; restart while enabled.
+      if (wakeOn && wakeRecognition === rec && !pttActive && !commandRecognition) {
         try { rec.start(); } catch {}
       }
     };
-    try { rec.start(); } catch { stopWakeWord(); }
+    try { rec.start(); } catch {
+      voiceStatus('Wake word could not start here. Use the mic button, or tap Wake again.');
+    }
+  }
+
+  function startWakeWord(auto = false) {
+    if (!SR) {
+      if (!auto) toast('Wake word needs the Web Speech API (Chrome or Edge). Server wake word (openWakeWord) can be enabled with the download_wake_models tool.');
+      return;
+    }
+    wakeOn = true;
+    try { localStorage.setItem('jarvis_wake', '1'); } catch {}
+    setWakeUi();
+    voiceStatus('Listening for “Hey JARVIS”… then speak your command.');
+    startWakeLoop();
   }
   $('#wake-btn').addEventListener('click', () => (wakeOn ? stopWakeWord() : startWakeWord()));
+  const omegaWakeBtn = $('#omega-wake-btn');
+  if (omegaWakeBtn) omegaWakeBtn.addEventListener('click', () => (wakeOn ? stopWakeWord() : startWakeWord()));
+  const omegaMicBtn = $('#omega-mic-btn');
+  if (omegaMicBtn) omegaMicBtn.addEventListener('click', togglePushToTalk);
 
   // ---- Priorities ----
   async function refreshPriorities() {
@@ -968,6 +1328,225 @@
     }
   });
 
+  // ---- OMEGA Executive Dashboard (animated HUD, live data only) ----
+  let omegaClockStarted = false;
+  function startOmegaClock() {
+    if (omegaClockStarted) return;
+    omegaClockStarted = true;
+    const tick = () => {
+      const now = new Date();
+      try {
+        const clock = $('#omega-clock');
+        const date = $('#omega-date');
+        const greet = $('#omega-greeting');
+        if (clock) clock.textContent = now.toLocaleTimeString('en-GB', { timeZone: 'Africa/Lagos', hour12: false });
+        if (date) date.textContent = now.toLocaleDateString('en-GB', { timeZone: 'Africa/Lagos', weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+        if (greet) {
+          const hour = Number(now.toLocaleString('en-GB', { timeZone: 'Africa/Lagos', hour: '2-digit', hour12: false }));
+          greet.textContent = (hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening') + ', Sir';
+        }
+      } catch { /* clock is decoration; never break the app for it */ }
+    };
+    tick();
+    setInterval(tick, 1000);
+  }
+
+  function omegaSwitchView(name) {
+    const btn = document.querySelector(`.nav-item[data-view="${name}"]`);
+    if (btn) btn.click();
+  }
+
+  function askJarvis(text) {
+    const clean = String(text || '').trim();
+    if (!clean) return;
+    omegaSwitchView('chat');
+    const input = $('#chat-input');
+    if (input) { input.value = clean; }
+    const form = $('#chat-form');
+    if (form) form.requestSubmit();
+  }
+
+  function omegaCountUp(el, value, formatter) {
+    if (!el) return;
+    const target = Number(value) || 0;
+    const t0 = performance.now();
+    const step = (t) => {
+      const p = Math.min(1, (t - t0) / 1100);
+      const eased = 1 - Math.pow(1 - p, 3);
+      el.textContent = formatter(target * eased);
+      if (p < 1) requestAnimationFrame(step);
+      else el.textContent = formatter(target);
+    };
+    requestAnimationFrame(step);
+  }
+
+  function omegaMoney(n, currency) {
+    const v = Number(n) || 0;
+    const formatted = v.toLocaleString('en-US', { maximumFractionDigits: v % 1 ? 2 : 0 });
+    if (currency === 'USD') return '$' + formatted;
+    return (currency ? currency + ' ' : '') + formatted;
+  }
+
+  async function refreshOmega() {
+    const view = $('#view-omega');
+    if (!view) return;
+    if (!view.dataset.wired) {
+      view.dataset.wired = '1';
+      view.addEventListener('click', (e) => {
+        const nav = e.target.closest('[data-nav]');
+        if (nav) { omegaSwitchView(nav.dataset.nav); return; }
+        const promptBtn = e.target.closest('[data-prompt]');
+        if (promptBtn) { askJarvis(promptBtn.dataset.prompt); return; }
+        if (e.target.closest('[data-focus-ask]')) {
+          const input = $('#omega-ask-input');
+          if (input) input.focus();
+        }
+      });
+      const askForm = $('#omega-ask-form');
+      if (askForm) askForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const input = $('#omega-ask-input');
+        const text = input ? input.value.trim() : '';
+        if (text) { askJarvis(text); input.value = ''; }
+      });
+      const exec = $('#omega-execute-btn');
+      if (exec) exec.addEventListener('click', () => askJarvis(
+        'Prepare today\'s execution plan from my briefing, top wealth opportunities and active projects. Prioritise the top three actions and list what needs my approval.'));
+      const insightBtn = $('#omega-insight-btn');
+      if (insightBtn) insightBtn.addEventListener('click', () => askJarvis(
+        insightBtn.dataset.prompt || 'Prepare a detailed proposal and action plan for my top opportunity.'));
+    }
+    try {
+      const [centre, daily, briefingRaw, health, projectsRaw] = await Promise.all([
+        api('/api/wealth/command-centre').catch(() => ({})),
+        api('/api/wealth/daily-briefing').catch(() => ({})),
+        api('/api/briefing?days=7').catch(() => ({})),
+        api('/api/health').catch(() => ({})),
+        api('/api/projects').catch(() => ({})),
+      ]);
+      const b = briefingRaw.briefing || briefingRaw || {};
+      const pos = centre.dashboard_1_wealth_position || {};
+      const positions = pos.positions || [];
+      const usdRows = positions.filter(p => String(p.currency || '').toUpperCase() === 'USD' && p.verified === 1);
+      const usdNet = usdRows.reduce((s, p) => s + (p.kind === 'liability' ? -Number(p.amount || 0) : Number(p.amount || 0)), 0);
+      const dash5 = centre.dashboard_5_wealth_target || {};
+      const target = dash5.target || {};
+      const targetAmt = Number(target.amount) || 1000000000;
+      const targetCur = String(target.currency || 'USD').toUpperCase();
+      const pct = targetAmt > 0 ? Math.max(0, (usdNet / targetAmt) * 100) : 0;
+      const amountEl = $('#omega-wealth-amount');
+      omegaCountUp(amountEl, usdNet, (v) => omegaMoney(Math.round(v), 'USD'));
+      const sub = $('#omega-wealth-sub');
+      if (sub) sub.textContent = usdRows.length
+        ? `${pct >= 0.01 ? pct.toFixed(2) : pct.toFixed(4)}% verified USD net worth recorded`
+        : 'No verified USD positions recorded yet';
+      const bar = $('#omega-wealth-bar');
+      if (bar) requestAnimationFrame(() => { bar.style.width = Math.min(100, pct) + '%'; });
+      const foot = $('#omega-wealth-foot');
+      if (foot) {
+        const gap = dash5.gap_to_target;
+        foot.textContent = target && target.amount
+          ? `Target: ${omegaMoney(targetAmt, targetCur)} by ${target.target_date || '2027-12-31'}${target.confirmed === 1 ? ' (Confirmed)' : ' (Unconfirmed)'}${gap !== null && gap !== undefined ? ' · Gap ' + omegaMoney(gap, targetCur) : ''} · ${positions.length} position(s) recorded`
+          : 'Target not set — Sir to confirm (USD 1 billion agreed Dec 2026; set it in Wealth 2027).';
+      }
+
+      const oppsBox = $('#omega-opps');
+      const topOpps = daily.top_opportunities || ((centre.dashboard_3_opportunities || {}).top_scored || []).slice(0, 3);
+      if (oppsBox) {
+        oppsBox.innerHTML = topOpps.length ? topOpps.map((o, i) => {
+          const score = Number(o.score ?? o.total_score ?? 0);
+          const chip = score >= 70 ? '<span class="chip high">High</span>' : score >= 40 ? '<span class="chip med">Medium</span>' : '<span class="chip low">Scored</span>';
+          const meta = o.deadline_at ? `Deadline: ${esc(String(o.deadline_at).slice(0, 10))}`
+            : (o.amount_label && o.amount_label !== 'unknown' && o.amount_estimate ? `Value: ${esc(omegaMoney(o.amount_estimate, ''))} (${esc(o.amount_label)})`
+            : `Amount ${esc(o.amount_label || 'unknown')} · score ${esc(score)}`);
+          return `<div class="omega-opp"><div class="omega-opp-name"><span>${i + 1}. ${esc(o.name)}</span>${chip}</div><div class="omega-opp-meta">${meta}</div></div>`;
+        }).join('') : '<div class="empty">No scored opportunities yet. Run a radar scan from Wealth 2027.</div>';
+      }
+
+      const bizBox = $('#omega-businesses');
+      const businesses = ((centre.dashboard_2_revenue || {}).businesses_measured) || [];
+      if (bizBox) {
+        bizBox.innerHTML = businesses.length ? businesses.map(biz => {
+          const nets = (biz.by_currency || []).map(c => `${esc(c.currency)} net ${esc(omegaMoney(c.net, c.currency))}`).join(' · ');
+          return `<div class="omega-biz"><div class="omega-opp-name"><span>${esc(biz.business)}</span></div><div class="omega-opp-meta">${biz.transaction_count ? nets : 'No transactions recorded yet — honest zero baseline'}</div></div>`;
+        }).join('') : '<div class="empty">No business measurement yet.</div>';
+      }
+
+      const projBox = $('#omega-projects');
+      const projects = (b.active_projects && b.active_projects.length ? b.active_projects : (projectsRaw.projects || []));
+      if (projBox) {
+        projBox.innerHTML = projects.length ? projects.slice(0, 5).map(p => {
+          const hasProgress = typeof p.progress === 'number';
+          return `<div class="omega-proj"><div class="omega-proj-name"><span>${esc(p.name)}</span><span class="omega-proj-status">${esc(p.status || 'active')}${hasProgress ? ` · ${esc(p.progress)}%` : ''}</span></div>${hasProgress ? `<div class="hud-bar"><span style="width:${esc(Math.min(100, Math.max(0, p.progress)))}%"></span></div>` : ''}<div class="omega-proj-next">${esc(p.next_action || p.objective || '')}</div></div>`;
+        }).join('') : '<div class="empty">No active projects recorded.</div>';
+      }
+
+      const briefBox = $('#omega-briefing-list');
+      if (briefBox) {
+        const actions = (b.recommended_actions || []).map(a => a.action).filter(Boolean);
+        const decisions = (b.decisions_for_sir || []);
+        const items = [...actions.map(t => ({ t, warn: false })), ...decisions.map(t => ({ t, warn: true }))].slice(0, 5);
+        briefBox.innerHTML = items.length
+          ? '<ul class="omega-checklist">' + items.map(i => `<li><span class="qa-check${i.warn ? ' warn' : ''}">✓</span><span>${esc(i.t)}</span></li>`).join('') + '</ul>'
+          : '<div class="empty">Registers quiet. Open Briefing for the full picture.</div>';
+      }
+
+      const metricsBox = $('#omega-metrics');
+      if (metricsBox) {
+        const dash2 = centre.dashboard_2_revenue || {};
+        const dash3 = centre.dashboard_3_opportunities || {};
+        const won = (dash3.by_status || {}).won || 0;
+        metricsBox.innerHTML = [
+          ['Collected (invoices)', omegaMoney(dash2.collected_from_invoices || 0, '')],
+          ['Opportunities recorded', dash3.total ?? 0],
+          ['Opportunities won', won],
+          ['Verified net worth (USD)', omegaMoney(usdNet, 'USD')],
+          ['Pending approvals', b.pending_approval_count ?? 0],
+        ].map(([k, v]) => `<div class="omega-metric"><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join('');
+      }
+
+      const checks = health.checks || {};
+      const okOf = (k) => checks[k] && checks[k].ok;
+      const sysBox = $('#omega-system-status');
+      if (sysBox) {
+        const safetyMode = (((b.partner || {}).omega || {}).safety_mode) || 'normal';
+        const item = (label, value, cls) => `<span><b>${esc(label)}:</b> <span class="${cls}">${esc(value)}</span></span>`;
+        sysBox.innerHTML = [
+          item('Database', okOf('database') ? 'OK' : 'Check', okOf('database') ? 'sys-ok' : 'sys-off'),
+          item('Model', okOf('model_provider') ? 'Connected' : 'Offline', okOf('model_provider') ? 'sys-ok' : 'sys-off'),
+          item('Search', checks.search && checks.search.ok ? 'Configured' : 'Set a provider', checks.search && checks.search.ok ? 'sys-ok' : 'sys-warn'),
+          item('Safety plane', safetyMode === 'normal' ? 'Normal' : safetyMode, safetyMode === 'normal' ? 'sys-ok' : 'sys-warn'),
+          item('Email', checks.email_read && checks.email_read.ok ? 'Configured' : 'Not set', checks.email_read && checks.email_read.ok ? 'sys-ok' : 'sys-off'),
+        ].join('');
+        const pill = $('#omega-online-pill');
+        const pillText = $('#omega-online-text');
+        const coreOk = okOf('database') && okOf('model_provider');
+        if (pill) pill.classList.toggle('warn', !coreOk);
+        if (pillText) pillText.textContent = coreOk ? 'All Systems Online' : 'Attention Needed';
+      }
+
+      const insightEl = $('#omega-insight');
+      const insightBtn = $('#omega-insight-btn');
+      const top = topOpps[0];
+      const soon = (daily.approaching_deadlines || [])[0];
+      const itech = businesses.find(x => x.business === 'ITECH GROUPS NIGERIA');
+      const itechNet = itech && itech.by_currency && itech.by_currency[0]
+        ? `${itech.by_currency[0].currency} net ${omegaMoney(itech.by_currency[0].net, itech.by_currency[0].currency)} from ${itech.transaction_count} recorded transaction(s)`
+        : 'ITECH measurement at honest zero baseline (record transactions as they happen)';
+      if (insightEl) {
+        insightEl.textContent = top
+          ? `The strongest scored opportunity is ${top.name} (${Number(top.score ?? top.total_score ?? 0)}/100)${soon ? `, with “${soon.name}” due in ${soon.days_remaining} day(s)` : ''}. ${itechNet}. Shall I prepare a detailed proposal and action plan?`
+          : `No scored opportunities yet. ${itechNet}. Run a radar scan and I will rank what is live.`;
+      }
+      if (insightBtn && top) {
+        insightBtn.dataset.prompt = `Prepare a detailed proposal and action plan for: ${top.name}. Include eligibility, gaps, required documents, budget outline, risks, and the next action. Draft only — do not submit anything.`;
+      }
+    } catch (err) {
+      const insightEl = $('#omega-insight');
+      if (insightEl) insightEl.textContent = 'Dashboard data could not be loaded: ' + err.message;
+    }
+  }
+
   // ---- Wealth 2027 (Billionaire charter) ----
   async function refreshWealth() {
     const box = $('#wealth-overview');
@@ -1060,11 +1639,92 @@
            <button class="btn small" type="submit">Add step</button>
          </form>`;
   }
+  async function refreshDevicesCard() {
+    const host = $('#devices-card');
+    if (!host) return;
+    try {
+      const [caps, phone, node, doctor, google, microsoft, hub, social] = await Promise.all([
+        api('/api/os/capabilities'),
+        api('/api/phone/status'),
+        api('/api/node/status'),
+        api('/api/phone/doctor'),
+        api('/api/apps/google/status'),
+        api('/api/apps/microsoft/status'),
+        api('/api/connectivity/report'),
+        api('/api/apps/social/status'),
+      ]);
+      const socialLine = (social.platforms || []).map(p =>
+        `${p.label}: ${p.authorised ? 'connected' : (p.client_configured ? 'client set' : 'not set')}`).join(' · ');
+      const hubSummary = hub.summary || {};
+      const hubLine = `External hub: ${hubSummary.connected || 0} connected · ${hubSummary.configured || 0} configured · ${hubSummary.not_configured || 0} not set up (Home Assistant, MQTT/IoT, MCP, webhooks…)`;
+      const hubDetail = (hub.surfaces || []).map(s => `${s.surface}: ${s.state}`).join(' · ');
+      const revSurface = (hub.surfaces || []).find(s => s.surface === 'reverse_engineering');
+      const revLine = revSurface ? revSurface.detail : 'see connectivity report';
+      const extSurface = (hub.surfaces || []).find(s => s.surface === 'external_stack');
+      const extLine = extSurface ? extSurface.detail : 'see connectivity report';
+      const verdicts = (caps.verdicts || []).map(v => `<div class="item-meta">${esc(v)}</div>`).join('');
+      const devices = (phone.devices || []).map(d =>
+        `<span class="tag ${d.state === 'device' ? '' : 'warn'}">${esc(d.state)}</span> ${esc(d.serial)}`).join(' · ')
+        || '<span class="muted">none detected</span>';
+      const nodeLine = node.configured
+        ? (node.reachable ? `paired &amp; reachable — ${esc(node.url || '')}` : `paired but unreachable — ${esc(node.detail || '')}`)
+        : 'not paired';
+      host.innerHTML = `
+        <div class="item"><div class="item-main">
+          <div class="item-title">This machine</div>${verdicts}
+        </div></div>
+        <div class="item"><div class="item-main">
+          <div class="item-title">Phone (ADB) ${phone.ready ? '<span class="tag">ready</span>' : '<span class="tag warn">not ready</span>'}</div>
+          <div class="item-meta">${esc(phone.detail || '')}</div>
+          <div class="item-meta">Devices: ${devices}</div>
+        </div></div>
+        <div class="item"><div class="item-main">
+          <div class="item-title">Paired node</div>
+          <div class="item-meta">${nodeLine}</div>
+        </div></div>
+        <div class="item"><div class="item-main">
+          <div class="item-title">Phone doctor</div>
+          <div class="item-meta">${esc(doctor.next_action_for_sir || '')}</div>
+        </div></div>
+        <div class="item"><div class="item-main">
+          <div class="item-title">Google apps ${google.authorised ? '<span class="tag">connected</span>' : '<span class="tag warn">not connected</span>'}</div>
+          <div class="item-meta">${esc(google.detail || '')} Gmail · Calendar · Drive · Sheets — guide: docs/APP_INTEGRATIONS.md</div>
+        </div></div>
+        <div class="item"><div class="item-main">
+          <div class="item-title">Microsoft apps ${microsoft.authorised ? '<span class="tag">connected</span>' : '<span class="tag warn">not connected</span>'}</div>
+          <div class="item-meta">${esc(microsoft.detail || '')} Outlook · OneDrive — guide: docs/APP_INTEGRATIONS.md</div>
+        </div></div>
+        <div class="item"><div class="item-main">
+          <div class="item-title">Social platforms</div>
+          <div class="item-meta">${esc(socialLine)}</div>
+          <div class="item-meta">LinkedIn · X · Facebook/Instagram · YouTube · TikTok — CRUD is approval-gated; setup guide: docs/SOCIAL.md</div>
+        </div></div>
+        <div class="item"><div class="item-main">
+          <div class="item-title">Reverse engineering (RAE + REA)</div>
+          <div class="item-meta">${esc(revLine)}</div>
+          <div class="item-meta">Website→API captures (RAE) and evidence-based app/binary analysis (REA) — guide: docs/REVERSE_ENGINEERING.md</div>
+        </div></div>
+        <div class="item"><div class="item-main">
+          <div class="item-title">External stack (n8n · Postiz · MCP control)</div>
+          <div class="item-meta">${esc(extLine)}</div>
+          <div class="item-meta">Workflow webhooks, social sidecar and computer/phone MCP servers — guide: docs/EXTERNAL_STACK.md</div>
+        </div></div>
+        <div class="item"><div class="item-main">
+          <div class="item-title">External hub verified</div>
+          <div class="item-meta">${esc(hubLine)}</div>
+          <div class="item-meta">${esc(hubDetail)}</div>
+          <div class="item-meta">Ask JARVIS “connectivity report” for setup steps per surface — guide: docs/CONNECTIVITY.md</div>
+        </div></div>`;
+    } catch {
+      host.innerHTML = '<div class="empty">Device status unavailable right now.</div>';
+    }
+  }
+
   async function refreshMissionControl() {
     try {
       const [d, contacts] = await Promise.all([api('/api/mission-control'), api('/api/contacts')]);
       refreshNews(); refreshLearning();
-      refreshLifeCard(); refreshFinanceCard(); refreshPipelineCard(); refreshGuardCard(); refreshInstituteCard(); refreshStorageCard();
+      refreshLifeCard(); refreshFinanceCard(); refreshPipelineCard(); refreshGuardCard(); refreshInstituteCard(); refreshStorageCard(); refreshDevicesCard();
       const o = d.overview || {};
       $('#mc-overview').innerHTML = [
         mcCard('Open tasks', o.tasks?.open ?? 0, `${o.tasks?.overdue ?? 0} overdue · ${o.tasks?.due_next_7_days ?? 0} due in 7 days`),
@@ -1232,17 +1892,19 @@
     const box = $('#guard-output');
     if (!box) return;
     try {
-      const [legal, rep, inv] = await Promise.all([
+      const [legal, rep, inv, sentinel] = await Promise.all([
         api('/api/legal/matters?status=open').catch(() => ({ matters: [] })),
         api('/api/reputation/report').catch(() => ({ brands: [] })),
         api('/api/cyber/inventory').catch(() => ({ items_total: 0 })),
+        api('/api/sentinel/status').catch(() => null),
       ]);
       const matters = (legal.matters || []).slice(0, 5).map(m => `${esc(m.title)}${m.deadline_at ? ' (' + esc(timeShort(m.deadline_at)) + ')' : ''}`).join(' · ');
       const flagged = (rep.brands || []).flatMap(b => (b.flagged_suspicious || []).map(m => m.title)).slice(0, 3);
       box.innerHTML =
         `<div class="item-meta">Open legal matters: <strong>${esc((legal.matters || []).length)}</strong>${matters ? ` — ${matters}` : ''}</div>`
         + `<div class="item-meta" style="margin-top:4px">Brands tracked: <strong>${esc((rep.brands || []).length)}</strong>${flagged.length ? ` · Suspicious mentions: ${flagged.map(esc).join(' · ')}` : ''}</div>`
-        + `<div class="item-meta" style="margin-top:4px">Connected-systems inventory: <strong>${esc(inv.items_total ?? 0)}</strong> item(s)${(inv.reviews_overdue || []).length ? ` · ${esc(inv.reviews_overdue.length)} review(s) overdue` : ''}</div>`;
+        + `<div class="item-meta" style="margin-top:4px">Connected-systems inventory: <strong>${esc(inv.items_total ?? 0)}</strong> item(s)${(inv.reviews_overdue || []).length ? ` · ${esc(inv.reviews_overdue.length)} review(s) overdue` : ''}</div>`
+        + (sentinel ? `<div class="item-meta" style="margin-top:4px">Sentinel: <strong>${esc(sentinel.level)}</strong>${sentinel.lockdown?.active ? ' · <span class="tag warn">LOCKDOWN</span>' : ''}${sentinel.blind ? ' · blind to code tampering (no baseline)' : ''} — ${esc(sentinel.detail || '')}</div>` : '');
     } catch (err) { box.innerHTML = `<div class="empty">${esc(err.message)}</div>`; }
   }
   async function refreshProactiveCard() {

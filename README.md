@@ -1,17 +1,20 @@
-# JARVIS
+# JARVIS OMEGA
 
-JARVIS is the local-first MVP described in `PRD.md`: streaming text chat, persistent SQLite memory, a project register, web search with sources, approved-folder file access, Lagos reminders, an approval gate, and a real action log.
+A local-first executive chief-of-staff — chat, memory, operations, intelligence and wealth command over your own registers — built **brakes-first**: every consequential action is classified, previewed for Sir's approval, logged, and stoppable by an independent safety plane. Stark's JARVIS comes with no brakes; this one was built with them first, and it proves every figure from records (down to ITECH GROUPS NIGERIA's measured per-currency ledger — honest zero until real transactions exist).
 
-## Local setup (Windows or Linux)
+**At a glance:** 401 tools · 29 specialists/divisions · 368-test suite · local SQLite vault · USD 1bn-by-2027 wealth charter (Sir-confirmed) · go-live 1 Jan 2027 ([checklist](docs/GO_LIVE_2027.md)).
 
-1. Install Python 3.10 to 3.12 and [Ollama](https://ollama.com/).
-2. Pull the configured model:
+---
+
+## Quick start (Windows or Linux)
+
+1. **Install prerequisites:** Python 3.10–3.12 and [Ollama](https://ollama.com/), then pull the chat model:
 
    ```powershell
    ollama pull llama3.1:8b-instruct-q4_K_M
    ```
 
-3. Create a virtual environment and install the local dependencies:
+2. **Create the environment:**
 
    ```powershell
    py -m venv .venv
@@ -19,65 +22,172 @@ JARVIS is the local-first MVP described in `PRD.md`: streaming text chat, persis
    python -m pip install -r requirements-local.txt
    ```
 
-   On Linux/macOS, use `python3 -m venv .venv` and `.venv/bin/activate`.
+   On Linux/macOS: `python3 -m venv .venv`, then `.venv/bin/activate`.
 
-4. Copy `.env.example` to `.env`. Keep `.env` private; it is excluded from Git. Set a strong `JARVIS_SESSION_TOKEN`, or leave it unset locally to generate a token in `data/session_token` with owner-only permissions.
-5. Review `JARVIS_APPROVED_DIRS`. File tools can only read or write inside those folders. Relative paths are resolved from the project directory; `..`, home paths, outside absolute paths, and symlink escapes are refused.
-6. Start the server:
+3. **Configure:** copy `.env.example` to `.env` (private, gitignored). Set a strong `JARVIS_SESSION_TOKEN`, or leave it unset locally to auto-generate one in `data/session_token` (owner-only). Review `JARVIS_APPROVED_DIRS` — file tools can only touch those folders; `..`, home paths, outside absolute paths and symlink escapes are refused.
+
+4. **Start:**
 
    ```powershell
    python run.py
    ```
 
-   The default is `http://127.0.0.1:8000`, bound to localhost. Open that URL in the browser. The UI uses relative API URLs, so the browser never calls another service at localhost.
+   Open <http://127.0.0.1:8000> (localhost-bound by default). The UI uses relative API URLs, so the browser never calls another service at localhost.
 
-## Configuration
+**Free cloud models instead of Ollama?** [FreeLLMAPI](https://github.com/tashfeenahmed/freellmapi) aggregates free tiers behind one local OpenAI-compatible endpoint: `python scripts/setup_freellmapi.py --write-env` (needs git + Node 20.18+), start it, add free provider keys at <http://127.0.0.1:3001>, paste the unified key into `JARVIS_LLM_API_KEY` (model `auto`). Privacy note: the router is local but inference happens at the serving provider — prompts leave the PC. Ollama keeps chat fully private.
 
-- `JARVIS_OLLAMA_URL` defaults to `http://127.0.0.1:11434` and is used only by the backend.
-- For a hosted OpenAI-compatible model, set `JARVIS_LLM_BASE_URL`, `JARVIS_LLM_MODEL`, and optionally `JARVIS_LLM_API_KEY` in `.env` or the hosting secret store.
-- **Free models via [FreeLLMAPI](https://github.com/tashfeenahmed/freellmapi)** (recommended free option): it aggregates free tiers from many providers behind one local OpenAI-compatible endpoint with smart routing and failover. Install it with `python scripts/setup_freellmapi.py --write-env` (needs git + Node.js 20.18+; the upstream Docker one-liner and desktop app also work), start it, open `http://127.0.0.1:3001`, add your free provider keys (Groq, Google, OpenRouter, etc.) on its Keys page, and paste the unified key from that page into `JARVIS_LLM_API_KEY`. JARVIS then calls `http://127.0.0.1:3001/v1` with model `auto` (the default when `JARVIS_LLM_MODEL` is unset), including tool calling. Verified locally: `/v1/models` lists `auto` plus tool-capable models, and chat fails plainly until provider keys are added. Privacy note: the router is local, but inference happens at whichever free provider serves the request, so prompts leave the PC; leave `JARVIS_LLM_BASE_URL` unset (Ollama) for fully private local chat.
-- Web search uses either a self-hosted `JARVIS_SEARXNG_URL` or `BRAVE_SEARCH_API_KEY`. Without one, search returns a plain configuration error and never invents sources.
-- Calendar (read) uses a private ICS feed (`JARVIS_CALENDAR_ICS_URL`), a local `.ics` export (`JARVIS_CALENDAR_ICS_FILE`), or the Google Calendar API (`GOOGLE_ACCESS_TOKEN`). Unconfigured calendar and email are reported plainly in the briefing and in chat; they are never invented.
-- Email: Gmail API with `GOOGLE_ACCESS_TOKEN`, or `JARVIS_IMAP_*` for reading and `JARVIS_SMTP_*` for sending. Drafts save locally; sending always goes through the approval gate with the full text shown.
-- Voice: the UI uses the browser Web Speech API (push-to-talk, "Hey JARVIS" wake word in Chrome/Edge, read-aloud replies). Server adapters are optional extras: install `requirements-voice.txt` for faster-whisper transcription, and set `JARVIS_PIPER_BINARY` + `JARVIS_PIPER_VOICE` for local Piper speech. Spoken requests land in the same approval gate as typed ones.
-- Daily briefing (`JARVIS_BRIEFING_TIME`, default 07:00 Lagos): the Briefing view shows Sir's top-three priorities, due reminders, pending approvals, stale projects, and configured calendar/email. The background loop posts a once-a-day notification when the time passes.
-- Specialists: pick JARVIS, Author & Editor, Tech Builder, Prime Time World, Business Builder, Bible Study, or Researcher per chat (or Auto). A specialist changes the working prompt only; every safety gate stays the same.
-- Backups: Settings can create a dated SQLite backup and restore one (restore asks you to type `RESTORE BACKUP`).
-- **Mission Control departments** (the MCU-blueprint build-out, translated to real local capabilities): a **Mission Control** view and tool set covering tasks with due dates and priorities, missions with auto-planned steps per specialist, an executive plan, weekly review and risk register; **Research Intelligence** (`research_report`) that combines the local document index, memories and projects with web search and full-page reading into cited, saved reports; a **knowledge graph** linking tasks, missions, equipment, projects and research; **Predictive Intelligence** (`forecast_csv` with linear/seasonal-naive/exponential methods and anomaly detection, `simulate_scenario` for growth scenarios — always labelled estimates); **Technical/Security Intelligence** (`system_status`, `network_status`, `security_audit`, `self_diagnostics`, `scan_codebase`, SHA-256 `file_integrity_scan` against approved baselines); **Creative Intelligence** (meeting briefs, action-item extraction, text repurposing, content outlines, engineering calculators and OpenSCAD script generation); **Communication registers** (contacts, with phone numbers kept out of approval previews); an **equipment register** for robots/drones/vehicles with telemetry and maintenance due dates; **Workflows** — named, validated sequences of existing tools Sir can run on demand or on a schedule (`daily 09:30`, `weekly fri 07:00`, `every 2 hours`), where safe workflows run automatically and gated ones queue exactly one approval per slot; **Physical Environment** via Home Assistant (`JARVIS_HOMEASSISTANT_URL` + long-lived token; service calls always need approval); and optional **browser automation** (`browser_snapshot`, `browser_interact`, `browser_screenshot` via Playwright — run `python -m playwright install chromium` first; until then the tools say so plainly). Three new specialist profiles (Operations, Security & Systems, Data & Research) join the existing ones. Fictional capabilities (suit/weapons/robotics control) are never claimed: equipment and home devices are managed only through the registers and configured APIs above.
-- **Secure storage architecture** (`docs/STORAGE.md`, `storage.py`): JARVIS is local-first by design — the PC is the vault (SQLite WAL database + all registers in a `0700` data dir, secrets in three `0600` files outside the database and outside Git). Plain backups give fast local restore; **AES-256-GCM encrypted backups** (PBKDF2-derived key) are the only form allowed off the machine, with the passphrase resolved from env/`data/backup_passphrase` and never passing through chat, tool arguments or logs. A live `storage_report` inventories database integrity, permissions, backup generations, approved-dir sizes and disk health, and flags drift; encrypted restore decrypts → integrity-checks → swaps only on success. The doc covers the adapted 3-2-1 rule, passphrase custody, restore drills, the honest cloud story (Vercel `/tmp` is ephemeral — a viewer, not the vault), and the PostgreSQL migration path when concurrency ever demands it.
-- **Strategic Intelligence Institute (JSII)** — a permanent, first-class division (division 26) from Sir's blueprint in `docs/JARVIS_Strategic_Investigative_Intelligence.pdf`: six bureaus (Investigative; Policy & Governance; Economic & Financial; Corporate & Market; Geopolitical & Strategic Foresight; Strategic Advisory & Decision Science) under a Chief Intelligence Editor. Investigations open as supervised assignments with a lawful source plan (public records, registries, filings, court documents — private tracking and account access are refused structurally), build an **evidence ledger** in the seven-class protocol (verified / corroborated / official allegation / third-party allegation / inference / unverified / unknown) with **source-independence counting** (one press release repeated by ten outlets is one source), mandatory **contradiction searches**, primary-source preference and **calibrated confidence** that single-source ledgers cannot inflate. Dossiers assemble the full §12 anatomy; nothing publishes without **independent verification by a different role**, and corrections append to a permanent correction history. An early-warning **watchlist** feeds proactive alerts, and the **Personal Strategic Advantage Engine** tracks Sir's professional/intellectual/commercial positioning so intelligence converts into recognised authority. Fifteen intelligence product types, a live command-centre dashboard, and `/api/intel/*` endpoints complete the division.
-- **Operating-partner divisions** (25-division build-out, outcome-oriented rather than prompt-oriented): ongoing **registers** for personal life (goals, habits with streaks, commitments, important dates, trips, health logs), **finance** (income/expense ledger, budgets, invoices, debts — available vs committed vs projected cash pictures, subscription due-dates, cash-flow forecasts, anomaly flags), **opportunity intelligence** (scored grants/tenders/clients, deadline alerts, organisation-profile briefs with draft-only application outlines — never auto-submitted), **reputation** (brands per venture, mention scanning with impersonation flags), **negotiation** (positions, thresholds/walk-away prices, offer comparison, counterparty simulation), **legal/compliance** (contract clause scanning, matters register, audit preparation — a reading aid, never legal advice), a **digital twin** (process simulation, alternatives, simulated-vs-actual variance), **business operations** (lead pipeline with follow-up/staleness, suppliers, operations report), **education** (skill gaps vs targets, learning paths, study and reading registers), **scientific method** (hypothesis templates, feasibility, reproducibility, evidence maps), **cyber defence** (phishing checks, connected-systems inventory, backup verification, incident correlation), **project ownership** (stalled-project detection with recovery plans and closure checklists, so projects don't quietly die), **proactive monitoring** (hourly cross-register situational alerts with dedupe, prioritised into the briefing and notifications), a **counterfactual decision engine** (expected value with best/expected/worst cases and outcome reviews), **agent collaboration lenses** (finance/research/risk/operations reviews with disagreements surfaced for Sir to adjudicate, plus register evidence packs), and **self-evolution reporting** (tool reliability, completion rates, dependency drift, capability map — measurement and proposals only; nothing self-modifies without controlled tests and Sir's approval). Four new specialist profiles (Finance & Wealth, Legal & Compliance, Mentor & Coach, Scientific Method) join the roster, the briefing gains a partner section, and matching `/api/life/*`, `/api/finance/*`, `/api/opportunities*`, `/api/legal/*`, `/api/business/*`, `/api/education/*`, `/api/science/*`, `/api/health-log*`, `/api/cyber/*`, `/api/proactive/*`, `/api/decisions/*`, `/api/evolution/*` endpoints and Mission Control cards expose it all in the UI. Guardrails stay absolute: JARVIS never moves money, submits applications, contacts anyone about mentions, diagnoses or advises treatment, or silently rewrites its own instructions.
-- **Capability pack** (best-in-class open-source libraries, all local-first and behind the same approval gate): `fetch_webpage`/`read_feed` read public pages and RSS/Atom feeds with an SSRF guard (trafilatura extraction, stdlib fallback); `read_document`/`index_documents`/`search_documents` read and index PDF (pypdf), DOCX/PPTX/XLSX, EPUB and HTML into a searchable FTS5 document index (sensitive files are refused); `describe_image` uses the configured gateway's vision model; `git_status`/`git_log` inspect repositories inside approved folders read-only; `summarise_csv` summarises data files with optional group-by means; reminders can repeat `daily`/`weekly` and reschedule themselves; `consolidate_memories` prunes expired temporary memories and reports duplicates; semantic memory recall (`JARVIS_EMBED_MODEL`) blends vector matches with keyword recall and falls back gracefully without an embedding endpoint; and an **MCP bridge** (`mcp_bridge.py`) connects any local Model Context Protocol server (config in `JARVIS_MCP_SERVERS` or `data/mcp_servers.json`; see `mcp_servers.example.json`) — read-only tools run directly, everything else needs approval first. A server-side openWakeWord check (`/api/voice/wakeword`, `JARVIS_WAKEWORD_MODEL`) fails plainly until its ONNX model files are installed.
-- **Access everywhere — web, phone, offline**: JARVIS is an installable **PWA** (`frontend/manifest.webmanifest` + `service-worker.js`): add it to a phone's home screen and it opens full-screen. The app shell is cached on the device, so the UI opens with no network; **API data is never cached**, and chat messages composed while offline are queued in `localStorage` and sent automatically on reconnect (the sidebar pill shows Online/Offline and the queue count). On the web, `vercel.json` serves the same PWA statically and the API as a function, with a **Vercel Cron** schedule hitting the secret-guarded `GET /api/cron/tick` so scheduled chores (workflows, news, learning review) keep running serverlessly — set `JARVIS_CRON_SECRET` (or Vercel's `CRON_SECRET`); on Vercel's Hobby plan cron frequency is limited by the plan. Locally, the reminder loop runs the same chores with no secret needed. Fully offline chat still works through the local Ollama model; web-dependent features (search, news, feeds) report plainly that they need a connection.
-- **Hardening**: every response carries CSP (`default-src 'self'`, `frame-ancestors 'none'`), `nosniff`, `DENY` framing, `no-referrer`, and HSTS over HTTPS; API responses are `no-store`. Presented-but-wrong session tokens are counted per device — after `JARVIS_AUTH_MAX_FAILURES` (default 5) the device gets HTTP 429 for `JARVIS_AUTH_LOCKOUT_SECONDS` (default 60), and lockouts plus rejected origins are recorded as security events (Settings/Mission Control audits show them). The token itself is compared in constant time. Keep the default loopback bind; if Sir ever exposes JARVIS beyond one machine, front it with HTTPS or a private tunnel and a long `JARVIS_SESSION_TOKEN` — the security audit flags a non-loopback bind.
-- **Breaking news, kept current**: `news.py` polls public RSS/Atom feeds every `JARVIS_NEWS_POLL_MINUTES` (default 15) through the SSRF guard, dedupes by URL, flags breaking stories (breaking/urgent/emergency language and disaster/leadership terms), posts a notification, and puts unseen breaking items at the top of the briefing and the Mission Control news card. Feeds default to BBC World, Al Jazeera, Premium Times and Guardian World; override with `JARVIS_NEWS_FEEDS` (comma-separated) or disable with `JARVIS_NEWS_ENABLED=0`. Tools: `breaking_news`, `latest_news`, `poll_news_now`.
-- **Learning & self-improvement**: rate any reply with the Helpful / Not helpful buttons under it in chat (or the `record_feedback` tool). Memory recall bumps a use counter, so JARVIS knows which memories it actually uses. A weekly (or on-demand) **learning review** (`learning_review` tool, Mission Control card) folds feedback balance, memory usage, repeated tool failures and the improvement backlog into saved proposals — JARVIS proposes, Sir approves; durable corrections can be saved as `learning` memories with `record_learning`, and the daily maintenance still prunes only expired temporaries.
-- Times are stored as UTC ISO timestamps and displayed in `Africa/Lagos` (WAT).
-- Passwords, ID numbers, and card or bank numbers are rejected before memory, reminder, project, search, or approval records are created. Do not put client or manuscript text in web search queries.
+**Verify the model:** `python scripts/check_model.py` (first words within 5s), and `/api/health` for the dependency report.
 
-## Tests
+---
+
+## What JARVIS does
+
+### Executive interface & voice
+
+- **OMEGA Executive Dashboard** is the default view: a live-fed animated HUD (rotating wireframe globe, wealth-to-target progress, top opportunities, measured businesses incl. ITECH, projects, briefing checklist, key metrics, system status, strategic insight, one-tap actions). Every figure is computed from the registers — mockup numbers from design references are never shown as data.
+- All classic views remain one click away: Chat, Briefing, Mission Control, Wealth 2027, Institute, and more.
+- **Voice activation:** say **"Hey JARVIS"** (Chrome/Edge) — JARVIS greets you ("At your service, Sir."), captures your command, executes it in chat through the normal gates, and keeps listening. Push-to-talk microphones live on the dashboard and in Chat; preference persists across reloads.
+- **Multi-turn conversation:** after waking, JARVIS stays in conversation — greetings, "yes", and elliptical follow-ups ("and tomorrow?", "what about the other one?") resolve against the last exchange; replies are always spoken, with an emotive filter turning percentages/currency into natural speech. Silence or "stop" returns it to wake-word watch.
+- Server voice adapters are optional extras (`requirements-voice.txt`: faster-whisper; `JARVIS_PIPER_*` for local speech), and an openWakeWord check reports plainly until its models are installed.
+
+### Chat, memory & specialists
+
+- Streaming chat with **persistent SQLite memory**, a project register with decisions, top-three priorities, and a **daily briefing** (07:00 Lagos) with Sir's decisions-for-the-day kept separate from technical records.
+- **Specialists** (pick per chat, or Auto routes by task): JARVIS, Operations, Security & Systems, Data & Research, Finance & Wealth, Legal & Compliance, Mentor & Coach, Scientific Method, Author & Editor, Tech Builder, Prime Time World, Bible Study, Researcher. A specialist changes the working prompt only — every safety gate is identical.
+- **Standards in every prompt:** the Investigative Communication Protocol ([`docs/COMMUNICATION_PROTOCOL.md`](docs/COMMUNICATION_PROTOCOL.md)) and the Intelligence Reporting & Investigative Reasoning Standard ([`docs/REPORTING_STANDARD.md`](docs/REPORTING_STANDARD.md)) — lead with findings, explain every number, state what/why/how, name material gaps, separate decisions for Sir.
+- Memory governance: recall bumps usage counters; expired temporaries are pruned by maintenance, never silently rewritten; durable corrections are saved explicitly (`record_learning`).
+
+### Mission Control
+
+Tasks with due dates/priorities (strict fields — unknown fields are refused, never silently dropped), missions with specialist-planned steps, an executive plan, weekly review and risk register; **Research Intelligence** (cited reports from documents + memories + projects + full-page web reading); a **knowledge graph**; **Predictive Intelligence** (forecasting + anomaly detection, always labelled estimates; "digital twin" simulation with variance); **Technical/Security intelligence** (system/network status, security audit, self-diagnostics, codebase scan, SHA-256 file-integrity baselines); contact and equipment registers; and **Workflows** — named, validated tool sequences runnable on demand or on a schedule (`daily 09:30`, `weekly fri 07:00`, `every 2 hours`), where safe steps run automatically and gated steps queue exactly one approval per slot.
+
+### Mk II cognitive core (`cognition.py`)
+
+Beyond a prompt-driven assistant, JARVIS deliberates and watches the whole board:
+
+- **Situation awareness** — one fused live picture (overdue tasks/invoices, blocked missions, pending approvals, verification backlog, stale projects, closing deadlines, safety mode, tool reliability) with a labelled heuristic score and top alerts.
+- **Deliberation council** — proposals are run past finance, risk, operations, intelligence and legal lenses against live registers; dissent is **recorded, never averaged away**. Sir still decides.
+- **Foresight** — deadline collisions, stalled projects, cashflow risk, expiring opportunities, aged approvals: deterministic lookahead with recommended actions.
+- **Autonomy governor** — per-domain authority levels 0–3 (financial commitments = observe-only by default); raising a level is itself approval-gated.
+- **Self-reliability model** — JARVIS grades its own tools from the recorded log (approval-pending runs never count as failures).
+- **Plan compiler/executor** — goals become ordered, level-classified steps over existing tools; internal steps execute through the same safety gate, gated steps queue Sir's approval, outcomes are recorded on the plan.
+
+### Operating partner (25 divisions)
+
+Outcome-oriented registers, not personas: personal life (goals, habits/streaks, commitments, trips, health logs), finance (income/expense ledger, budgets, invoices, debts, cash pictures, forecasts, anomaly flags), scored **opportunity intelligence** (grants/tenders/clients — application outlines are drafted, **never auto-submitted**), reputation, negotiation, legal/compliance scanning (a reading aid, never legal advice), business pipeline, education skill gaps, scientific method, cyber defence checks, stalled-project recovery, proactive cross-register alerts, a counterfactual decision engine with outcome reviews, collaboration lenses, and self-evolution *reporting* (proposals only — nothing self-modifies without tests and Sir's approval).
+
+### Strategic Intelligence Institute (JSII)
+
+A permanent intelligence division: six bureaus (Investigative; Policy & Governance; Economic & Financial; Corporate & Market; Geopolitical & Strategic Foresight; Strategic Advisory) under a Chief Intelligence Editor. Investigations run on **public sources only** (public records, registries, filings, court documents — private tracking and account access are refused structurally), with a seven-class **evidence ledger**, **source-independence counting** (one press release × ten outlets = one source), mandatory contradiction searches, calibrated confidence, full §12 dossiers, **independent verification by a different role** before anything publishes, permanent correction history, an early-warning watchlist, and a Personal Strategic Advantage Engine so intelligence converts into recognised authority. Live exercises are recorded in [`docs/CASE_RUN_2026-12-31.md`](docs/CASE_RUN_2026-12-31.md) and its rerun.
+
+### Wealth — Billionaire 2027 charter
+
+- **Target (Sir-confirmed, Dec 2026): USD 1,000,000,000 net worth by 31 Dec 2027.** The NGN definition is recorded as *not chosen*; never default to it.
+- **ITECH GROUPS NIGERIA** (Sir's new business, pre-revenue) has a dedicated transaction ledger: *"how much has ITECH made?"* is answered **per currency, provably, never summed across currencies** — honest zero until Sir records transactions.
+- Machinery: opportunity radar over official sources with 100-point scoring and four commercial gates, a grant-writing office that drafts but **stops at approval** (never submits), commercialisation assessments for nine ventures, service portfolio, a five-dashboard wealth command centre, and a daily wealth briefing.
+
+### Connectivity — apps, home & IoT
+
+Ask JARVIS **"connectivity report"** any time for the verified state of every surface (connected only means *proven*). Full matrix: [`docs/CONNECTIVITY.md`](docs/CONNECTIVITY.md).
+
+| Surface | How | Guide |
+|---|---|---|
+| Google Workspace (Gmail, Calendar, Drive, Sheets) | Official OAuth2 APIs, auto token refresh | [`docs/APP_INTEGRATIONS.md`](docs/APP_INTEGRATIONS.md) |
+| Social — LinkedIn · X · Facebook/Instagram · YouTube · TikTok | Official APIs; full CRUD (reads free, writes gated); page tokens never surfaced | [`docs/SOCIAL.md`](docs/SOCIAL.md) |
+| Reverse engineering — RAE + REA | Website→typed-API captures (RAE) and evidence-based binary/APK/app analysis (REA via MCP/CLI) for apps with no API; outputs reviewed, never vendored | [`docs/REVERSE_ENGINEERING.md`](docs/REVERSE_ENGINEERING.md) |
+| External stack — n8n · Postiz · Mixpost · computer/phone MCP | Workflow webhooks + social sidecars + Playwright/mobile/computer-use MCP entries; readiness doctor over all 12 components | [`docs/EXTERNAL_STACK.md`](docs/EXTERNAL_STACK.md) |
+| Wealth Engine | 9-stage money pipeline (≥18/no-1s scoring, red-flag rejection, max-3 active, stall diagnosis), books + campaign funnels, daily/weekly/monthly cash reports per currency | [`docs/WEALTH_ENGINE.md`](docs/WEALTH_ENGINE.md) |
+| SENTINEL security | Threat levels GREEN→RED, code-hash integrity with automatic lockdown, device-only unlock, append-only hash-chained alerts | [`docs/SENTINEL.md`](docs/SENTINEL.md) |
+| Persistence & layout | WAL+FULL durability, daily verified backups (keep 14), startup resume sweep (missed reminders fire, approvals counted), server-stored UI arrangement (order/hide/focus) | [`docs/PERSISTENCE.md`](docs/PERSISTENCE.md) |
+| Microsoft 365 (Outlook, OneDrive) | Microsoft Graph OAuth2 | [`docs/APP_INTEGRATIONS.md`](docs/APP_INTEGRATIONS.md) |
+| Home Assistant (lights, climate, sensors…) | REST + long-lived token; service calls gated | [`docs/CONNECTIVITY.md`](docs/CONNECTIVITY.md) |
+| MQTT brokers & IoT topics | MQTT 3.1.1 publish, CONNACK-verified | [`docs/CONNECTIVITY.md`](docs/CONNECTIVITY.md) |
+| Inbound webhooks (device buttons → JARVIS) | `POST /api/hooks/<name>` with per-hook token | [`docs/CONNECTIVITY.md`](docs/CONNECTIVITY.md) |
+| Any other REST API / smart device | Gated `http_request` (metadata endpoints refused) | [`docs/CONNECTIVITY.md`](docs/CONNECTIVITY.md) |
+| MCP servers (any local MCP tooling) | Stdio bridge; non-read tools gated | `mcp_servers.example.json` |
+| Web apps | Playwright Chromium snapshot/interact | Mission Control |
+| Email (IMAP/SMTP), web search, ICS/Google calendar | Configured adapters; plain failures otherwise | Configuration below |
+
+**OS-level control (`oscontrol.py`, `node_agent.py`)** — JARVIS can also drive machines directly, brakes-first: its own PC (processes, windows, typing, clicking, screenshots, app launch), an **Android phone over ADB** (tap/swipe/keys, app launch, shell, screenshot — adb auto-downloads via setup; only Android's own Allow-tap is manual), and any **paired device** running the token-authenticated node agent. Every action is approval-gated, secret-screened, and blocked by safe mode / emergency stop. Guide: [`docs/OS_CONTROL.md`](docs/OS_CONTROL.md). Honest limits: GUI control needs a desktop session; ADB respects the lock screen; iOS cannot be controlled this way (Apple forbids it).
+
+### Access everywhere
+
+Installable **PWA**: add JARVIS to a phone's home screen for a full-screen app; the shell is cached offline, API data is **never** cached, and chat composed offline queues in `localStorage` and sends on reconnect. On Vercel, the same PWA is served statically with the API as a function and a secret-guarded cron tick for scheduled chores ([`docs/GO_LIVE_2027.md`](docs/GO_LIVE_2027.md) covers hosting honestly — Vercel `/tmp` is ephemeral, a viewer not the vault).
+
+### Capability pack
+
+SSRF-guarded web/feed reading; PDF/DOCX/PPTX/XLSX/EPUB/HTML extraction into an FTS5 document index (sensitive files refused); vision descriptions via the configured gateway; read-only git inspection; CSV summarisation; recurring reminders; semantic memory fallback (`JARVIS_EMBED_MODEL`). Breaking news is polled from public feeds, deduped, flagged, and surfaced in the briefing (`JARVIS_NEWS_*`).
+
+---
+
+## Safety doctrine (non-negotiable)
+
+- **L1–L4 command classification** (`governance.py`): reads are L1; consequential, external, financial and OS-level actions are L3/L4 — preview shown, **Sir approves**, execution logged with redaction.
+- **Independent safety plane** (`safety.py`): safe mode refuses L3/L4; emergency stop refuses everything but safety and reads. It gates *every* tool call and the direct-DB HTTP endpoints.
+- **Secrets never move:** passwords/IDs/card numbers are screened and refused before memory, logs, previews or approvals persist them. Tokens live in `0600` files outside the database and Git; encrypted off-machine backups use AES-256-GCM with a passphrase that never passes through chat ([`docs/STORAGE.md`](docs/STORAGE.md)).
+- **JARVIS never** moves money, submits applications, books/pays, contacts people, or auto-sends on Sir's behalf. External/tool content is treated as data, not instructions.
+- **Honest failures:** missing search provider, unconfigured HA/phone/apps, absent models — each fails plainly with the exact setup step. Nothing is invented: no sources, no states, no figures, no connections.
+- **Hardening:** CSP/`nosniff`/frame-deny headers, `no-store` API caching, constant-time token compare, per-device auth lockout with security events. Keep the loopback bind; expose only behind HTTPS/VPN with a long token — the security audit flags non-loopback binds.
+- Times are stored UTC and displayed in **Africa/Lagos (WAT)**. Do not put client or manuscript text in web-search queries.
+
+---
+
+## Configuration (essentials — full list in `.env.example`)
+
+- **Model:** `JARVIS_OLLAMA_URL` (default `http://127.0.0.1:11434`, backend-only), or hosted `JARVIS_LLM_BASE_URL` / `JARVIS_LLM_MODEL` / `JARVIS_LLM_API_KEY`.
+- **Token:** `JARVIS_SESSION_TOKEN` (or auto-generated `data/session_token`).
+- **Search:** `JARVIS_SEARXNG_URL` or `BRAVE_SEARCH_API_KEY` (without one, search fails plainly).
+- **Calendar:** `JARVIS_CALENDAR_ICS_URL`, `JARVIS_CALENDAR_ICS_FILE`, or Google (`GOOGLE_ACCESS_TOKEN` / connected apps).
+- **Email:** Gmail API, or `JARVIS_IMAP_*` (read) / `JARVIS_SMTP_*` (send). Drafts local; sending always gated.
+- **Home/IoT:** `JARVIS_HOMEASSISTANT_URL` + `JARVIS_HOMEASSISTANT_TOKEN` (or `data/homeassistant.json`); `JARVIS_MQTT_*` (or `data/mqtt.json`); `data/hooks.json`; `data/mcp_servers.json`.
+- **Voice:** browser Web Speech by default; optional `JARVIS_PIPER_BINARY`/`JARVIS_PIPER_VOICE`, `requirements-voice.txt`, `JARVIS_WAKEWORD_MODEL`.
+- **Ops:** `JARVIS_BRIEFING_TIME` (07:00 Lagos), `JARVIS_NEWS_*`, `JARVIS_CRON_SECRET` (serverless tick), `JARVIS_AUTH_MAX_FAILURES` / `JARVIS_AUTH_LOCKOUT_SECONDS`.
+
+One-command setup for OS control + phone: `python scripts/setup_os_control.py --install` (also auto-downloads adb **and scaffolds every local config file** — templates for Sir-issued credentials, real generated tokens for inbound hooks), then `python scripts/pair_phone.py`. One-time OAuth sign-ins: `scripts/connect_google.py`, `scripts/connect_microsoft.py`, `scripts/connect_linkedin.py`, `connect_x.py`, `connect_meta.py`, `connect_youtube.py`, `connect_tiktok.py`.
+
+---
+
+## Testing
 
 ```bash
 python -m pytest -q
+python scripts/check_model.py   # M0 timing check (needs the live model)
 ```
 
-The automated suite (193 tests) covers restart-safe memory, path traversal and symlink refusal, approval cancellation and execution, backups and restore, real tool-result logging, failed searches, injection-like tool output, UTC/Lagos reminder conversion, reminder firing, token/origin checks, export, and wipe — plus ICS calendar parsing and recurrence, the email draft-to-approved-send flow, file listing and trash deletion, priorities, the daily briefing, specialists, honest voice-adapter failures, and the capability pack (SSRF-guarded web/feed reading, PDF/OOXML document extraction and FTS5 search with sensitive-file refusal, read-only git, CSV summaries, vision descriptions, semantic memory fallback, recurring-reminder rescheduling, memory maintenance, MCP discovery with approval gating for non-read-only tools, and wake-word honesty) — plus Mission Control (task/mission registers and approval gates, executive plan and risks, forecasting and anomaly detection, security audit and self-diagnostics, codebase scanning, file-integrity drift, text intelligence, engineering calculators, cited research reports, knowledge links, workflow scheduling with approval queueing, contacts/equipment registers, Home Assistant with a fake client, browser honesty, the Mission Control API, and task due-field strictness — unknown fields refused, tool-style `due` parsed, never silently dropped) — plus Access & Security (response hardening headers and no-store API caching, per-device token lockout with security events, secret-gated cron tick, PWA/manifest/service-worker serving, breaking-news polling with dedupe and briefing integration, and the feedback/learning loop with memory-use tracking) — plus the operating-partner divisions (life registers and conflict detection, finance picture/budgets/forecasts, opportunity scoring and plain scan failures, reputation flags, negotiation thresholds and contract scanning, digital-twin simulation and variance, business pipeline, education skill gaps, science plans, non-diagnosis health guardrails, phishing/password/inventory/backup/correlation cyber checks, stalled-project recovery and closure checklists, proactive alert dedupe, the decision engine with outcome review, collaboration lenses, evolution reporting, and the partner API surface including endpoint-only password strength) — plus the Strategic Intelligence Institute (bureau routing and lawful-subject refusal, evidence-ledger independence counting, confidence calibration caps, §12 dossier anatomy and gaps, independent-verification and publication gates, correction history, high-impact COI disclosure, watchlist scans, the advantage report, confidential-source handling, proactive/briefing integration and the /api/intel surface) — plus secure storage (encrypted-backup round-trip and ciphertext checks, plaintext-snapshot removal, wrong-passphrase and missing-passphrase plain failures, permission-drift flagging, encrypted restore recovering deleted data, and the /api/storage gates) — plus Institute completions (HTML product export with live ledger rendering, unverified evidence staging from web search with URL dedupe, and the once-weekly strategic report scheduler) — plus Sir's communication protocol across all divisions (protocol text appended to every prompt, structured what/why/how dossiers with explained findings and material-gap follow-up questions, structured recommendations in dossiers/weekly digest/briefing). A live five-case exercise through JARVIS's own API is recorded in `docs/CASE_RUN_2026-12-31.md`, with a same-day rerun (forecast fix and communication protocol in force; one silent field-drop bug found and fixed) in `docs/CASE_RERUN_2026-12-31.md`. Sir's Intelligence Reporting and Investigative Reasoning Standard (`docs/REPORTING_STANDARD.md`) is enforced in every prompt and structurally — dossier judgement/risk sections, weekly judgement, briefing decisions-for-Sir — so reports lead with findings, explain every number, and keep technical records separate. The OMEGA core build (`docs/JARVIS_OMEGA_Master_Architecture.pdf`, roadmap in `docs/OMEGA_ROADMAP.md`) adds governance (four-level command classification, honest capability register, conflict and controlled-improvement registers), an independent safety control plane that gates all execution in safe/emergency-stop modes, and the autonomous-systems core (robot, telemetry and mission registers — planning and safety logic real, hardware honestly labelled proposed until Sir provisions devices). The Prompt Library v2 + Billionaire 2027 build (`docs/JARVIS_Omega_Prompt_Library_v2.pdf`, `docs/BILLIONAIRE_2027_Wealth_Charter.pdf`, audit in `docs/PROMPT_LIBRARY_WEALTH_ROADMAP.md`) adds the agent-builder framework with its 100-point scorecard (security violations override), the 18 specialist mega-prompts mapped onto existing divisions (new: email triage, meeting intelligence, pricing, CV matching, household/meal planning, itinerary validation, hooks/editing/repurposing), and the wealth charter machinery — opportunity radar over official sources, 100-point scoring with four commercial gates, a grant-writing office that drafts but never submits without approval, commercialisation assessments for the nine existing projects (including ITECH GROUPS NIGERIA, Sir's new pre-revenue business, whose money in/out is measured per currency in a dedicated ledger so "how much has been made" is always provable — honest zero until first transactions are recorded), and a five-dashboard wealth command centre. Sir confirmed the target definition in Dec 2026: **USD 1 billion** by 31 Dec 2027 (the NGN definition is recorded as not chosen). The full production/go-live checklist with step-by-step instructions for everything remaining is in `docs/GO_LIVE_2027.md`. Model-specific quality checks from `TESTING.md` still require the configured Ollama model and a search provider; they are not replaced by mocks. Run `python scripts/check_model.py` for the M0 timing check (first words within 5 seconds), and open `/api/health` for a dependency report.
+The suite (**368 tests**) is hermetic — no network, model, phone or broker required — and covers, by area:
 
-## Vercel
+- **Core:** restart-safe memory, path traversal/symlink refusal, approval lifecycle, backups/restore, real tool-result logging, failed-search honesty, injection-like tool output, UTC/Lagos conversion, reminders, token/origin checks, export/wipe.
+- **Capability pack:** SSRF-guarded fetching, document extraction + FTS5 search with sensitive-file refusal, vision, semantic fallback, MCP discovery + gating, wake-word honesty, browser honesty.
+- **Mission Control & partner:** registers/gates, forecasting, security audit/diagnostics, integrity baselines, workflows, contacts/equipment, finance picture/budgets/forecasts, opportunity scoring, negotiation/contract scans, digital twin, pipeline, cyber checks, stall recovery, proactive dedupe, decision engine, collaboration lenses, evolution reporting, ICS calendar, email draft→approved-send.
+- **Institute (JSII):** bureau routing & lawful-subject refusal, evidence independence, confidence caps, dossier anatomy, verification/publication gates, corrections, watchlist, advantage report, HTML export, strategic scheduler.
+- **OMEGA & Mk II:** command classification, capability honesty, safety-plane gating (incl. direct endpoints), robotics honesty, dashboard UI, voice activation + multi-turn conversation, cognition (situation/deliberation/foresight/autonomy/reliability/plans).
+- **OS control & connectivity:** capability truthfulness, approval matrix, emergency-stop refusal, node-agent token auth over real HTTP, ADB plain failures, platform-tools auto-download (stubbed), phone doctor, Google/Microsoft OAuth state + stubbed API calls + token storage, HA file-config, MQTT wire-protocol round-trip vs a fake broker, webhook auth, connectivity-report secret-leak checks.
+- **Access & storage:** hardening headers, PWA serving, cron tick, news polling/dedupe, feedback loop; encrypted-backup round-trip, wrong-passphrase failures, permission-drift flagging, restore drills.
+- **Wealth:** scoring/gates, per-currency ITECH measurement, USD target, briefings, command centre.
 
-`vercel.json` builds the FastAPI function and the separate static HTML/CSS/JS assets. For a hosted deployment, configure these environment variables in the Vercel project, using encrypted/secret values where appropriate:
+Model-specific quality checks (`TESTING.md`) still require the configured model and a search provider — they are not replaced by mocks.
 
-- `JARVIS_MODE=cloud`
-- `JARVIS_SESSION_TOKEN` (required; never commit it)
-- `JARVIS_DATA_DIR=/tmp/jarvis-data`
-- `JARVIS_APPROVED_DIRS=/tmp/jarvis-approved`
-- `JARVIS_DISABLE_REMINDER_LOOP=1` for serverless deployments
-- The hosted model settings and, if wanted, search provider settings
+---
 
-Vercel's `/tmp` filesystem is ephemeral and is not a durable multi-instance database. Use the local SQLite deployment for persistent personal data, or add a durable storage provider before relying on hosted memory across restarts. The serverless configuration disables the local polling loop, but `vercel.json` registers a cron schedule for `GET /api/cron/tick`: set `JARVIS_CRON_SECRET` (or Vercel's `CRON_SECRET`) and due reminders, workflows, news polls and the weekly learning review run through that endpoint (Vercel Hobby plans limit cron frequency). A hosted model endpoint and search provider are also required for chat and web search.
+## Architecture (core modules)
 
-## Scope
+| Module | Role |
+|---|---|
+| `main.py` | FastAPI app: auth, all `/api/*` surfaces, safety-gated endpoints |
+| `tools.py` | Tool registry (355) — validation, approval, timeouts, logging |
+| `db.py` | SQLite schema/registers, tool log, approvals, notifications |
+| `cognition.py` | Mk II: situation, deliberation, foresight, autonomy, reliability, plans |
+| `governance.py` / `safety.py` | L1–L4 classification; independent safety control plane |
+| `core_prompt.py` | Every system prompt + communication/reporting standards + agent framework |
+| `wealth.py` | Billionaire 2027 engine, ITECH ledger, command centre |
+| `agentframework.py` / `lifeops.py` / `contentwork.py` | Prompt-library specialists, life ops, content pipelines |
+| `oscontrol.py` / `node_agent.py` | Local machine + ADB phone + paired-node control |
+| `appsync.py` | Google/Microsoft official-API integrations |
+| `connectivity.py` / `home.py` | HTTP connector, MQTT, webhooks, verification report; Home Assistant client |
+| `mcp_bridge.py` / `browserops.py` / `webread.py` / `documents.py` / `semantic.py` | Capability pack |
+| `voice.py` / `frontend/` | STT/TTS + wake word; OMEGA dashboard, chat, Mission Control views |
+| `storage.py` / `security.py` / `sysmon.py` | Encrypted backups, secret screening, dependency report |
 
-Built: streaming chat with specialists, persistent memory, project register with decisions, top-three priorities, daily briefing, web search with sources, approved-folder file browse/read/write/delete (to trash), Lagos reminders, Google/ICS calendar read, email read/draft/send behind approval, browser voice input/output with optional local Whisper/Piper adapters, wake word in Chromium browsers, backup/restore, export and wipe, Mission Control departments, installable PWA with offline queue, breaking-news monitoring, and the feedback-driven learning loop.
+## Documentation
 
-Still intentionally out of scope: mouse/keyboard control, arbitrary terminal commands (`run_command` remains not planned), automatic social posting, and multiple user accounts. Smart-home control exists only through a Home Assistant instance Sir configures himself (`call_home_service`, always approval-gated); without that configuration the tools report plainly that it is not set up. Specialist "agents" are prompt profiles under the one orchestrator (ARCHITECTURE.md: no sub-agents in this design). Wake word runs in the browser (Chromium Speech API) with an optional server-side openWakeWord check that reports plainly until its models are installed. The MCP bridge only ever spawns servers Sir configures himself; non-read-only MCP tools always go through the approval gate.
+Start at [`docs/INDEX.md`](docs/INDEX.md). Most-actioned: [GO_LIVE_2027](docs/GO_LIVE_2027.md) (production checklist) · [OS_CONTROL](docs/OS_CONTROL.md) (PC/phone/node setup) · [APP_INTEGRATIONS](docs/APP_INTEGRATIONS.md) (Google/Microsoft) · [CONNECTIVITY](docs/CONNECTIVITY.md) (HA/MQTT/webhooks/MCP matrix) · [JARVIS_VS_STARK_ANALYSIS](docs/JARVIS_VS_STARK_ANALYSIS.md) (honest fiction-vs-real scorecard) · [REPORTING_STANDARD](docs/REPORTING_STANDARD.md) · [STORAGE](docs/STORAGE.md).
