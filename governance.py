@@ -65,7 +65,8 @@ def classify_tool(name: str, approval: bool | None = None) -> int:
                 "os_window_list", "phone_status", "phone_info", "node_status",
                 "phone_doctor", "google_status", "microsoft_status",
                 "gmail_search", "gmail_read", "gcal_list", "gdrive_list",
-                "gdrive_search", "gsheets_read", "outlook_list", "onedrive_list"):
+                "gdrive_search", "gsheets_read", "outlook_list", "onedrive_list",
+                "mqtt_status", "connectivity_report", "hook_list"):
         return 1
     if lower.startswith(_READ_PREFIXES) or lower in {"status", "report", "overview", "summary"}:
         return 1

@@ -2866,6 +2866,7 @@ def _restore_encrypted_backup(args):
 def _fw_call(fn, *a, **kw):
     import appsync
     import cognition
+    import connectivity
     import contentwork
     import lifeops
     import oscontrol
@@ -2875,7 +2876,7 @@ def _fw_call(fn, *a, **kw):
         return fn(*a, **kw)
     except (wealth.WealthError, lifeops.LifeOpsError,
             cognition.CognitionError, oscontrol.OSControlError,
-            appsync.AppSyncError,
+            appsync.AppSyncError, connectivity.ConnectivityError,
             contentwork.ContentError, ValueError) as exc:
         raise ToolError(str(exc)) from exc
 
@@ -3583,6 +3584,51 @@ def _onedrive_list(args):
     import appsync
 
     return _tool_result(True, _fw_call(appsync.onedrive_list, args.get("folder_path") or ""))
+
+
+# ---- External connectivity: HA single entity, HTTP, MQTT, hooks, report ----
+
+def _get_home_entity(args):
+    import home
+
+    try:
+        return _tool_result(True, home.get_entity(args.get("entity_id", "")))
+    except home.HomeAssistantError as exc:
+        raise ToolError(str(exc)) from exc
+
+
+def _connectivity_report(_args):
+    import connectivity
+
+    return _tool_result(True, _fw_call(connectivity.connectivity_report))
+
+
+def _mqtt_status(_args):
+    import connectivity
+
+    return _tool_result(True, _fw_call(connectivity.mqtt_status))
+
+
+def _mqtt_publish(args):
+    import connectivity
+
+    return _tool_result(True, _fw_call(
+        connectivity.mqtt_publish, args.get("topic", ""), args.get("payload", ""),
+        bool(args.get("retain"))))
+
+
+def _http_request(args):
+    import connectivity
+
+    return _tool_result(True, _fw_call(
+        connectivity.http_request, args.get("method") or "GET", args.get("url", ""),
+        args.get("headers") or None, args.get("body") or None))
+
+
+def _hook_list(_args):
+    import connectivity
+
+    return _tool_result(True, _fw_call(connectivity.hook_list))
 
 
 # ---- Registry ----
@@ -5783,6 +5829,38 @@ TOOLS: dict[str, dict[str, Any]] = {
         "description": "List a OneDrive folder's items (Microsoft Graph): name, size, modified, folder/file. Empty path = root.",
         "parameters": _schema({"folder_path": {"type": "string"}}, []),
         "handler": _onedrive_list, "approval": False, "timeout": 30.0,
+    },
+    # ---- External connectivity verification + universal connectors ----
+    "get_home_entity": {
+        "description": "Read one Home Assistant entity's full state + attributes (e.g. sensor.kitchen_temperature). Plain failure when HA is unconfigured/unreachable — never an invented state.",
+        "parameters": _schema({"entity_id": {"type": "string", "minLength": 1}}, ["entity_id"]),
+        "handler": _get_home_entity, "approval": False, "timeout": 15.0,
+    },
+    "connectivity_report": {
+        "description": "Verify every external surface JARVIS can reach — Home Assistant, Google/Microsoft apps, Android phone, paired node, MQTT brokers, MCP servers, browser automation, email, inbound webhooks, server wake word, web search — each with its honest state (connected/configured/not_configured) and the exact setup step when missing. This is the 'can you connect to X?' answer, from live checks.",
+        "parameters": _schema({}, []), "handler": _connectivity_report, "approval": False, "timeout": 60.0,
+    },
+    "mqtt_status": {
+        "description": "MQTT broker configuration state (host/port/client, username set?) from env or data/mqtt.json — never exposes the password. Publishing does the live connect check.",
+        "parameters": _schema({}, []), "handler": _mqtt_status, "approval": False, "timeout": 10.0,
+    },
+    "mqtt_publish": {
+        "description": "Publish a message to an MQTT broker (QoS 0, live CONNACK-verified) — drives IoT actuators, automations and device shadows that listen on topics. Requires Sir's approval (it changes the physical/digital world).",
+        "parameters": _schema({
+            "topic": {"type": "string", "minLength": 1}, "payload": {"type": "string"},
+            "retain": {"type": "boolean"}}, ["topic", "payload"]),
+        "handler": _mqtt_publish, "approval": True, "timeout": 30.0,
+    },
+    "http_request": {
+        "description": "Call any HTTP(S) API or smart-device endpoint (Shelly/Tasmota/ESPHome/REST services) with method, headers and body; returns status + body (non-2xx as data). URL credentials and cloud-metadata endpoints are refused; 20s/200KB caps. Requires Sir's approval — the universal external-app connector.",
+        "parameters": _schema({
+            "method": {"type": "string"}, "url": {"type": "string", "minLength": 1},
+            "headers": {"type": "object"}, "body": {"type": "string"}}, ["url"]),
+        "handler": _http_request, "approval": True, "timeout": 40.0,
+    },
+    "hook_list": {
+        "description": "List inbound webhook hooks Sir configured in data/hooks.json (name + description only — tokens never shown). IoT devices/HA automations POSTing to /api/hooks/<name> with the hook token become JARVIS notifications.",
+        "parameters": _schema({}, []), "handler": _hook_list, "approval": False, "timeout": 10.0,
     },
 }
 

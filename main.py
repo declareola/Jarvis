@@ -2507,6 +2507,24 @@ def create_app() -> FastAPI:
     def microsoft_status_endpoint():
         return _tool_get("microsoft_status", {})
 
+    @app.get("/api/connectivity/report", dependencies=[Depends(auth)])
+    def connectivity_report_endpoint():
+        return _tool_get("connectivity_report", {})
+
+    @app.post("/api/hooks/{name}")
+    async def hook_receive_endpoint(name: str, request: Request):
+        # Inbound IoT/webhook receiver: devices authenticate with their own
+        # per-hook token (data/hooks.json), NOT the JARVIS session token.
+        # Verified events land as notifications; payload secrets are withheld.
+        import connectivity
+
+        token = request.headers.get("X-Hook-Token", "")
+        raw = (await request.body())[:8192].decode("utf-8", "replace")
+        try:
+            return connectivity.record_hook(name, token, raw)
+        except connectivity.ConnectivityError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+
     @app.post("/api/life/pricing", dependencies=[Depends(auth)])
     def price_analysis_endpoint(body: dict[str, Any]):
         return _tool_post("price_analysis", body)

@@ -132,6 +132,9 @@ DEFAULT_POLICIES = {
     "os_control": (2, "OS-level actions on PC/phone/node always need Sir per action; reads are internal."),
     "google_apps": (2, "Google writes (send/create/append) need Sir per action; reads internal once authorised."),
     "microsoft_apps": (2, "Microsoft reads internal once authorised."),
+    "home_automation": (2, "Home Assistant service calls need Sir per action; entity reads internal."),
+    "mqtt_iot": (2, "MQTT publishes need Sir per action; inbound hooks only record notifications."),
+    "external_http": (2, "Generic HTTP calls need Sir per action (universal connector, metadata endpoints refused)."),
 }
 
 
