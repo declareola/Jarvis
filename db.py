@@ -641,6 +641,62 @@ CREATE TABLE IF NOT EXISTS commercialisation_assessments (
     created_at TEXT NOT NULL, updated_at TEXT NOT NULL
 );
 
+-- SENTINEL (docs/SENTINEL.md): append-only, hash-chained security events.
+-- Rows are never updated/deleted by any tool; prev_hash chains tampering out.
+CREATE TABLE IF NOT EXISTS sentinel_events (
+    id TEXT PRIMARY KEY, level TEXT NOT NULL, source TEXT NOT NULL DEFAULT '',
+    detail TEXT NOT NULL DEFAULT '', blocked TEXT NOT NULL DEFAULT '',
+    sir_action TEXT NOT NULL DEFAULT '', prev_hash TEXT NOT NULL DEFAULT '',
+    hash TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_sentinel_created ON sentinel_events(created_at);
+-- WEALTH ENGINE (docs/WEALTH_ENGINE.md): Sir's hunter profile (singleton),
+-- the 9-stage opportunity pipeline with 1-5 component scores, honest
+-- attempts log, and the books income stream. Amounts stay estimates until
+-- business_transactions prove cash (per-currency, never summed).
+CREATE TABLE IF NOT EXISTS wealth_profile (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    weekly_hours REAL, starting_budget REAL, budget_currency TEXT NOT NULL DEFAULT 'NGN',
+    income_target REAL, target_date TEXT NOT NULL DEFAULT '', risk_limit TEXT NOT NULL DEFAULT '',
+    assets_contacts TEXT NOT NULL DEFAULT '', wont_do TEXT NOT NULL DEFAULT '',
+    skills_notes TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS engine_opportunities (
+    id TEXT PRIMARY KEY, title TEXT NOT NULL, sector TEXT NOT NULL DEFAULT '',
+    stage TEXT NOT NULL DEFAULT 'verify', status TEXT NOT NULL DEFAULT 'queued',
+    score_demand INTEGER NOT NULL DEFAULT 0, score_ability INTEGER NOT NULL DEFAULT 0,
+    score_access INTEGER NOT NULL DEFAULT 0, score_profit INTEGER NOT NULL DEFAULT 0,
+    score_speed INTEGER NOT NULL DEFAULT 0, engine_score INTEGER NOT NULL DEFAULT 0,
+    expected_value REAL, currency TEXT NOT NULL DEFAULT 'NGN', cost_estimate REAL,
+    next_action TEXT NOT NULL DEFAULT '', owner TEXT NOT NULL DEFAULT 'JARVIS',
+    due_at TEXT, stop_limit TEXT NOT NULL DEFAULT '', buyer TEXT NOT NULL DEFAULT '',
+    offer TEXT NOT NULL DEFAULT '', price_notes TEXT NOT NULL DEFAULT '',
+    red_flags TEXT NOT NULL DEFAULT '', diagnosis TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_engine_opps_status ON engine_opportunities(status);
+CREATE TABLE IF NOT EXISTS engine_attempts (
+    id TEXT PRIMARY KEY, opportunity_id TEXT NOT NULL, outcome TEXT NOT NULL DEFAULT '',
+    note TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS engine_campaigns (
+    id TEXT PRIMARY KEY, offer TEXT NOT NULL, platform TEXT NOT NULL DEFAULT '',
+    audience TEXT NOT NULL DEFAULT '', hook TEXT NOT NULL DEFAULT '',
+    asset TEXT NOT NULL DEFAULT '', call_to_action TEXT NOT NULL DEFAULT '',
+    timing TEXT NOT NULL DEFAULT '', viewers INTEGER NOT NULL DEFAULT 0,
+    leads INTEGER NOT NULL DEFAULT 0, customers INTEGER NOT NULL DEFAULT 0,
+    repeat_customers INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS engine_books (
+    id TEXT PRIMARY KEY, title TEXT NOT NULL, reader TEXT NOT NULL DEFAULT '',
+    promise TEXT NOT NULL DEFAULT '', cover_notes TEXT NOT NULL DEFAULT '',
+    description TEXT NOT NULL DEFAULT '', keywords TEXT NOT NULL DEFAULT '',
+    price REAL, currency TEXT NOT NULL DEFAULT 'NGN', channels TEXT NOT NULL DEFAULT '',
+    launch_plan TEXT NOT NULL DEFAULT '', promo_plan TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'concept', created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+
 -- Per-business money measurement (ITECH GROUPS NIGERIA etc.): every recorded
 -- in/out flow so "how much has been made" is provable from records, per currency.
 CREATE TABLE IF NOT EXISTS business_transactions (
@@ -1281,6 +1337,8 @@ DATA_TABLES = [
     "wealth_positions", "wealth_target", "commercialisation_assessments",
     "business_transactions",
     "autonomy_policies", "deliberation_records", "plan_records",
+    "sentinel_events", "wealth_profile", "engine_opportunities",
+    "engine_attempts", "engine_books", "engine_campaigns",
 ]
 
 

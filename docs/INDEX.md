@@ -20,6 +20,8 @@ documentation. Each entry notes where the blueprint is implemented.
 | [SOCIAL.md](SOCIAL.md) | Social platforms CRUD: LinkedIn, X, Facebook/Instagram, YouTube, TikTok via official APIs — per-platform developer-app setup, connect scripts, approval/audit realities, and safety notes (page tokens never surfaced). |
 | [REVERSE_ENGINEERING.md](REVERSE_ENGINEERING.md) | Apps with no API: RAE website→typed-API captures and REA (MCP/CLI) evidence-based analysis of binaries/APKs/Electron/network — connector ladder, workflows, Node/provider requirements, secret handling and responsible-use boundaries. |
 | [EXTERNAL_STACK.md](EXTERNAL_STACK.md) | Sir's open-source stack: n8n workflows, Postiz/Mixpost social sidecars, Open Computer Use, Ari VoiceCommand, mobile-mcp, Playwright MCP, Home Assistant + ha-mcp, openWakeWord/faster-whisper, Xiaozhi ESP32 — JARVIS wiring, install automation, and honest component states. |
+| [WEALTH_ENGINE.md](WEALTH_ENGINE.md) | Wealth Engine: 9-stage opportunity pipeline with spec scoring (≥18, no 1s), red-flag rejection, max-3 active discipline, stall diagnosis, books + social funnels, and daily/weekly/monthly recorded-cash reports. |
+| [SENTINEL.md](SENTINEL.md) | SENTINEL security: GREEN→RED threat levels, prompt/code integrity hashing with automatic lockdown, device-only unlock, hash-chained alert log, and the RED incident playbook. |
 
 To make a filed document searchable inside JARVIS itself, copy it into an
 approved folder (`JARVIS_APPROVED_DIRS`) and run the document indexer

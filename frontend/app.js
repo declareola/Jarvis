@@ -1852,17 +1852,19 @@
     const box = $('#guard-output');
     if (!box) return;
     try {
-      const [legal, rep, inv] = await Promise.all([
+      const [legal, rep, inv, sentinel] = await Promise.all([
         api('/api/legal/matters?status=open').catch(() => ({ matters: [] })),
         api('/api/reputation/report').catch(() => ({ brands: [] })),
         api('/api/cyber/inventory').catch(() => ({ items_total: 0 })),
+        api('/api/sentinel/status').catch(() => null),
       ]);
       const matters = (legal.matters || []).slice(0, 5).map(m => `${esc(m.title)}${m.deadline_at ? ' (' + esc(timeShort(m.deadline_at)) + ')' : ''}`).join(' · ');
       const flagged = (rep.brands || []).flatMap(b => (b.flagged_suspicious || []).map(m => m.title)).slice(0, 3);
       box.innerHTML =
         `<div class="item-meta">Open legal matters: <strong>${esc((legal.matters || []).length)}</strong>${matters ? ` — ${matters}` : ''}</div>`
         + `<div class="item-meta" style="margin-top:4px">Brands tracked: <strong>${esc((rep.brands || []).length)}</strong>${flagged.length ? ` · Suspicious mentions: ${flagged.map(esc).join(' · ')}` : ''}</div>`
-        + `<div class="item-meta" style="margin-top:4px">Connected-systems inventory: <strong>${esc(inv.items_total ?? 0)}</strong> item(s)${(inv.reviews_overdue || []).length ? ` · ${esc(inv.reviews_overdue.length)} review(s) overdue` : ''}</div>`;
+        + `<div class="item-meta" style="margin-top:4px">Connected-systems inventory: <strong>${esc(inv.items_total ?? 0)}</strong> item(s)${(inv.reviews_overdue || []).length ? ` · ${esc(inv.reviews_overdue.length)} review(s) overdue` : ''}</div>`
+        + (sentinel ? `<div class="item-meta" style="margin-top:4px">Sentinel: <strong>${esc(sentinel.level)}</strong>${sentinel.lockdown?.active ? ' · <span class="tag warn">LOCKDOWN</span>' : ''}${sentinel.blind ? ' · blind to code tampering (no baseline)' : ''} — ${esc(sentinel.detail || '')}</div>` : '');
     } catch (err) { box.innerHTML = `<div class="empty">${esc(err.message)}</div>`; }
   }
   async function refreshProactiveCard() {

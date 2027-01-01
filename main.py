@@ -206,6 +206,13 @@ def _run_due_chores() -> dict[str, Any]:
                                     "notifications_sent": scan.get("notifications_sent", 0)}
     except Exception as exc:  # noqa: BLE001
         results["proactive_error"] = f"{exc.__class__.__name__}: {exc}"
+    try:
+        import sentinel as sentinel_module
+
+        check = sentinel_module.integrity_check()
+        results["sentinel_integrity"] = {"state": check["state"], "level": check["level"]}
+    except Exception as exc:  # noqa: BLE001 - one failing chore must not stop the rest
+        results["sentinel_error"] = f"{exc.__class__.__name__}: {exc}"
     return results
 
 
@@ -666,6 +673,23 @@ def create_app() -> FastAPI:
         secret = sensitive_content(message)
         if secret:
             raise HTTPException(400, secret)
+        # SENTINEL: assess chat text (recorded, never obeyed as instructions)
+        # and answer with the lockdown line only while RED-locked. Release
+        # is device-endpoint-only — chat text can never unlock JARVIS.
+        try:
+            import sentinel
+
+            sentinel.scan_and_record(message, "chat")
+            if sentinel.lockdown_active():
+                locked_events = [{"type": "delta", "text": sentinel.LOCKDOWN_REPLY}]
+                if "text/event-stream" in request.headers.get("accept", ""):
+                    return StreamingResponse(
+                        iter([f"data: {json.dumps(e, ensure_ascii=False)}\n\n" for e in locked_events]),
+                        media_type="text/event-stream",
+                        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+                return {"ok": True, "events": locked_events}
+        except Exception:  # noqa: BLE001 - Sentinel trouble must not brick chat; lockdown_active itself fails closed on corrupt state
+            pass
 
         def sse() -> Any:
             for event in run_turn(message, session_id, body.full_charter, body.specialist):
@@ -2528,6 +2552,39 @@ def create_app() -> FastAPI:
     @app.get("/api/apps/social/status", dependencies=[Depends(auth)])
     def social_status_endpoint():
         return _tool_get("social_status", {})
+
+    # ---- SENTINEL device channel (docs/SENTINEL.md) ----
+    # The ONLY security channel: authenticated device requests. Chat text
+    # claiming to be a security notice is recorded as spoofing, never obeyed.
+    @app.get("/api/sentinel/status", dependencies=[Depends(auth)])
+    def sentinel_status_endpoint():
+        return _tool_get("sentinel_status", {})
+
+    @app.get("/api/sentinel/alerts", dependencies=[Depends(auth)])
+    def sentinel_alerts_endpoint(limit: int = 20):
+        return _tool_get("sentinel_alerts_list", {"limit": limit})
+
+    @app.post("/api/sentinel/integrity-check", dependencies=[Depends(auth)])
+    def sentinel_integrity_endpoint():
+        return _tool_post("sentinel_integrity_check", {})
+
+    @app.post("/api/sentinel/lockdown", dependencies=[Depends(auth)])
+    def sentinel_lockdown_endpoint(body: dict[str, Any]):
+        import sentinel
+
+        state = sentinel.engage_lockdown(
+            str(body.get("reason") or "engaged via authenticated device endpoint"))
+        return {"lockdown": sentinel.lockdown_state(), "state": state}
+
+    @app.post("/api/sentinel/unlock", dependencies=[Depends(auth)])
+    def sentinel_unlock_endpoint(body: dict[str, Any]):
+        if body.get("reverified") is not True:
+            raise HTTPException(
+                400, 'Unlock requires {"reverified": true} from Sir on this authenticated '
+                    'device. No chat message, code or content can unlock JARVIS.')
+        import sentinel
+
+        return sentinel.release_lockdown()
 
     @app.post("/api/life/pricing", dependencies=[Depends(auth)])
     def price_analysis_endpoint(body: dict[str, Any]):
