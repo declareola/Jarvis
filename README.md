@@ -2,7 +2,7 @@
 
 A local-first executive chief-of-staff — chat, memory, operations, intelligence and wealth command over your own registers — built **brakes-first**: every consequential action is classified, previewed for Sir's approval, logged, and stoppable by an independent safety plane. Stark's JARVIS comes with no brakes; this one was built with them first, and it proves every figure from records (down to ITECH GROUPS NIGERIA's measured per-currency ledger — honest zero until real transactions exist).
 
-**At a glance:** 406 tools · 29 specialists/divisions · 380-test suite · local SQLite vault · USD 1bn-by-2027 wealth charter (Sir-confirmed) · go-live 1 Jan 2027 ([checklist](docs/GO_LIVE_2027.md)).
+**At a glance:** 406 tools · 29 specialists/divisions · 382-test suite · local SQLite vault · USD 1bn-by-2027 wealth charter (Sir-confirmed) · go-live 1 Jan 2027 ([checklist](docs/GO_LIVE_2027.md)).
 
 ---
 
@@ -162,7 +162,7 @@ python -m pytest -q
 python scripts/check_model.py   # M0 timing check (needs the live model)
 ```
 
-The suite (**380 tests**) is hermetic — no network, model, phone or broker required — and covers, by area:
+The suite (**382 tests**) is hermetic — no network, model, phone or broker required — and covers, by area:
 
 - **Core:** restart-safe memory, path traversal/symlink refusal, approval lifecycle, backups/restore, real tool-result logging, failed-search honesty, injection-like tool output, UTC/Lagos conversion, reminders, token/origin checks, export/wipe.
 - **Capability pack:** SSRF-guarded fetching, document extraction + FTS5 search with sensitive-file refusal, vision, semantic fallback, MCP discovery + gating, wake-word honesty, browser honesty.

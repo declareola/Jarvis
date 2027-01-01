@@ -670,7 +670,13 @@ def create_app() -> FastAPI:
         # Loading a bootstrap token is only for a directly accessed local server.
         client_host = request.client.host if request.client else ""
         if client_host not in {"127.0.0.1", "::1", "localhost", "testclient"}:
-            raise HTTPException(403, "Local token bootstrap is only available on localhost.")
+            # Explicit operator opt-in for trusted setups where a preview/tunnel
+            # proxy is the peer (its address is not loopback, so the check above
+            # would lock the owner out of their own UI). Off by default; never
+            # enable on an exposed deployment — anyone who can reach the port
+            # could load the session token. Use JARVIS_SESSION_TOKEN there instead.
+            if os.environ.get("JARVIS_BOOTSTRAP_REMOTE", "").strip().lower() not in {"1", "true", "yes"}:
+                raise HTTPException(403, "Local token bootstrap is only available on localhost.")
         return {"token": CONFIG.session_token}
 
     @app.post("/api/auth")

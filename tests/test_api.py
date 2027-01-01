@@ -118,3 +118,21 @@ def test_export_and_wipe_require_explicit_phrase(jarvis_env):
         assert wiped.status_code == 200
         assert db.list_memories() == []
         assert db.list_projects() == []
+
+
+def test_bootstrap_remote_denied_by_default(jarvis_env, monkeypatch):
+    # A non-loopback peer (e.g. a preview proxy) must not load the token
+    # unless the operator explicitly opted in.
+    monkeypatch.delenv("JARVIS_SESSION_TOKEN", raising=False)
+    monkeypatch.delenv("JARVIS_BOOTSTRAP_REMOTE", raising=False)
+    with TestClient(app, client=("203.0.113.7", 50000)) as client:
+        assert client.get("/api/bootstrap").status_code == 403
+
+
+def test_bootstrap_remote_allowed_with_opt_in(jarvis_env, monkeypatch):
+    monkeypatch.delenv("JARVIS_SESSION_TOKEN", raising=False)
+    monkeypatch.setenv("JARVIS_BOOTSTRAP_REMOTE", "1")
+    with TestClient(app, client=("203.0.113.7", 50000)) as client:
+        response = client.get("/api/bootstrap")
+        assert response.status_code == 200, response.text
+        assert response.json()["token"]
