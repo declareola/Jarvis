@@ -69,7 +69,8 @@ def classify_tool(name: str, approval: bool | None = None) -> int:
                 "mqtt_status", "connectivity_report", "hook_list",
                 "social_status", "linkedin_profile", "linkedin_my_posts",
                 "x_profile", "x_my_tweets", "meta_pages", "youtube_me",
-                "youtube_my_videos", "tiktok_profile"):
+                "youtube_my_videos", "tiktok_profile",
+                "reverse_engineering_status"):
         return 1
     if lower.startswith(_READ_PREFIXES) or lower in {"status", "report", "overview", "summary"}:
         return 1

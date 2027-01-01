@@ -11,6 +11,10 @@ What it does:
    guidance if it is missing (it never downloads binaries itself).
 3. Prints the phone-pairing and node-pairing steps.
 4. Verifies: re-imports the capability detector and prints live verdicts.
+5. Reverse-engineering readiness (docs/REVERSE_ENGINEERING.md): installs
+   RAE (reverse-api-engineer) via uv/pip if missing and warms REA's npx
+   cache when Node is new enough — advisory step, failures reported
+   plainly and never fail the whole setup. Skip with --no-reverse-eng.
 
 Nothing is installed and nothing is changed in dry-run mode. OS actions
 remain approval-gated inside JARVIS regardless of what is installed here.
@@ -169,6 +173,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="explicit dry run (the default): show the plan only")
     parser.add_argument("--no-adb", action="store_true",
                         help="skip the automatic platform-tools (adb) download")
+    parser.add_argument("--no-reverse-eng", action="store_true",
+                        help="skip RAE install / REA npx warm-up (docs/REVERSE_ENGINEERING.md)")
     args = parser.parse_args(argv)
 
     in_venv = sys.prefix != getattr(sys, "base_prefix", sys.prefix)
@@ -185,6 +191,14 @@ def main(argv: list[str] | None = None) -> int:
         scaffold_names = [f"data/{name}" for name in TEMPLATES] + \
             ["data/hooks.json (generated tokens)", "data/mcp_servers.json (from example)"]
         print(f"  config scaffold plan (create-if-absent): {', '.join(scaffold_names)}")
+        print("  reverse-engineering plan (docs/REVERSE_ENGINEERING.md):")
+        try:
+            import reverseeng
+
+            for item in reverseeng.install_plan():
+                print(f"    - {item['component']}: {'present' if item['present'] else item['action']}")
+        except Exception as exc:  # noqa: BLE001 - doctor must never crash the dry run
+            print(f"    - unavailable ({exc.__class__.__name__})")
         print("\nDry run — nothing installed or downloaded. Re-run with --install to execute.")
         print("\n" + adb_guidance())
         print("\n" + PHONE_STEPS)
@@ -225,6 +239,21 @@ def main(argv: list[str] | None = None) -> int:
                   "_instructions names its guide), then run the connect scripts.")
     except OSError as exc:
         print(f"  Config scaffolding FAILED ({exc.__class__.__name__}) — create data/ files manually per docs.")
+
+    if args.no_reverse_eng:
+        print("\nSkipping reverse-engineering tooling (--no-reverse-eng).")
+    else:
+        print("\nEnsuring reverse-engineering tooling (RAE + REA; docs/REVERSE_ENGINEERING.md)...")
+        try:
+            import reverseeng
+
+            rev = reverseeng.ensure_reverseeng()
+            for line in rev["actions"]:
+                print(f"  {line}")
+            for line in rev["failures"]:
+                print(f"  FAILED (advisory): {line}")
+        except Exception as exc:  # noqa: BLE001 - advisory step must not fail setup
+            print(f"  FAILED (advisory): reverse-engineering check unavailable ({exc.__class__.__name__})")
 
     caps = oscontrol.capabilities()
     print("\nLive capability verdicts after install:")

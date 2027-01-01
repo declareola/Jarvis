@@ -16,6 +16,7 @@ Mission Control → Devices & OS Control) any time for the live picture:
 | **Google Workspace** | OAuth2 REST (`appsync.py`) | `google_status`, `gmail_*`, `gcal_*`, `gdrive_*`, `gsheets_*` | reads free; writes gated | `docs/APP_INTEGRATIONS.md` |
 | **Microsoft 365** | OAuth2 Graph (`appsync.py`) | `microsoft_status`, `outlook_list`, `onedrive_list` | reads free | `docs/APP_INTEGRATIONS.md` |
 | **Social: LinkedIn · X · FB/IG · YouTube · TikTok** | Official APIs (`social.py`) | `social_status` + per-platform CRUD (reads free; posts/uploads/deletes gated) | writes gated | `docs/SOCIAL.md` |
+| **Reverse engineering: RAE + REA** | External MIT tools (`reverseeng.py` doctor; REA via MCP bridge) | `reverse_engineering_status` (L1); REA as `mcp__rea__*`; RAE capture sessions on Sir's PC → reviewed connectors | status free; RAE/REA runs are Sir-initiated local processes | `docs/REVERSE_ENGINEERING.md` |
 | **Android phone** | ADB (`oscontrol.py`) | `phone_status/doctor/info/shell/tap/swipe/keyevent/launch_app/screenshot` | status free; actions gated | `docs/OS_CONTROL.md` (adb auto-downloads) |
 | **Paired PC/phone node** | Token HTTP (`node_agent.py`) | `node_status`, `node_run` | run gated | `docs/OS_CONTROL.md` |
 | **MQTT brokers/devices** | MQTT 3.1.1 QoS0 (`connectivity.py`) | `mqtt_status`, `mqtt_publish` | publish gated | broker host/port (below) |

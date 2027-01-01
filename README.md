@@ -2,7 +2,7 @@
 
 A local-first executive chief-of-staff — chat, memory, operations, intelligence and wealth command over your own registers — built **brakes-first**: every consequential action is classified, previewed for Sir's approval, logged, and stoppable by an independent safety plane. Stark's JARVIS comes with no brakes; this one was built with them first, and it proves every figure from records (down to ITECH GROUPS NIGERIA's measured per-currency ledger — honest zero until real transactions exist).
 
-**At a glance:** 374 tools · 29 specialists/divisions · 292-test suite · local SQLite vault · USD 1bn-by-2027 wealth charter (Sir-confirmed) · go-live 1 Jan 2027 ([checklist](docs/GO_LIVE_2027.md)).
+**At a glance:** 375 tools · 29 specialists/divisions · 315-test suite · local SQLite vault · USD 1bn-by-2027 wealth charter (Sir-confirmed) · go-live 1 Jan 2027 ([checklist](docs/GO_LIVE_2027.md)).
 
 ---
 
@@ -94,6 +94,7 @@ Ask JARVIS **"connectivity report"** any time for the verified state of every su
 |---|---|---|
 | Google Workspace (Gmail, Calendar, Drive, Sheets) | Official OAuth2 APIs, auto token refresh | [`docs/APP_INTEGRATIONS.md`](docs/APP_INTEGRATIONS.md) |
 | Social — LinkedIn · X · Facebook/Instagram · YouTube · TikTok | Official APIs; full CRUD (reads free, writes gated); page tokens never surfaced | [`docs/SOCIAL.md`](docs/SOCIAL.md) |
+| Reverse engineering — RAE + REA | Website→typed-API captures (RAE) and evidence-based binary/APK/app analysis (REA via MCP/CLI) for apps with no API; outputs reviewed, never vendored | [`docs/REVERSE_ENGINEERING.md`](docs/REVERSE_ENGINEERING.md) |
 | Microsoft 365 (Outlook, OneDrive) | Microsoft Graph OAuth2 | [`docs/APP_INTEGRATIONS.md`](docs/APP_INTEGRATIONS.md) |
 | Home Assistant (lights, climate, sensors…) | REST + long-lived token; service calls gated | [`docs/CONNECTIVITY.md`](docs/CONNECTIVITY.md) |
 | MQTT brokers & IoT topics | MQTT 3.1.1 publish, CONNACK-verified | [`docs/CONNECTIVITY.md`](docs/CONNECTIVITY.md) |
@@ -149,7 +150,7 @@ python -m pytest -q
 python scripts/check_model.py   # M0 timing check (needs the live model)
 ```
 
-The suite (**292 tests**) is hermetic — no network, model, phone or broker required — and covers, by area:
+The suite (**315 tests**) is hermetic — no network, model, phone or broker required — and covers, by area:
 
 - **Core:** restart-safe memory, path traversal/symlink refusal, approval lifecycle, backups/restore, real tool-result logging, failed-search honesty, injection-like tool output, UTC/Lagos conversion, reminders, token/origin checks, export/wipe.
 - **Capability pack:** SSRF-guarded fetching, document extraction + FTS5 search with sensitive-file refusal, vision, semantic fallback, MCP discovery + gating, wake-word honesty, browser honesty.

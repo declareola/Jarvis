@@ -1618,6 +1618,8 @@
       const hubSummary = hub.summary || {};
       const hubLine = `External hub: ${hubSummary.connected || 0} connected · ${hubSummary.configured || 0} configured · ${hubSummary.not_configured || 0} not set up (Home Assistant, MQTT/IoT, MCP, webhooks…)`;
       const hubDetail = (hub.surfaces || []).map(s => `${s.surface}: ${s.state}`).join(' · ');
+      const revSurface = (hub.surfaces || []).find(s => s.surface === 'reverse_engineering');
+      const revLine = revSurface ? revSurface.detail : 'see connectivity report';
       const verdicts = (caps.verdicts || []).map(v => `<div class="item-meta">${esc(v)}</div>`).join('');
       const devices = (phone.devices || []).map(d =>
         `<span class="tag ${d.state === 'device' ? '' : 'warn'}">${esc(d.state)}</span> ${esc(d.serial)}`).join(' · ')
@@ -1654,6 +1656,11 @@
           <div class="item-title">Social platforms</div>
           <div class="item-meta">${esc(socialLine)}</div>
           <div class="item-meta">LinkedIn · X · Facebook/Instagram · YouTube · TikTok — CRUD is approval-gated; setup guide: docs/SOCIAL.md</div>
+        </div></div>
+        <div class="item"><div class="item-main">
+          <div class="item-title">Reverse engineering (RAE + REA)</div>
+          <div class="item-meta">${esc(revLine)}</div>
+          <div class="item-meta">Website→API captures (RAE) and evidence-based app/binary analysis (REA) — guide: docs/REVERSE_ENGINEERING.md</div>
         </div></div>
         <div class="item"><div class="item-main">
           <div class="item-title">External hub verified</div>

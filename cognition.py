@@ -136,6 +136,7 @@ DEFAULT_POLICIES = {
     "mqtt_iot": (2, "MQTT publishes need Sir per action; inbound hooks only record notifications."),
     "external_http": (2, "Generic HTTP calls need Sir per action (universal connector, metadata endpoints refused)."),
     "social_media": (2, "Social posts/uploads/deletes need Sir per action; platform app approvals may also gate."),
+    "reverse_engineering": (2, "Captures/analyses run Sir-authorised local tools on his own software/accounts; outputs reviewed before any connector use."),
 }
 
 

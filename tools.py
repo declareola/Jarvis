@@ -3641,6 +3641,12 @@ def _social_status(_args):
     return _tool_result(True, _fw_call(social.social_status))
 
 
+def _reverse_engineering_status(_args):
+    import reverseeng
+
+    return _tool_result(True, _fw_call(reverseeng.status))
+
+
 def _linkedin_profile(_args):
     import social
 
@@ -5993,6 +5999,10 @@ TOOLS: dict[str, dict[str, Any]] = {
     "social_status": {
         "description": "LinkedIn/X/Meta/YouTube/TikTok connection states with per-platform one-time setup steps. Placeholders and missing credentials read as not configured — never faked.",
         "parameters": _schema({}, []), "handler": _social_status, "approval": False, "timeout": 15.0,
+    },
+    "reverse_engineering_status": {
+        "description": "Readiness of the reverse-engineering integrations: RAE (reverse-api-engineer — website to typed API client) installed?, REA (rea-agents MCP/CLI — evidence-based analysis of binaries/APKs/apps) Node + provider readiness, with exact install steps. Read-only doctor; never installs from chat.",
+        "parameters": _schema({}, []), "handler": _reverse_engineering_status, "approval": False, "timeout": 15.0,
     },
     "linkedin_profile": {
         "description": "Sir's LinkedIn profile (id + name) via the official API once authorised.",

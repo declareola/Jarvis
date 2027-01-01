@@ -401,6 +401,19 @@ def connectivity_report() -> dict[str, Any]:
             return _surface(surface, state, st["detail"][:300])
         return _run
 
+    def _reverse():
+        import reverseeng
+
+        st = reverseeng.status()
+        rae, rea = st["rae"], st["rea"]
+        detail = (f"RAE (website→API client): {'installed' if rae['installed'] else 'not installed'} · "
+                  f"REA (MCP evidence): Node {rea['node_version'] or 'absent'} "
+                  f"{'supported' if rea['node_supported'] else 'needs upgrade'} · "
+                  + ("; ".join(st["steps"]) or "both ready — see docs/REVERSE_ENGINEERING.md"))
+        return _surface("reverse_engineering",
+                        "configured" if st["configured"] else "not_configured",
+                        detail[:400])
+
     for name, fn in (("home_assistant", _ha), ("google_apps", _google),
                      ("microsoft_apps", _microsoft), ("android_phone", _phone),
                      ("paired_node", _node), ("mqtt_iot", _mqtt),
@@ -411,7 +424,8 @@ def connectivity_report() -> dict[str, Any]:
                      ("x_twitter", _social("x", "x_twitter")),
                      ("meta_fb_instagram", _social("meta", "meta_fb_instagram")),
                      ("youtube", _social("youtube", "youtube")),
-                     ("tiktok", _social("tiktok", "tiktok"))):
+                     ("tiktok", _social("tiktok", "tiktok")),
+                     ("reverse_engineering", _reverse)):
         add(name, fn)
 
     counts: dict[str, int] = {}

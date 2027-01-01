@@ -18,6 +18,7 @@ documentation. Each entry notes where the blueprint is implemented.
 | [APP_INTEGRATIONS.md](APP_INTEGRATIONS.md) | Google Workspace + Microsoft 365 connection guide: one-time OAuth app registration (click-by-click), automatic token refresh afterwards, Gmail/Calendar/Drive/Sheets/Outlook/OneDrive tool surface, automatic-vs-Sir-only step table. |
 | [CONNECTIVITY.md](CONNECTIVITY.md) | External connectivity matrix: Home Assistant, MQTT/IoT, inbound webhooks, generic gated HTTP connector, MCP servers, browser, email/search — setup per surface, approval levels, and the verified connectivity report. |
 | [SOCIAL.md](SOCIAL.md) | Social platforms CRUD: LinkedIn, X, Facebook/Instagram, YouTube, TikTok via official APIs — per-platform developer-app setup, connect scripts, approval/audit realities, and safety notes (page tokens never surfaced). |
+| [REVERSE_ENGINEERING.md](REVERSE_ENGINEERING.md) | Apps with no API: RAE website→typed-API captures and REA (MCP/CLI) evidence-based analysis of binaries/APKs/Electron/network — connector ladder, workflows, Node/provider requirements, secret handling and responsible-use boundaries. |
 
 To make a filed document searchable inside JARVIS itself, copy it into an
 approved folder (`JARVIS_APPROVED_DIRS`) and run the document indexer
