@@ -2,7 +2,7 @@
 
 A local-first executive chief-of-staff — chat, memory, operations, intelligence and wealth command over your own registers — built **brakes-first**: every consequential action is classified, previewed for Sir's approval, logged, and stoppable by an independent safety plane. Stark's JARVIS comes with no brakes; this one was built with them first, and it proves every figure from records (down to ITECH GROUPS NIGERIA's measured per-currency ledger — honest zero until real transactions exist).
 
-**At a glance:** 401 tools · 29 specialists/divisions · 368-test suite · local SQLite vault · USD 1bn-by-2027 wealth charter (Sir-confirmed) · go-live 1 Jan 2027 ([checklist](docs/GO_LIVE_2027.md)).
+**At a glance:** 406 tools · 29 specialists/divisions · 380-test suite · local SQLite vault · USD 1bn-by-2027 wealth charter (Sir-confirmed) · go-live 1 Jan 2027 ([checklist](docs/GO_LIVE_2027.md)).
 
 ---
 
@@ -86,6 +86,14 @@ A permanent intelligence division: six bureaus (Investigative; Policy & Governan
 - **ITECH GROUPS NIGERIA** (Sir's new business, pre-revenue) has a dedicated transaction ledger: *"how much has ITECH made?"* is answered **per currency, provably, never summed across currencies** — honest zero until Sir records transactions.
 - Machinery: opportunity radar over official sources with 100-point scoring and four commercial gates, a grant-writing office that drafts but **stops at approval** (never submits), commercialisation assessments for nine ventures, service portfolio, a five-dashboard wealth command centre, and a daily wealth briefing.
 
+### Idea Hunter — IdeaBrowser daily
+
+- **Reverse-engineered public structure**: the homepage's free idea in full + numbered public cards, and `/idea/{slug}` reports — IB Index, ARR ceilings, demands, capital-in, first-revenue windows, pain receipts. JARVIS **never logs in and never touches the Pro paywall**; if the site is unreachable it says so plainly.
+- **Daily hunt** (server due-chore, once per UTC day, + `ideabrowser_hunt` on demand): new ideas stored deduped by slug with full metrics; Sir notified.
+- **Worth-building verdict**: published metrics mapped transparently onto the Wealth Engine screen (pursue ≥18/25, no 1s, red-flag rejection) — `ideabrowser_shortlist` lists what passes.
+- **Google Workspace**: `idea_export_google` (Sir-approved) writes the hunt CSV artifact and appends to Sir's Google Sheet when authorised+configured — otherwise it returns the exact one-time setup steps.
+- **Promote → build → market**: `idea_promote` fetches the full report, re-scores, and opens a Wealth Engine opportunity with a five-step build plan + drafted marketing hooks. Revenue still needs Sir's approval and payment rails — never faked.
+
 ### Connectivity — apps, home & IoT
 
 Ask JARVIS **"connectivity report"** any time for the verified state of every surface (connected only means *proven*). Full matrix: [`docs/CONNECTIVITY.md`](docs/CONNECTIVITY.md).
@@ -154,7 +162,7 @@ python -m pytest -q
 python scripts/check_model.py   # M0 timing check (needs the live model)
 ```
 
-The suite (**368 tests**) is hermetic — no network, model, phone or broker required — and covers, by area:
+The suite (**380 tests**) is hermetic — no network, model, phone or broker required — and covers, by area:
 
 - **Core:** restart-safe memory, path traversal/symlink refusal, approval lifecycle, backups/restore, real tool-result logging, failed-search honesty, injection-like tool output, UTC/Lagos conversion, reminders, token/origin checks, export/wipe.
 - **Capability pack:** SSRF-guarded fetching, document extraction + FTS5 search with sensitive-file refusal, vision, semantic fallback, MCP discovery + gating, wake-word honesty, browser honesty.

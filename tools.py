@@ -2869,6 +2869,7 @@ def _fw_call(fn, *a, **kw):
     import connectivity
     import contentwork
     import extstack
+    import ideabrowser
     import lifeops
     import persistence
     import sentinel
@@ -2886,6 +2887,7 @@ def _fw_call(fn, *a, **kw):
             social.SocialError, extstack.ExtStackError,
             sentinel.SentinelError, wealthengine.WealthEngineError,
             persistence.PersistenceError, uilayout.UILayoutError,
+            ideabrowser.IdeaHuntError,
             contentwork.ContentError, ValueError) as exc:
         raise ToolError(str(exc)) from exc
 
@@ -3862,6 +3864,38 @@ def _ui_layout_reset(_args):
     import uilayout
 
     return _tool_result(True, _fw_call(uilayout.reset_layout))
+
+
+# ---- IDEA HUNTER (docs/IDEA_HUNTER.md; public pages only, never paywall) ----
+
+def _ideabrowser_hunt(_args):
+    import ideabrowser
+
+    return _tool_result(True, _fw_call(ideabrowser.hunt))
+
+
+def _ideabrowser_ideas_list(args):
+    import ideabrowser
+
+    return _tool_result(True, _fw_call(ideabrowser.list_ideas, args.get("limit") or 100))
+
+
+def _ideabrowser_shortlist(args):
+    import ideabrowser
+
+    return _tool_result(True, _fw_call(ideabrowser.shortlist, args.get("limit") or 5))
+
+
+def _idea_promote(args):
+    import ideabrowser
+
+    return _tool_result(True, _fw_call(ideabrowser.promote, args.get("idea", "")))
+
+
+def _idea_export_google(_args):
+    import ideabrowser
+
+    return _tool_result(True, _fw_call(ideabrowser.export_google))
 
 
 def _linkedin_profile(_args):
@@ -6382,6 +6416,30 @@ TOOLS: dict[str, dict[str, Any]] = {
     "ui_layout_reset": {
         "description": "Restore the factory dashboard layout (all 13 tabs, default order, focus off).",
         "parameters": _schema({}, []), "handler": _ui_layout_reset, "approval": False, "timeout": 10.0,
+    },
+    # ---- IDEA HUNTER (docs/IDEA_HUNTER.md) ----
+    "ideabrowser_hunt": {
+        "description": "Fetch IdeaBrowser's public homepage (today's free idea + public cards) and store every idea with IB Index/ARR/downloads metrics and a Wealth Engine verdict. Anonymous public pages only — never the Pro paywall. Also runs daily in the scheduled chores.",
+        "parameters": _schema({}, []), "handler": _ideabrowser_hunt, "approval": False, "timeout": 60.0,
+    },
+    "ideabrowser_ideas_list": {
+        "description": "Stored harvested ideas with verdicts (pursue bar ≥18/no-1s, red flags), newest first.",
+        "parameters": _schema({"limit": {"type": "integer"}}, []),
+        "handler": _ideabrowser_ideas_list, "approval": False, "timeout": 15.0,
+    },
+    "ideabrowser_shortlist": {
+        "description": "Ranked shortlist of harvested ideas worth building (pursue-bar first, then verdict score), red-flagged excluded. 'Decide which idea is worth building' starts here.",
+        "parameters": _schema({"limit": {"type": "integer"}}, []),
+        "handler": _ideabrowser_shortlist, "approval": False, "timeout": 15.0,
+    },
+    "idea_promote": {
+        "description": "Take one harvested idea to build+market: fetches its full public report, re-scores, opens a Wealth Engine pipeline opportunity (active if a slot is free) with a concrete build plan and marketing hooks. Red-flagged ideas are refused. Revenue still needs Sir's accounts/approvals/payment rails.",
+        "parameters": _schema({"idea": {"type": "string", "minLength": 1}}, ["idea"]),
+        "handler": _idea_promote, "approval": False, "timeout": 90.0,
+    },
+    "idea_export_google": {
+        "description": "Save all harvested ideas to Sir's Google Workspace: local CSV artifact always; appends to his Sheet when Google is authorised and data/ideahunt_google.json names the spreadsheet. External write — approval-gated; plain setup steps when not yet configured.",
+        "parameters": _schema({}, []), "handler": _idea_export_google, "approval": True, "timeout": 60.0,
     },
     "linkedin_profile": {
         "description": "Sir's LinkedIn profile (id + name) via the official API once authorised.",

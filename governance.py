@@ -75,7 +75,8 @@ def classify_tool(name: str, approval: bool | None = None) -> int:
                 "sentinel_status", "sentinel_scan_text", "sentinel_integrity_check",
                 "sentinel_alerts_list", "wealth_profile_get", "engine_opportunity_list",
                 "engine_diagnose", "engine_fastest_cash", "engine_report", "engine_book_list",
-                "persistence_status", "ui_layout_get"):
+                "persistence_status", "ui_layout_get",
+                "ideabrowser_ideas_list", "ideabrowser_shortlist"):
         return 1
     if lower.startswith(_READ_PREFIXES) or lower in {"status", "report", "overview", "summary"}:
         return 1

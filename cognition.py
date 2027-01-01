@@ -141,6 +141,7 @@ DEFAULT_POLICIES = {
     "sentinel_security": (1, "Sentinel status/scan/alert reads are free; lockdown itself is code-enforced and device-released only."),
     "wealth_engine": (2, "Pipeline records are internal; anything sent/applied/posted/spent stays approval-gated in its own tool."),
     "persistence_ui": (1, "Status/layout reads are free; backups and layout changes are internal, reversible records."),
+    "idea_hunter": (2, "Daily public-page harvest is Sir-authorised; promoting/building and Google export pass the normal gates."),
 }
 
 

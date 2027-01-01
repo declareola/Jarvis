@@ -682,6 +682,21 @@ CREATE TABLE IF NOT EXISTS engine_attempts (
     id TEXT PRIMARY KEY, opportunity_id TEXT NOT NULL, outcome TEXT NOT NULL DEFAULT '',
     note TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL
 );
+-- IDEA HUNTER (docs/IDEA_HUNTER.md): publicly-shown IdeaBrowser ideas,
+-- harvested daily, deduped by slug; verdict = Wealth Engine scoring mapped
+-- transparently from the idea's own published metrics. Paywall content is
+-- never fetched or stored — access_level records only what was public.
+CREATE TABLE IF NOT EXISTS harvested_ideas (
+    id TEXT PRIMARY KEY, slug TEXT NOT NULL UNIQUE, url TEXT NOT NULL DEFAULT '',
+    title TEXT NOT NULL DEFAULT '', category TEXT NOT NULL DEFAULT '',
+    ib_index REAL, downloads_text TEXT NOT NULL DEFAULT '',
+    arr_range TEXT NOT NULL DEFAULT '', summary TEXT NOT NULL DEFAULT '',
+    details_json TEXT NOT NULL DEFAULT '{}', access_level TEXT NOT NULL DEFAULT 'public',
+    verdict_json TEXT NOT NULL DEFAULT '{}', engine_opportunity_id TEXT NOT NULL DEFAULT '',
+    exported_at TEXT NOT NULL DEFAULT '', first_seen_at TEXT NOT NULL,
+    last_seen_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_harvested_seen ON harvested_ideas(last_seen_at);
 CREATE TABLE IF NOT EXISTS engine_campaigns (
     id TEXT PRIMARY KEY, offer TEXT NOT NULL, platform TEXT NOT NULL DEFAULT '',
     audience TEXT NOT NULL DEFAULT '', hook TEXT NOT NULL DEFAULT '',
@@ -1341,7 +1356,7 @@ DATA_TABLES = [
     "business_transactions",
     "autonomy_policies", "deliberation_records", "plan_records",
     "sentinel_events", "wealth_profile", "engine_opportunities",
-    "engine_attempts", "engine_books", "engine_campaigns",
+    "engine_attempts", "engine_books", "engine_campaigns", "harvested_ideas",
 ]
 
 

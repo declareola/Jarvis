@@ -221,6 +221,14 @@ def _run_due_chores() -> dict[str, Any]:
                                    "name": backup.get("name") or backup.get("latest")}
     except Exception as exc:  # noqa: BLE001
         results["daily_backup_error"] = f"{exc.__class__.__name__}: {exc}"
+    try:
+        import ideabrowser as idea_hunter_module
+
+        hunted = idea_hunter_module.daily_hunt()
+        results["idea_hunt"] = {"skipped": hunted.get("skipped"),
+                                "new": hunted.get("new"), "error": hunted.get("error")}
+    except Exception as exc:  # noqa: BLE001
+        results["idea_hunt_error"] = f"{exc.__class__.__name__}: {exc}"
     return results
 
 

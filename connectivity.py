@@ -442,6 +442,18 @@ def connectivity_report() -> dict[str, Any]:
         return _surface("persistence", "configured" if integrity == "ok" else "not_configured",
                         detail[:400])
 
+    def _idea_hunter():
+        import ideabrowser
+
+        stored = ideabrowser.list_ideas(500)
+        latest = stored["ideas"][0]["last_seen_at"] if stored["ideas"] else ""
+        detail = (f"{stored['count']} harvested idea(s), {stored['pursuable']} pursue-bar — "
+                  f"latest hunt {latest or 'never'}. Daily public-page harvest into the "
+                  "Wealth Engine; docs/IDEA_HUNTER.md")
+        return _surface("idea_hunter",
+                        "configured" if stored["count"] else "not_configured",
+                        detail[:400])
+
     for name, fn in (("home_assistant", _ha), ("google_apps", _google),
                      ("microsoft_apps", _microsoft), ("android_phone", _phone),
                      ("paired_node", _node), ("mqtt_iot", _mqtt),
@@ -455,7 +467,8 @@ def connectivity_report() -> dict[str, Any]:
                      ("tiktok", _social("tiktok", "tiktok")),
                      ("reverse_engineering", _reverse),
                      ("external_stack", _extstack),
-                     ("persistence", _persistence)):
+                     ("persistence", _persistence),
+                     ("idea_hunter", _idea_hunter)):
         add(name, fn)
 
     counts: dict[str, int] = {}

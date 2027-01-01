@@ -23,6 +23,7 @@ documentation. Each entry notes where the blueprint is implemented.
 | [WEALTH_ENGINE.md](WEALTH_ENGINE.md) | Wealth Engine: 9-stage opportunity pipeline with spec scoring (≥18, no 1s), red-flag rejection, max-3 active discipline, stall diagnosis, books + social funnels, and daily/weekly/monthly recorded-cash reports. |
 | [SENTINEL.md](SENTINEL.md) | SENTINEL security: GREEN→RED threat levels, prompt/code integrity hashing with automatic lockdown, device-only unlock, hash-chained alert log, and the RED incident playbook. |
 | [PERSISTENCE.md](PERSISTENCE.md) | Nothing lost: WAL+FULL durability, daily verified backups with retention, startup resume sweep for offline-missed work, safe-memory status — plus the server-stored interface layout Sir can have rearranged on request. |
+| [IDEA_HUNTER.md](IDEA_HUNTER.md) | Idea Hunter: reverse-engineers the public IdeaBrowser structure, hunts daily for new ideas with full detail, scores them via the Wealth Engine screen, exports to Google Workspace (approval-gated), and promotes winners into build+marketing opportunities. Public pages only — never the Pro paywall. |
 
 To make a filed document searchable inside JARVIS itself, copy it into an
 approved folder (`JARVIS_APPROVED_DIRS`) and run the document indexer
