@@ -59,6 +59,11 @@ def classify_tool(name: str, approval: bool | None = None) -> int:
         return 4
     if name in ("safety_status", "safety_report", "safety_procedures", "safe_shutdown_checklist"):
         return 1
+    # OS-control reads stay L1 (monitoring); every OS-control *action* tool is
+    # approval-gated at the registry and lands at L3 below.
+    if name in ("os_capabilities", "os_system_info", "os_list_processes",
+                "os_window_list", "phone_status", "phone_info", "node_status"):
+        return 1
     if lower.startswith(_READ_PREFIXES) or lower in {"status", "report", "overview", "summary"}:
         return 1
     if approval is True:

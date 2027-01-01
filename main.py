@@ -2436,6 +2436,59 @@ def create_app() -> FastAPI:
     def cognition_plan_list_endpoint():
         return _tool_get("plan_list", {})
 
+    # ---- OS-level control (local / phone ADB / paired node) ----
+    @app.get("/api/os/capabilities", dependencies=[Depends(auth)])
+    def os_capabilities_endpoint():
+        return _tool_get("os_capabilities", {})
+
+    @app.get("/api/os/system-info", dependencies=[Depends(auth)])
+    def os_system_info_endpoint():
+        return _tool_get("os_system_info", {})
+
+    @app.get("/api/os/processes", dependencies=[Depends(auth)])
+    def os_processes_endpoint(limit: int = 50):
+        return _tool_get("os_list_processes", {"limit": limit})
+
+    @app.post("/api/os/launch", dependencies=[Depends(auth)])
+    def os_launch_endpoint(body: dict[str, Any]):
+        return _tool_post("os_launch_app", body)
+
+    @app.post("/api/os/screenshot", dependencies=[Depends(auth)])
+    def os_screenshot_endpoint(body: dict[str, Any]):
+        return _tool_post("os_screenshot", body)
+
+    @app.get("/api/phone/status", dependencies=[Depends(auth)])
+    def phone_status_endpoint():
+        return _tool_get("phone_status", {})
+
+    @app.get("/api/phone/info", dependencies=[Depends(auth)])
+    def phone_info_endpoint(serial: str = ""):
+        return _tool_get("phone_info", {"serial": serial} if serial else {})
+
+    @app.post("/api/phone/shell", dependencies=[Depends(auth)])
+    def phone_shell_endpoint(body: dict[str, Any]):
+        return _tool_post("phone_shell", body)
+
+    @app.post("/api/phone/tap", dependencies=[Depends(auth)])
+    def phone_tap_endpoint(body: dict[str, Any]):
+        return _tool_post("phone_tap", body)
+
+    @app.post("/api/phone/launch", dependencies=[Depends(auth)])
+    def phone_launch_endpoint(body: dict[str, Any]):
+        return _tool_post("phone_launch_app", body)
+
+    @app.post("/api/phone/screenshot", dependencies=[Depends(auth)])
+    def phone_screenshot_endpoint(body: dict[str, Any]):
+        return _tool_post("phone_screenshot", body)
+
+    @app.get("/api/node/status", dependencies=[Depends(auth)])
+    def node_status_endpoint():
+        return _tool_get("node_status", {})
+
+    @app.post("/api/node/run", dependencies=[Depends(auth)])
+    def node_run_endpoint(body: dict[str, Any]):
+        return _tool_post("node_run", body)
+
     @app.post("/api/life/pricing", dependencies=[Depends(auth)])
     def price_analysis_endpoint(body: dict[str, Any]):
         return _tool_post("price_analysis", body)

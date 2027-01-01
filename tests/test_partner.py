@@ -104,7 +104,9 @@ def test_life_api(jarvis_env):
 def test_finance_picture_budgets_and_forecast(jarvis_env):
     db.add_expense("Client payment", 1000, "NGN", "income", "consulting", _iso(-40))
     db.add_expense("Client payment 2", 1200, "NGN", "income", "consulting", _iso(-10))
-    db.add_expense("Servers", 300, "NGN", "expense", "operations", _iso(-5))
+    # Dated today (not -5d) so it always lands inside the current monthly
+    # budget period — the -5 offset fell in the previous month on the 1st.
+    db.add_expense("Servers", 300, "NGN", "expense", "operations", _iso(0))
     db.add_expense("Hosting subscription", 100, "NGN", "expense", "tools", _iso(-2),
                    subscription=True, renewal_at=_iso(3))
     db.add_budget("operations", 200, "monthly", "NGN")
@@ -429,7 +431,9 @@ def test_collaboration_and_evolution(jarvis_env):
 def test_partner_briefing_and_api(jarvis_env):
     db.add_commitment("Briefing commitment", "Ada", due_at=_iso(-1))
     db.add_invoice("INV-B", "Briefing work", "Client", 50, "NGN", "overdue", _iso(-5), _iso(-1))
-    db.add_expense("Servers", 999, "NGN", "expense", "operations", _iso(-1))
+    # _iso(0): inside the current monthly budget period on ANY day of the
+    # month (_iso(-1) is last month's expense on the 1st — a boundary flake).
+    db.add_expense("Servers", 999, "NGN", "expense", "operations", _iso(0))
     db.add_budget("operations", 100, "monthly", "NGN")
 
     data = briefing.build_briefing()

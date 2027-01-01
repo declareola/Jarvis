@@ -129,6 +129,7 @@ DEFAULT_POLICIES = {
     "publishing": (2, "Publishing needs Sir per action."),
     "financial_commitments": (0, "No financial commitment without Sir — prepare only."),
     "plan_execution": (1, "Plans execute internal steps; gated steps queue Sir approval."),
+    "os_control": (2, "OS-level actions on PC/phone/node always need Sir per action; reads are internal."),
 }
 
 

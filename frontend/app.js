@@ -1599,11 +1599,45 @@
            <button class="btn small" type="submit">Add step</button>
          </form>`;
   }
+  async function refreshDevicesCard() {
+    const host = $('#devices-card');
+    if (!host) return;
+    try {
+      const [caps, phone, node] = await Promise.all([
+        api('/api/os/capabilities'),
+        api('/api/phone/status'),
+        api('/api/node/status'),
+      ]);
+      const verdicts = (caps.verdicts || []).map(v => `<div class="item-meta">${esc(v)}</div>`).join('');
+      const devices = (phone.devices || []).map(d =>
+        `<span class="tag ${d.state === 'device' ? '' : 'warn'}">${esc(d.state)}</span> ${esc(d.serial)}`).join(' · ')
+        || '<span class="muted">none detected</span>';
+      const nodeLine = node.configured
+        ? (node.reachable ? `paired &amp; reachable — ${esc(node.url || '')}` : `paired but unreachable — ${esc(node.detail || '')}`)
+        : 'not paired';
+      host.innerHTML = `
+        <div class="item"><div class="item-main">
+          <div class="item-title">This machine</div>${verdicts}
+        </div></div>
+        <div class="item"><div class="item-main">
+          <div class="item-title">Phone (ADB) ${phone.ready ? '<span class="tag">ready</span>' : '<span class="tag warn">not ready</span>'}</div>
+          <div class="item-meta">${esc(phone.detail || '')}</div>
+          <div class="item-meta">Devices: ${devices}</div>
+        </div></div>
+        <div class="item"><div class="item-main">
+          <div class="item-title">Paired node</div>
+          <div class="item-meta">${nodeLine}</div>
+        </div></div>`;
+    } catch {
+      host.innerHTML = '<div class="empty">Device status unavailable right now.</div>';
+    }
+  }
+
   async function refreshMissionControl() {
     try {
       const [d, contacts] = await Promise.all([api('/api/mission-control'), api('/api/contacts')]);
       refreshNews(); refreshLearning();
-      refreshLifeCard(); refreshFinanceCard(); refreshPipelineCard(); refreshGuardCard(); refreshInstituteCard(); refreshStorageCard();
+      refreshLifeCard(); refreshFinanceCard(); refreshPipelineCard(); refreshGuardCard(); refreshInstituteCard(); refreshStorageCard(); refreshDevicesCard();
       const o = d.overview || {};
       $('#mc-overview').innerHTML = [
         mcCard('Open tasks', o.tasks?.open ?? 0, `${o.tasks?.overdue ?? 0} overdue · ${o.tasks?.due_next_7_days ?? 0} due in 7 days`),

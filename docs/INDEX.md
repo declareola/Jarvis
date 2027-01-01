@@ -14,6 +14,7 @@ documentation. Each entry notes where the blueprint is implemented.
 | [OMEGA_UI_REFERENCE.png](OMEGA_UI_REFERENCE.png) | Sir's **J.A.R.V.I.S. OMEGA interface design reference**: dark blue/gold HUD executive dashboard with central globe, wealth & growth, top opportunities, active projects, daily briefing, key metrics, strategic insight and Execute Plan. Implemented as the default landing view — `frontend/index.html` `#view-omega`, animated styles in `frontend/styles.css`, live wiring `refreshOmega()` in `frontend/app.js`. Mockup figures are illustrative only and are **not** hard-coded; every number shown comes from the live registers. Tests: `tests/test_omega_ui.py`. |
 
 | [JARVIS_VS_STARK_ANALYSIS.md](JARVIS_VS_STARK_ANALYSIS.md) | Honest capability analysis Sir requested: this JARVIS vs Tony Stark's fictional JARVIS, dimension by dimension (voice, reasoning, memory, perception, actuation, fabrication, interface, infrastructure, autonomy, safety governance), with evidence, maturity estimates and the ordered roadmap to close gaps. |
+| [OS_CONTROL.md](OS_CONTROL.md) | OS-level control install & pairing guide: local machine automation, Android phone via ADB, paired-node agent — one-command setup (`scripts/setup_os_control.py`), safety model, honest limits (iOS, lock screens), troubleshooting. |
 
 To make a filed document searchable inside JARVIS itself, copy it into an
 approved folder (`JARVIS_APPROVED_DIRS`) and run the document indexer

@@ -2867,12 +2867,13 @@ def _fw_call(fn, *a, **kw):
     import cognition
     import contentwork
     import lifeops
+    import oscontrol
     import wealth
 
     try:
         return fn(*a, **kw)
     except (wealth.WealthError, lifeops.LifeOpsError,
-            cognition.CognitionError,
+            cognition.CognitionError, oscontrol.OSControlError,
             contentwork.ContentError, ValueError) as exc:
         raise ToolError(str(exc)) from exc
 
@@ -3330,6 +3331,145 @@ def _execute_plan(args):
 
 def _plan_list(_args):
     return _tool_result(True, _fw_call(db.list_plan_records))
+
+
+# ---- OS-level control (local machine / phone via ADB / paired node) ----
+
+def _os_capabilities(_args):
+    import oscontrol
+
+    return _tool_result(True, _fw_call(oscontrol.capabilities))
+
+
+def _os_system_info(_args):
+    import oscontrol
+
+    return _tool_result(True, _fw_call(oscontrol.system_info))
+
+
+def _os_list_processes(args):
+    import oscontrol
+
+    return _tool_result(True, _fw_call(oscontrol.list_processes, int(args.get("limit") or 50)))
+
+
+def _os_window_list(_args):
+    import oscontrol
+
+    return _tool_result(True, _fw_call(oscontrol.window_list))
+
+
+def _os_launch_app(args):
+    import oscontrol
+
+    return _tool_result(True, _fw_call(oscontrol.launch_app, args.get("target", "")))
+
+
+def _os_focus_window(args):
+    import oscontrol
+
+    return _tool_result(True, _fw_call(oscontrol.focus_window, args.get("title", "")))
+
+
+def _os_type_text(args):
+    import oscontrol
+
+    return _tool_result(True, _fw_call(oscontrol.type_text, args.get("text", "")))
+
+
+def _os_press_keys(args):
+    import oscontrol
+
+    return _tool_result(True, _fw_call(oscontrol.press_keys, args.get("keys") or []))
+
+
+def _os_click(args):
+    import oscontrol
+
+    return _tool_result(True, _fw_call(
+        oscontrol.click, int(args.get("x") or 0), int(args.get("y") or 0),
+        args.get("button") or "left"))
+
+
+def _os_screenshot(_args):
+    import oscontrol
+
+    return _tool_result(True, _fw_call(oscontrol.screenshot))
+
+
+def _os_open_url(args):
+    import oscontrol
+
+    return _tool_result(True, _fw_call(oscontrol.open_url, args.get("url", "")))
+
+
+def _phone_status(_args):
+    import oscontrol
+
+    return _tool_result(True, _fw_call(oscontrol.phone_status))
+
+
+def _phone_info(args):
+    import oscontrol
+
+    return _tool_result(True, _fw_call(oscontrol.phone_info, args.get("serial") or None))
+
+
+def _phone_shell(args):
+    import oscontrol
+
+    return _tool_result(True, _fw_call(
+        oscontrol.phone_shell, args.get("command", ""), args.get("serial") or None))
+
+
+def _phone_tap(args):
+    import oscontrol
+
+    return _tool_result(True, _fw_call(
+        oscontrol.phone_tap, int(args.get("x") or 0), int(args.get("y") or 0),
+        args.get("serial") or None))
+
+
+def _phone_swipe(args):
+    import oscontrol
+
+    return _tool_result(True, _fw_call(
+        oscontrol.phone_swipe, int(args.get("x1") or 0), int(args.get("y1") or 0),
+        int(args.get("x2") or 0), int(args.get("y2") or 0),
+        int(args.get("duration_ms") or 300), args.get("serial") or None))
+
+
+def _phone_keyevent(args):
+    import oscontrol
+
+    return _tool_result(True, _fw_call(
+        oscontrol.phone_keyevent, args.get("key", ""), args.get("serial") or None))
+
+
+def _phone_launch_app(args):
+    import oscontrol
+
+    return _tool_result(True, _fw_call(
+        oscontrol.phone_launch_app, args.get("package", ""), args.get("serial") or None))
+
+
+def _phone_screenshot(args):
+    import oscontrol
+
+    return _tool_result(True, _fw_call(oscontrol.phone_screenshot, args.get("serial") or None))
+
+
+def _node_status(_args):
+    import oscontrol
+
+    return _tool_result(True, _fw_call(oscontrol.node_status))
+
+
+def _node_run(args):
+    import oscontrol
+
+    return _tool_result(True, _fw_call(
+        oscontrol.node_run, args.get("action", ""), args.get("params") or {}))
 
 
 # ---- Registry ----
@@ -5324,6 +5464,118 @@ TOOLS: dict[str, dict[str, Any]] = {
         "description": "List compiled plan records with status and stored step results.",
         "parameters": _schema({}, []), "handler": _plan_list, "approval": False, "timeout": 10.0,
     },
+    # ---- OS-level control (Mk II): reads L1; actions approval-gated L3 ----
+    "os_capabilities": {
+        "description": "Live OS-control capability report for this machine: local process/GUI/window/input/imaging readiness, adb presence for phone control, and paired-node state — with exact install/pairing steps for anything missing. Never assumes a capability.",
+        "parameters": _schema({}, []), "handler": _os_capabilities, "approval": False, "timeout": 30.0,
+    },
+    "os_system_info": {
+        "description": "This machine's system picture: platform, CPU count, memory, disk, uptime, load (via psutil when installed; honest partial report otherwise).",
+        "parameters": _schema({}, []), "handler": _os_system_info, "approval": False, "timeout": 15.0,
+    },
+    "os_list_processes": {
+        "description": "List running processes on this machine (pid, name, cpu/memory %, status). Needs psutil; fails plainly with the install step otherwise.",
+        "parameters": _schema({"limit": {"type": "integer"}}, []),
+        "handler": _os_list_processes, "approval": False, "timeout": 20.0,
+    },
+    "os_window_list": {
+        "description": "List open window titles on this machine. Needs pygetwindow + a graphical display; fails plainly otherwise.",
+        "parameters": _schema({}, []), "handler": _os_window_list, "approval": False, "timeout": 20.0,
+    },
+    "os_launch_app": {
+        "description": "Launch an application on this machine by command name or full path (detached; returns its pid). OS-level action — requires Sir's approval.",
+        "parameters": _schema({"target": {"type": "string", "minLength": 1}}, ["target"]),
+        "handler": _os_launch_app, "approval": True, "timeout": 20.0,
+    },
+    "os_focus_window": {
+        "description": "Bring the first window whose title matches to the front on this machine. Requires Sir's approval.",
+        "parameters": _schema({"title": {"type": "string", "minLength": 1}}, ["title"]),
+        "handler": _os_focus_window, "approval": True, "timeout": 20.0,
+    },
+    "os_type_text": {
+        "description": "Type text into the currently focused window on this machine (pynput unicode, else PyAutoGUI ASCII). Requires Sir's approval. Secret-like text is screened and refused before typing is even proposed.",
+        "parameters": _schema({"text": {"type": "string", "minLength": 1}}, ["text"]),
+        "handler": _os_type_text, "approval": True, "timeout": 60.0,
+    },
+    "os_press_keys": {
+        "description": "Press a single key or a hotkey combination (e.g. ['ctrl','l'], ['enter']) on this machine. Requires Sir's approval.",
+        "parameters": _schema({"keys": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 6}}, ["keys"]),
+        "handler": _os_press_keys, "approval": True, "timeout": 20.0,
+    },
+    "os_click": {
+        "description": "Click at exact screen coordinates on this machine (left/right/middle button). Requires Sir's approval.",
+        "parameters": _schema({
+            "x": {"type": "integer"}, "y": {"type": "integer"},
+            "button": {"type": "string"}}, ["x", "y"]),
+        "handler": _os_click, "approval": True, "timeout": 20.0,
+    },
+    "os_screenshot": {
+        "description": "Capture this machine's screen to data/screenshots/ (returns path + size; describe it with the vision tool). Requires Sir's approval.",
+        "parameters": _schema({}, []), "handler": _os_screenshot, "approval": True, "timeout": 30.0,
+    },
+    "os_open_url": {
+        "description": "Open an http/https URL in this machine's default browser. Requires Sir's approval.",
+        "parameters": _schema({"url": {"type": "string", "minLength": 1}}, ["url"]),
+        "handler": _os_open_url, "approval": True, "timeout": 20.0,
+    },
+    "phone_status": {
+        "description": "Phone-control readiness: whether adb is installed, its version, and connected/authorised Android devices with states. Honest install/pairing guidance when absent.",
+        "parameters": _schema({}, []), "handler": _phone_status, "approval": False, "timeout": 30.0,
+    },
+    "phone_info": {
+        "description": "Authorised phone's model, manufacturer, Android release, battery and screen size via ADB. Fails plainly if adb/device pairing is missing.",
+        "parameters": _schema({"serial": {"type": "string"}}, []),
+        "handler": _phone_info, "approval": False, "timeout": 30.0,
+    },
+    "phone_shell": {
+        "description": "Run a shell command on the authorised Android phone via ADB (output returned truncated). OS-level action — requires Sir's approval; secret-like commands are screened first.",
+        "parameters": _schema({
+            "command": {"type": "string", "minLength": 1}, "serial": {"type": "string"}}, ["command"]),
+        "handler": _phone_shell, "approval": True, "timeout": 70.0,
+    },
+    "phone_tap": {
+        "description": "Tap exact coordinates on the phone screen via ADB input. Requires Sir's approval.",
+        "parameters": _schema({
+            "x": {"type": "integer"}, "y": {"type": "integer"},
+            "serial": {"type": "string"}}, ["x", "y"]),
+        "handler": _phone_tap, "approval": True, "timeout": 30.0,
+    },
+    "phone_swipe": {
+        "description": "Swipe on the phone screen via ADB input (from/to coordinates + duration ms). Requires Sir's approval.",
+        "parameters": _schema({
+            "x1": {"type": "integer"}, "y1": {"type": "integer"},
+            "x2": {"type": "integer"}, "y2": {"type": "integer"},
+            "duration_ms": {"type": "integer"}, "serial": {"type": "string"}}, ["x1", "y1", "x2", "y2"]),
+        "handler": _phone_swipe, "approval": True, "timeout": 30.0,
+    },
+    "phone_keyevent": {
+        "description": "Send an Android keyevent to the phone (home, back, enter, volume_up, app_switch, notifications… or a numeric code). Requires Sir's approval.",
+        "parameters": _schema({
+            "key": {"type": "string", "minLength": 1}, "serial": {"type": "string"}}, ["key"]),
+        "handler": _phone_keyevent, "approval": True, "timeout": 30.0,
+    },
+    "phone_launch_app": {
+        "description": "Launch an Android app by package name (e.g. com.spotify.music) via its LAUNCHER intent. Requires Sir's approval.",
+        "parameters": _schema({
+            "package": {"type": "string", "minLength": 1}, "serial": {"type": "string"}}, ["package"]),
+        "handler": _phone_launch_app, "approval": True, "timeout": 40.0,
+    },
+    "phone_screenshot": {
+        "description": "Capture the phone screen via ADB screencap to data/screenshots/ on this machine. Requires Sir's approval.",
+        "parameters": _schema({"serial": {"type": "string"}}, []),
+        "handler": _phone_screenshot, "approval": True, "timeout": 70.0,
+    },
+    "node_status": {
+        "description": "Paired-node state (a PC/phone running node_agent.py): configured?, reachable?, and its live capability report. Honest pairing instructions when unconfigured.",
+        "parameters": _schema({}, []), "handler": _node_status, "approval": False, "timeout": 20.0,
+    },
+    "node_run": {
+        "description": "Run one allowlisted action on the paired node device (system_info, list_processes, window_list, launch_app, focus_window, type_text, press_keys, click, screenshot, open_url). The node token is authority — this tool is always approval-gated on the JARVIS side.",
+        "parameters": _schema({
+            "action": {"type": "string", "minLength": 1},
+            "params": {"type": "object"}}, ["action"]),
+        "handler": _node_run, "approval": True, "timeout": 100.0,
+    },
 }
 
 
@@ -5426,6 +5678,10 @@ def _check_content_before_gate(name: str, args: dict[str, Any]) -> None:
         "update_evidence", "verify_investigation", "publish_intel_product", "correct_intel_product",
         "collect_evidence",
         "add_watch_topic", "update_watch_topic", "record_advantage_position",
+        # OS control: typed text, shell commands and node params are screened
+        # for secrets before they can be persisted in approvals or logs.
+        "os_type_text", "os_launch_app", "os_focus_window", "os_open_url",
+        "phone_shell", "phone_launch_app", "node_run",
     }
     if name in scan_names:
         stack: list[tuple[str, Any]] = [("", args)]
